@@ -3,7 +3,7 @@ import { parseStatement } from './parser.js';
 import { analyse, findRecurring, findTrips, reviewQueue, categoryMap, isSpend, dayNum, isoFromDay, titleCase } from './engine.js';
 import { CATEGORIES } from './merchants.js';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.1';
 const SCHEMA = 1;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -495,36 +495,63 @@ function vStatements() {
       <table><tbody>${Object.values(S.accounts).map(a => `<tr><td>${esc(a.bank)} ${esc(a.product)}</td><td class="muted">${maskAcct(a.num)}</td><td class="n">${S.txns.filter(t => t.acct === a.num).length} txns</td></tr>`).join('')}</tbody></table></div>` : ''}`;
 }
 
+// PDF reading. Runs pdf.js on the main thread (no background worker): statements are
+// small, and this avoids worker start-up problems seen in iPad Safari. Every step has a
+// time limit so a stall becomes a clear error instead of an endless spinner.
 let pdfjs = null;
-async function loadPdfjs() {
+function withTimeout(promise, ms, step) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`Timed out while ${step} (after ${Math.round(ms / 1000)} s).`)), ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
+async function loadPdfjs(stage) {
   if (pdfjs) return pdfjs;
-  pdfjs = await import('../vendor/pdfjs/pdf.min.mjs');
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
+  stage('Loading the PDF reader');
+  const [lib, worker] = await withTimeout(Promise.all([
+    import('../vendor/pdfjs/pdf.min.mjs'),
+    import('../vendor/pdfjs/pdf.worker.min.mjs'),
+  ]), 60000, 'loading the PDF reader');
+  globalThis.pdfjsWorker = worker; // pdf.js then uses this on the main thread instead of starting a worker
+  lib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
+  pdfjs = lib;
   return pdfjs;
 }
-async function readPdf(file) {
-  const lib = await loadPdfjs();
-  const task = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, enableXfa: false });
-  const doc = await task.promise;
-  const pages = [];
-  for (let i = 1; i <= doc.numPages; i++) {
-    const p = await doc.getPage(i);
-    const tc = await p.getTextContent();
-    pages.push({ items: tc.items.filter(it => 'str' in it).map(it => ({ str: it.str, x: it.transform[4], y: it.transform[5], w: it.width })) });
+async function readPdf(file, stage) {
+  const lib = await loadPdfjs(stage);
+  stage('Opening the file');
+  const data = new Uint8Array(await withTimeout(file.arrayBuffer(), 60000, 'opening the file (if it is in iCloud, download it in Files first)'));
+  stage('Reading the PDF');
+  const task = lib.getDocument({
+    data, isEvalSupported: false, enableXfa: false, disableFontFace: true, useWasm: false,
+    isOffscreenCanvasSupported: false, isImageDecoderSupported: false, useWorkerFetch: false, stopAtErrors: false,
+  });
+  try {
+    const doc = await withTimeout(task.promise, 30000, 'reading the PDF structure');
+    const pages = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      stage(`Reading page ${i} of ${doc.numPages}`);
+      const p = await withTimeout(doc.getPage(i), 20000, `opening page ${i}`);
+      const tc = await withTimeout(p.getTextContent(), 20000, `reading text on page ${i}`);
+      pages.push({ items: tc.items.filter(it => 'str' in it).map(it => ({ str: it.str, x: it.transform[4], y: it.transform[5], w: it.width })) });
+    }
+    return pages;
+  } finally {
+    task.destroy().catch(() => {});
   }
-  try { await task.destroy(); } catch {}
-  return pages;
 }
 
 async function importFiles(files) {
   if (!files.length) return;
   const results = [];
-  toast(`<span class="spinner"></span>Reading ${files.length} PDF${files.length > 1 ? 's' : ''}…`, 0);
+  toast(`<span class="spinner"></span>Starting…`, 0);
   const ids = new Set(S.txns.map(t => t.id));
   let seq = S.txns.reduce((m, t) => Math.max(m, t.seq || 0), 0);
-  for (const f of files) {
+  for (const [n, f] of files.entries()) {
+    const stage = msg => toast(`<span class="spinner"></span>${files.length > 1 ? `File ${n + 1} of ${files.length} · ` : ''}${esc(msg)}…`, 0);
     try {
-      const r = parseStatement(await readPdf(f));
+      const r = parseStatement(await readPdf(f, stage));
       if (!r.ok) { results.push({ file: f.name, ok: false, msg: r.error }); continue; }
       const h = r.header;
       const acct = h.accountNumber || 'unknown';
@@ -546,7 +573,7 @@ async function importFiles(files) {
       results.push({ file: f.name, ok: true, msg: `${h.product || 'Account'} ${maskAcct(acct)} · ${fdy(h.from)} – ${fdy(h.to)} · ${r.txns.length} transactions (${added} new) · balances verified ✓` });
     } catch (e) {
       console.error(e);
-      results.push({ file: f.name, ok: false, msg: `Could not read this PDF (${e.message || e}). Is it a bank statement PDF?` });
+      results.push({ file: f.name, ok: false, msg: `Could not read this PDF. ${e.message || e}\nTechnical detail: ${e.name || 'Error'}${e.stack ? ' · ' + String(e.stack).split('\n')[1]?.trim() : ''}` });
     }
   }
   await persist();
@@ -848,6 +875,10 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   let reloading = false;
   navigator.serviceWorker?.addEventListener('controllerchange', () => { if (updateRequested && !reloading) { reloading = true; location.reload(); } });
 }
+
+// Show unexpected errors on screen (there is no console on an iPad).
+addEventListener('error', e => toast('Unexpected error: ' + esc(e.message || String(e.error)), 8000));
+addEventListener('unhandledrejection', e => toast('Unexpected error: ' + esc(e.reason?.message || String(e.reason)), 8000));
 
 // ---------------------------------------------------------------- boot
 document.querySelectorAll('.ver').forEach(el => (el.textContent = 'v' + VERSION));
