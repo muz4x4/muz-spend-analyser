@@ -3,7 +3,7 @@ import { parseStatement } from './parser.js';
 import { analyse, findRecurring, findTrips, reviewQueue, categoryMap, isSpend, dayNum, isoFromDay, titleCase } from './engine.js';
 import { CATEGORIES } from './merchants.js';
 
-export const VERSION = '0.1.1';
+export const VERSION = '0.1.2';
 const SCHEMA = 1;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -576,7 +576,16 @@ async function importFiles(files) {
       results.push({ file: f.name, ok: false, msg: `Could not read this PDF. ${e.message || e}\nTechnical detail: ${e.name || 'Error'}${e.stack ? ' · ' + String(e.stack).split('\n')[1]?.trim() : ''}` });
     }
   }
-  await persist();
+  try {
+    await persist();
+  } catch (e) {
+    console.error(e);
+    hideToast();
+    toast(`The statements were read but could not be saved: ${esc(e.message || e)}`, 10000);
+    lastImport = results;
+    refresh();
+    return;
+  }
   lastImport = results;
   hideToast();
   refresh();

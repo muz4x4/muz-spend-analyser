@@ -10,7 +10,14 @@ const ITER = 600000;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-export const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+// Converted in chunks: Safari limits how many values can be passed to one function call,
+// so spreading a large array (the encrypted data) throws "Maximum call stack size exceeded".
+export const b64 = buf => {
+  const u = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+};
 export const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const rand = n => crypto.getRandomValues(new Uint8Array(n));
 
