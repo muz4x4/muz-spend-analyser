@@ -1,0 +1,182 @@
+// Encrypted on-device storage.
+// A random 256-bit data key encrypts the app data (AES-GCM).
+// The data key is stored only in wrapped (encrypted) form:
+//   - wrapped with a key derived from the passphrase (PBKDF2-SHA256, 600k iterations)
+//   - optionally wrapped with a key from a passkey (WebAuthn PRF, i.e. Face ID / Touch ID)
+
+const DB = 'muz-spend-analyser';
+const STORE = 'kv';
+const ITER = 600000;
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+export const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+export const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const rand = n => crypto.getRandomValues(new Uint8Array(n));
+
+function db() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function idb(mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const tx = d.transaction(STORE, mode);
+    const req = fn(tx.objectStore(STORE));
+    tx.oncomplete = () => { d.close(); res(req && req.result); };
+    tx.onerror = () => { d.close(); rej(tx.error); };
+  });
+}
+const get = k => idb('readonly', s => s.get(k));
+const put = (k, v) => idb('readwrite', s => s.put(v, k));
+
+async function passKey(pass, salt, iter = ITER) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base,
+    { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function prfKey(prfOutput) {
+  const base = await crypto.subtle.importKey('raw', prfOutput, 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: enc.encode('muz-spend-analyser'), info: enc.encode('data-key-wrap') },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function seal(key, bytes) {
+  const iv = rand(12);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes);
+  return { iv: b64(iv), ct: b64(ct) };
+}
+async function open(key, box) {
+  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, key, unb64(box.ct)));
+}
+const importData = raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+
+let dataKey = null;
+let rawKeyForWrap = null; // kept only while unlocked, to allow adding Face ID
+
+export const isUnlocked = () => !!dataKey;
+export async function getMeta() { return get('meta'); }
+export async function hasVault() { return !!(await get('meta')); }
+
+export async function create(pass) {
+  const raw = rand(32);
+  const salt = rand(16);
+  const meta = { v: 1, salt: b64(salt), iter: ITER, pw: await seal(await passKey(pass, salt), raw), bio: null, created: new Date().toISOString() };
+  await put('meta', meta);
+  dataKey = await importData(raw);
+  rawKeyForWrap = raw;
+}
+
+export async function unlockWithPassphrase(pass) {
+  const meta = await get('meta');
+  try {
+    const raw = await open(await passKey(pass, unb64(meta.salt), meta.iter), meta.pw);
+    dataKey = await importData(raw);
+    rawKeyForWrap = raw;
+    return true;
+  } catch { return false; }
+}
+
+export async function changePassphrase(pass) {
+  const meta = await get('meta');
+  const salt = rand(16);
+  meta.salt = b64(salt); meta.iter = ITER;
+  meta.pw = await seal(await passKey(pass, salt), rawKeyForWrap);
+  await put('meta', meta);
+}
+
+export function lock() { dataKey = null; rawKeyForWrap = null; }
+
+export async function load() {
+  const box = await get('data');
+  if (!box) return null;
+  return JSON.parse(dec.decode(await open(dataKey, box)));
+}
+export async function save(state) {
+  const box = await seal(dataKey, enc.encode(JSON.stringify(state)));
+  await put('data', box);
+}
+
+export async function erase() {
+  lock();
+  await new Promise(res => { const r = indexedDB.deleteDatabase(DB); r.onsuccess = r.onerror = r.onblocked = () => res(); });
+}
+
+// ---------- Face ID / Touch ID via passkey PRF ----------
+export const bioPossible = () => !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+
+export async function enableBio() {
+  const salt = rand(32);
+  const cred = await navigator.credentials.create({
+    publicKey: {
+      rp: { name: 'Muz Spend Analyser', id: location.hostname },
+      user: { id: rand(16), name: 'Muz Spend Analyser', displayName: 'Muz Spend Analyser' },
+      challenge: rand(32),
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+      timeout: 60000,
+      extensions: { prf: { eval: { first: salt } } },
+    },
+  });
+  const ext = cred.getClientExtensionResults();
+  if (!ext.prf || ext.prf.enabled === false) throw new Error('This browser or device does not support unlocking with a passkey (PRF). Use your passphrase instead.');
+  let out = ext.prf.results && ext.prf.results.first;
+  if (!out) out = await bioEval(cred.rawId, salt);
+  if (!out) throw new Error('The passkey was created but did not return a key. Use your passphrase instead.');
+  const meta = await get('meta');
+  meta.bio = { id: b64(cred.rawId), salt: b64(salt), box: await seal(await prfKey(out), rawKeyForWrap) };
+  await put('meta', meta);
+}
+
+async function bioEval(rawId, salt) {
+  const a = await navigator.credentials.get({
+    publicKey: {
+      challenge: rand(32), timeout: 60000, userVerification: 'required', rpId: location.hostname,
+      allowCredentials: [{ type: 'public-key', id: rawId }],
+      extensions: { prf: { eval: { first: salt } } },
+    },
+  });
+  const r = a.getClientExtensionResults();
+  return r.prf && r.prf.results && r.prf.results.first;
+}
+
+export async function unlockWithBio() {
+  const meta = await get('meta');
+  if (!meta.bio) return false;
+  const out = await bioEval(unb64(meta.bio.id), unb64(meta.bio.salt));
+  if (!out) return false;
+  const raw = await open(await prfKey(out), meta.bio.box);
+  dataKey = await importData(raw);
+  rawKeyForWrap = raw;
+  return true;
+}
+
+export async function disableBio() {
+  const meta = await get('meta');
+  meta.bio = null;
+  await put('meta', meta);
+}
+
+// ---------- Encrypted backup file (uses the passphrase) ----------
+export async function exportBackup(state, pass) {
+  const salt = rand(16);
+  const key = await passKey(pass, salt);
+  const box = await seal(key, enc.encode(JSON.stringify(state)));
+  return JSON.stringify({ app: 'muz-spend-analyser', kind: 'encrypted-backup', v: 1, created: new Date().toISOString(), salt: b64(salt), iter: ITER, ...box });
+}
+export async function importBackup(text, pass) {
+  const f = JSON.parse(text);
+  if (f.app !== 'muz-spend-analyser' || f.kind !== 'encrypted-backup') throw new Error('This is not a Muz Spend Analyser backup file.');
+  try {
+    const key = await passKey(pass, unb64(f.salt), f.iter);
+    return JSON.parse(dec.decode(await open(key, f)));
+  } catch { throw new Error('Wrong passphrase for this backup.'); }
+}
+
+export async function requestPersist() {
+  try { if (navigator.storage && navigator.storage.persist) return await navigator.storage.persist(); } catch {}
+  return false;
+}
