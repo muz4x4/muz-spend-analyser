@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f5f5f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Muz Spend">
+<title>Muz Spend Analyser</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="update" class="update hidden" role="status"><span>A new version is available.</span> <button class="primary sm" data-act="apply-update">Update now</button></div>
+
+<div id="gate" class="gate">
+  <div class="box">
+    <div class="logo">M</div>
+    <h1>Muz Spend Analyser</h1>
+    <div id="gate-body" class="gate-body"><p class="muted">Loading…</p></div>
+    <p class="muted small">Your data stays encrypted on this device. Nothing is sent anywhere.<br><span class="ver"></span></p>
+  </div>
+</div>
+
+<div id="app" class="app hidden">
+  <header class="top">
+    <h1>Muz Spend Analyser <span class="ver"></span></h1>
+    <span class="sp"></span>
+    <button class="iconbtn" id="gear" data-go="settings" aria-label="Settings">⚙︎</button>
+    <button class="iconbtn" data-act="lock">🔒 Lock</button>
+  </header>
+  <nav class="tabs" id="tabs">
+    <button data-go="overview"><span class="ti">📊</span><span>Overview</span></button>
+    <button data-go="review"><span class="ti">✅</span><span>Review</span><b class="badge hidden" id="badge"></b></button>
+    <button data-go="tx"><span class="ti">📄</span><span class="lg">Transactions</span><span class="sm">History</span></button>
+    <button data-go="trips"><span class="ti">🧭</span><span>Trips</span></button>
+    <button data-go="recurring"><span class="ti">🔁</span><span>Recurring</span></button>
+    <button data-go="statements"><span class="ti">🗂</span><span>Statements</span></button>
+    <button data-go="settings" class="tab-settings"><span class="ti">⚙︎</span><span>Settings</span></button>
+  </nav>
+  <main id="view"></main>
+</div>
+
+<div id="sheet" class="sheet hidden" role="dialog" aria-modal="true"><div class="sheet-bg" data-act="close-sheet"></div><div class="sheet-card" id="sheet-card"></div></div>
+<div id="toast" class="toast hidden" role="status"></div>
+<div id="tip" class="tip"></div>
+<input type="file" id="file" accept="application/pdf,.pdf" multiple hidden>
+<input type="file" id="backup-file" accept="application/json,.json" hidden>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
