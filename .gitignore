@@ -1,0 +1,11 @@
+# Never commit personal financial data
+*.pdf
+*.PDF
+*.csv
+*.CSV
+*.ofx
+*.qif
+muz-spend-backup-*.json
+*backup*.json
+.DS_Store
+node_modules/
