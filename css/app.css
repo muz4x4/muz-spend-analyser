@@ -200,3 +200,19 @@ details.ask summary { cursor: pointer; }
 .catline { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0 5px 14px; font-size: 13.5px; }
 @media (max-width: 700px) and (orientation: portrait), (max-width: 520px) { #share { padding: 7px 9px; } header.top h1 .ver { display: none; } }
 @media (forced-colors: active) { .catrow .bar, .tl span { forced-color-adjust: none; } }
+/* v0.2.1 multi-select */
+.tick { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; border-radius: 6px; border: 1.5px solid var(--border); color: transparent; background: var(--surface); font-size: 13px; padding: 0; margin-right: 8px; cursor: pointer; vertical-align: -5px; }
+.txlist td:first-child .tick { margin: 0 6px 0 0; }
+.sel .tick, .q.sel .tick { background: var(--accent); border-color: var(--accent); color: #fff; }
+tr.sel td { background: var(--wash); }
+.q.sel { border-color: var(--accent); }
+.bulkbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(14px + var(--safe-b)); width: min(680px, calc(100% - 20px)); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.18); padding: 10px 12px; z-index: 12; display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; box-sizing: border-box; }
+.bulkbar .bb-row { display: flex; gap: 6px; align-items: center; }
+.bulkbar select { flex: 1; min-width: 0; font-size: 15px; padding: 7px 8px; }
+.app:has(.bulkbar) { padding-bottom: calc(200px + var(--safe-b)); }
+@media (max-width: 700px) and (orientation: portrait), (max-width: 520px) { .bulkbar { bottom: calc(66px + var(--safe-b)); } }
+.txlist.selmode td:first-child { width: 6em; }
+.bulkbar .bb-row > button { flex: none; }
+.bulkbar label, .bulkbar .small { overflow-wrap: anywhere; }
+body:has(.bulkbar) .toast { bottom: calc(190px + var(--safe-b)); }
+@media (max-width: 700px) and (orientation: portrait), (max-width: 520px) { body:has(.bulkbar) .toast { bottom: calc(250px + var(--safe-b)); } }
