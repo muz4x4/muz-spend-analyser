@@ -6,7 +6,7 @@ import {
 } from './engine.js';
 import { DEFAULT_CONFIG } from './merchants.js';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.2.1';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -18,6 +18,8 @@ const F = { range: '12m', acct: 'all', trips: 'incl' };
 const TF = { q: '', cat: 'all', acct: 'all', trip: '', sort: 'new', limit: 150, fees: false, oneoff: false };
 const open = new Set(); // expanded groups on Overview
 const skipped = new Set();
+const SEL = { on: false, ids: new Set(), shown: [] }; // multi-select in Transactions
+const RSEL = new Set(); // payee keys selected in Review
 let lastImport = null;
 
 const $ = s => document.querySelector(s);
@@ -170,7 +172,7 @@ function render() {
   $('#view').innerHTML = v();
   afterRender();
 }
-function go(v) { view = v; render(); window.scrollTo(0, 0); }
+function go(v) { if (v !== view) { SEL.on = false; SEL.ids.clear(); } view = v; render(); window.scrollTo(0, 0); }
 
 const cat = id => CFG?.cats.get(id);
 const catName = id => cat(id)?.name || 'Unknown category';
@@ -421,6 +423,62 @@ function niceStep(raw) {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
 }
 
+// ---------------------------------------------------------------- bulk assign
+function bulkBar(mode, info) {
+  return `<div class="bulkbar" id="bulkbar"><div class="bb-info" id="bb-info">${info}</div>
+    <div class="bb-row">${catSelect('', 'id="bulk-cat" aria-label="Category for selected"')}<button class="primary sm" data-act="bulk-apply" data-mode="${mode}">Apply</button><button class="iconbtn" data-act="${mode === 'tx' ? 'sel-toggle' : 'rsel-clear'}">${mode === 'tx' ? 'Done' : 'Clear'}</button></div>
+    ${mode === 'tx' ? '<label class="small"><input type="checkbox" id="bulk-default" checked> Make it the default for any payee with 2 or more selected</label>' : '<div class="small muted">Each selected payee is remembered for future statements (unless you untick its “Always”).</div>'}</div>`;
+}
+function selInfo() {
+  const sel = S.txns.filter(t => SEL.ids.has(t.id));
+  const tot = sel.reduce((a, t) => a - t.cents, 0);
+  return sel.length ? `<b>${plural(sel.length, 'transaction')} selected</b>${share ? '' : ` · ${money(tot)}`}` : '<b>Tap transactions to select them</b>';
+}
+function rselInfo() {
+  const gs = A.unknown.filter(g => RSEL.has(g.key));
+  const n = gs.reduce((a, g) => a + g.txns.length, 0);
+  return `<b>${plural(gs.length, 'payee')} selected</b> · ${plural(n, 'transaction')}${share ? '' : ` · ${money(gs.reduce((a, g) => a + g.total, 0))}`}`;
+}
+async function bulkApplyTx(id, makeDefault) {
+  const sel = S.txns.filter(t => SEL.ids.has(t.id));
+  if (!sel.length) { toast('Select some transactions first.'); return; }
+  const byKey = new Map();
+  for (const t of sel) { if (!byKey.has(t._d.mkey)) byKey.set(t._d.mkey, []); byKey.get(t._d.mkey).push(t); }
+  const defs = new Map(); // key -> sign
+  if (makeDefault && id !== UNCAT) for (const [k, a] of byKey) if (a.length >= 2) defs.set(k, a.filter(t => t.cents < 0).length * 2 >= a.length ? 'o' : 'i');
+  const others = S.txns.filter(t => defs.has(t._d.mkey) && !SEL.ids.has(t.id) && !t.cat && t._cat !== id && defs.get(t._d.mkey) === (t.cents < 0 ? 'o' : 'i'));
+  if (others.length) {
+    const ex = new Map();
+    for (const t of others) { const k = `${t._d.display}: ${catName(t._cat)}`; ex.set(k, (ex.get(k) || 0) + 1); }
+    const list = [...ex.entries()].slice(0, 6).map(([k, n]) => `• ${esc(k)}${n > 1 ? ` (${n})` : ''}`).join('<br>');
+    if (!(await confirmBox('Change other transactions too?', `Making ${esc(catName(id))} the default for ${plural(defs.size, 'payee')} also changes ${plural(others.length, 'other transaction')} from them:<br>${list}${ex.size > 6 ? '<br>…' : ''}<br><br>To change only the selected ones, choose Cancel and untick “Make it the default”.`, 'Change all'))) return;
+  }
+  const now = new Date().toISOString();
+  for (const [k, sign] of defs) S.overrides[k] = { cat: id, sign, created: now, via: 'bulk' };
+  for (const t of sel) { if (defs.has(t._d.mkey)) delete t.cat; else t.cat = id; }
+  SEL.ids.clear(); SEL.on = false;
+  await persist();
+  refresh();
+  toast(`${plural(sel.length, 'transaction')} → ${esc(catName(id))}${defs.size ? ` · default set for ${plural(defs.size, 'payee')}` : ''}${others.length ? ` (+${others.length} others)` : ''}`, 5000);
+}
+async function bulkApplyReview(id) {
+  const gs = A.unknown.filter(g => RSEL.has(g.key));
+  if (!gs.length) { toast('Select some payees first.'); return; }
+  const now = new Date().toISOString();
+  let n = 0;
+  for (const g of gs) {
+    const card = document.querySelector(`.q[data-key="${CSS.escape(g.key)}"]`);
+    const always = card ? card.querySelector('.always').checked : true;
+    if (always && id !== UNCAT) { S.overrides[g.key] = { cat: id, sign: 'o', created: now, via: 'bulk' }; for (const t of g.txns) delete t.cat; }
+    else for (const t of g.txns) t.cat = id;
+    n += g.txns.length;
+  }
+  RSEL.clear();
+  await persist();
+  refresh();
+  toast(`${plural(gs.length, 'payee')} (${plural(n, 'transaction')}) → ${esc(catName(id))}`, 5000);
+}
+
 // ---------------------------------------------------------------- review
 const QUICK = [['food.dining', 'Dining'], ['food.groceries', 'Groceries'], [TRIP_OTHER, 'Trip – other'], [UNCAT, 'Leave uncategorised']];
 function vReview() {
@@ -431,7 +489,8 @@ function vReview() {
   const pctDone = allOut ? Math.round((allOut - flagged) / allOut * 100) : 100;
   if (!q.length && !g.length) return `<div class="card empty"><p>✅ Nothing to review. Every transaction has a category.</p>${skipped.size ? '<button class="iconbtn" data-act="unskip">Show skipped</button>' : ''}</div>`;
   const shown = q.slice(0, 20);
-  return `${q.length ? `<div class="note">${plural(q.length, 'payee')} need a category, biggest first. One answer covers every transaction from that payee, now and in future statements (untick “Always” for just these).</div>
+  for (const k of [...RSEL]) if (!q.some(g => g.key === k)) RSEL.delete(k);
+  return `${q.length ? `<div class="note">${plural(q.length, 'payee')} need a category, biggest first. One answer covers every transaction from that payee, now and in future statements (untick “Always” for just these). To give several payees the same category, tick them with ✓ and choose once.</div>
   <div class="small muted">${pctDone}% of spending transactions have a category</div><div class="progress"><span style="width:${pctDone}%"></span></div>
   <details class="card ask"><summary><b>Faster: ask Claude</b> <span class="muted small">copy the unknown payees, paste the answer back</span></summary>
     <p class="small">1. Copy the list (payee names and statement text only; no amounts, dates or account numbers; payments to people are left out).<br>2. Paste it into a Claude chat.<br>3. Copy Claude's whole reply, paste it below and apply.</p>
@@ -441,15 +500,16 @@ function vReview() {
   </details>
   ${shown.map((grp, i) => {
     const onTrip = grp.txns.some(t => t._trip);
-    return `<div class="q" data-q="${i}">
-    <div class="top"><div><div class="merch">${esc(grp.display)}</div><div class="muted small">${esc(grp.txns[0].type || (grp.kind === 'payment' ? 'Payment' : 'Purchase'))} · ${plural(grp.txns.length, 'transaction')} · ${grp.txns.length > 1 ? `${fdy(grp.txns[grp.txns.length - 1].date)} – ` : ''}${fdy(grp.txns[0].date)}${onTrip ? ` · on trip: ${esc(tripName(grp.txns.find(t => t._trip)._trip))}` : ''}</div></div><div class="amt">${money(grp.total)}</div></div>
+    return `<div class="q${RSEL.has(grp.key) ? ' sel' : ''}" data-q="${i}" data-key="${esc(grp.key)}">
+    <div class="top"><button class="tick" data-act="rsel" aria-label="Select ${esc(grp.display)}" aria-pressed="${RSEL.has(grp.key)}">✓</button><div style="flex:1;min-width:0"><div class="merch">${esc(grp.display)}</div><div class="muted small">${esc(grp.txns[0].type || (grp.kind === 'payment' ? 'Payment' : 'Purchase'))} · ${plural(grp.txns.length, 'transaction')} · ${grp.txns.length > 1 ? `${fdy(grp.txns[grp.txns.length - 1].date)} – ` : ''}${fdy(grp.txns[0].date)}${onTrip ? ` · on trip: ${esc(tripName(grp.txns.find(t => t._trip)._trip))}` : ''}</div></div><div class="amt">${money(grp.total)}</div></div>
     <details><summary>Statement text</summary>${grp.txns.slice(0, 6).map(t => `<div>${fdy(t.date)} · ${money(-t.cents)} · ${esc((t.lines || []).join(' / '))} · ${esc(S.accounts[t.acct]?.nick || maskAcct(t.acct))}</div>`).join('')}</details>
     <div class="opts">${QUICK.filter(([id]) => CFG.cats.has(id) && (id !== TRIP_OTHER || onTrip)).map(([id, l]) => `<button data-pick="${id}">${l}</button>`).join('')}</div>
     <div class="rule">${catSelect('', 'class="pick-sel" aria-label="Category"')}</div>
     <div class="rule"><label><input type="checkbox" class="always" checked> Always for “${esc(grp.key)}”</label> · <button class="linkbtn" data-act="skip">Skip for now</button></div>
   </div>`;
   }).join('')}
-  ${q.length > shown.length ? `<p class="muted small" style="text-align:center">${q.length - shown.length} more payees after these.</p>` : ''}` : ''}
+  ${q.length > shown.length ? `<p class="muted small" style="text-align:center">${q.length - shown.length} more payees after these.</p>` : ''}
+  ${RSEL.size ? bulkBar('review', rselInfo()) : ''}` : ''}
   ${g.length ? `<div class="card"><h2>Check these dining guesses (${g.length})</h2><div class="sub">Not matched by a rule, but the name looks like food or drink. Confirm, or change the ones that are wrong.</div>
     <button class="primary sm" data-act="guess-all">All correct: confirm ${plural(g.length, 'payee')} as Dining</button>
     <table style="margin-top:8px"><tbody>${g.slice(0, 60).map((grp, i) => `<tr data-g="${i}"><td>${esc(grp.display)}<div class="muted small">${plural(grp.txns.length, 'transaction')} · ${fdy(grp.txns[0].date)}</div></td><td class="n">${money(grp.total)}</td>
@@ -522,14 +582,16 @@ function vTx() {
     <select data-tf="sort"><option value="new">Newest first</option><option value="old"${TF.sort === 'old' ? ' selected' : ''}>Oldest first</option><option value="big"${TF.sort === 'big' ? ' selected' : ''}>Largest spend first</option></select>
   </div>
   <div class="muted small" style="margin:-4px 0 8px;display:flex;gap:12px;flex-wrap:wrap">${plural(list.length, 'transaction')}${share ? '' : ` · net ${money(sum)}`}
+    <button class="linkbtn" data-act="sel-toggle">${SEL.on ? 'Cancel selecting' : 'Select several'}</button>${SEL.on ? ` <button class="linkbtn" data-act="sel-all">Select all shown</button> <button class="linkbtn" data-act="sel-none">Clear</button>` : ''}
     <label><input type="checkbox" data-tfc="oneoff"${TF.oneoff ? ' checked' : ''}> One-offs only</label>
     <label><input type="checkbox" data-tfc="fees"${TF.fees ? ' checked' : ''}> Show FX fee & rebate rows</label></div>
-  <div class="card" style="padding:4px 10px"><table class="txlist"><tbody>
-    ${list.slice(0, TF.limit).map(t => `<tr class="click" data-tx="${esc(t.id)}"><td>${fd(t.pdate)}<div class="small">${t.pdate.slice(0, 4)}</div></td>
+  <div class="card" style="padding:4px 10px"><table class="txlist${SEL.on ? ' selmode' : ''}"><tbody>
+    ${(SEL.shown = list.slice(0, TF.limit).map(t => t.id), list.slice(0, TF.limit)).map(t => `<tr class="click${SEL.on && SEL.ids.has(t.id) ? ' sel' : ''}" data-tx="${esc(t.id)}"><td>${SEL.on ? '<span class="tick" aria-hidden="true">✓</span>' : ''}${fd(t.pdate)}<div class="small">${t.pdate.slice(0, 4)}</div></td>
       <td>${esc(t._d.display)}${t._trip ? `<span class="tag trip">${esc(tripName(t._trip))}</span>` : ''}${t._oneoff ? '<span class="tag">one-off</span>' : ''}${t._recurring ? `<span class="tag">${t._recurring.toLowerCase()}</span>` : ''}${t._src === 'rule-cond' || t._flag === 'guess' ? '<span class="tag warn">check</span>' : ''}${t.note ? '<span class="tag">📝</span>' : ''}<div style="margin-top:3px">${chip(t._cat)}</div></td>
       <td class="n${t.cents > 0 ? ' in' : ''}">${share ? '•••' : (t.cents > 0 ? '+' : '') + money(Math.abs(t.cents), 2)}</td></tr>`).join('')}
   </tbody></table>
-  ${list.length > TF.limit ? `<div class="more"><button class="iconbtn" data-act="more">Show more (${list.length - TF.limit} left)</button></div>` : ''}</div>`;
+  ${list.length > TF.limit ? `<div class="more"><button class="iconbtn" data-act="more">Show more (${list.length - TF.limit} left)</button></div>` : ''}</div>
+  ${SEL.on ? bulkBar('tx', selInfo()) : ''}`;
 }
 
 function openTx(id) {
@@ -1004,7 +1066,16 @@ document.addEventListener('click', async e => {
   const catRow = e.target.closest('[data-cat]');
   if (catRow) { TF.cat = catRow.dataset.cat; TF.q = ''; TF.trip = ''; TF.oneoff = false; TF.limit = 150; go('tx'); return; }
   const txRow = e.target.closest('[data-tx]');
-  if (txRow) { openTx(txRow.dataset.tx); return; }
+  if (txRow) {
+    if (SEL.on && txRow.closest('.txlist')) {
+      const id = txRow.dataset.tx;
+      SEL.ids.has(id) ? SEL.ids.delete(id) : SEL.ids.add(id);
+      txRow.classList.toggle('sel', SEL.ids.has(id));
+      const bi = $('#bb-info'); if (bi) bi.innerHTML = selInfo();
+      return;
+    }
+    openTx(txRow.dataset.tx); return;
+  }
   const searchRow = e.target.closest('[data-search]');
   if (searchRow) { TF.q = searchRow.dataset.search; TF.cat = 'all'; TF.trip = ''; TF.oneoff = false; go('tx'); return; }
   const pick = e.target.closest('[data-pick]');
@@ -1048,6 +1119,16 @@ document.addEventListener('click', async e => {
       case 'skip': { const q = el.closest('.q'); skipped.add(A.unknown[+q.dataset.q].key); refresh(); return; }
       case 'unskip': skipped.clear(); refresh(); return;
       case 'more': TF.limit += 300; render(); return;
+      case 'sel-toggle': SEL.on = !SEL.on; SEL.ids.clear(); render(); return;
+      case 'sel-all': for (const id of SEL.shown) SEL.ids.add(id); render(); return;
+      case 'sel-none': SEL.ids.clear(); render(); return;
+      case 'rsel': { const k = el.closest('.q').dataset.key; RSEL.has(k) ? RSEL.delete(k) : RSEL.add(k); render(); return; }
+      case 'rsel-clear': RSEL.clear(); render(); return;
+      case 'bulk-apply': {
+        const id = $('#bulk-cat').value;
+        if (!id) { toast('Choose a category first.'); return; }
+        return el.dataset.mode === 'tx' ? bulkApplyTx(id, $('#bulk-default').checked) : bulkApplyReview(id);
+      }
       case 'close-sheet': closeSheet(); return;
       case 'tx-save': return saveTx(el.dataset.id);
       case 'tx-reset': { const t = S.txns.find(x => x.id === el.dataset.id); for (const k of ['cat', 'trip', 'oneoff']) delete t[k]; await persist(); closeSheet(); refresh(); return; }
