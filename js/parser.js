@@ -129,6 +129,7 @@ export function parseStatement(pages) {
   if (firstLines.length < 3) {
     return { ok: false, error: 'No text found in this PDF. It may be a scanned image, which is not supported. Download the statement from internet banking instead.' };
   }
+  if (firstLines.some(l => /^interim statement$/i.test(l.text))) return parseInterim(pages, firstLines);
   const header = readHeader(firstLines);
   const txns = [];
   let section = '';
@@ -234,5 +235,70 @@ export function parseStatement(pages) {
       date: t.date, pdate: t.pdate, cents: t.cents, balance: t.balance,
       type: t.type, receipt: t.receipt, card: t.card || '', lines: t.lines, section: t.section,
     })),
+  };
+}
+
+// ---------------------------------------------------------------- ING interim statements
+// One line per transaction: "01 Oct 2026  MERCHANT  [deposit]  [-withdrawal]  balance".
+// Withdrawals carry a minus sign, so the amount sign does not depend on column positions.
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const LONG_DATE_RE = /^(\d{1,2}) ([A-Za-z]{3}) (\d{4})$/;
+export function longDateISO(s) {
+  const m = LONG_DATE_RE.exec(s.trim());
+  if (!m || !MONTHS[m[2].toLowerCase()]) return null;
+  return `${m[3]}-${String(MONTHS[m[2].toLowerCase()]).padStart(2, '0')}-${String(+m[1]).padStart(2, '0')}`;
+}
+const AMT_RE = /^-?\$-?[\d,]+\.\d{2}$/;
+
+function parseInterim(pages, firstLines) {
+  const header = { bank: 'ING', product: null, accountNumber: null, from: null, to: null, opening: null, closing: null, bsb: null, interim: true };
+  for (const l of firstLines) {
+    let m;
+    if ((m = /ACC:\s*(\d+)/i.exec(l.text))) header.accountNumber = m[1];
+    if ((m = /BSB:\s*(\d+)/i.exec(l.text))) header.bsb = m[1];
+    if ((m = /^Account Type (.+)$/i.exec(l.text))) header.product = m[1].trim();
+    if ((m = /Statement Start Date (\d{1,2} [A-Za-z]{3} \d{4})/i.exec(l.text))) header.from = longDateISO(m[1]);
+    if ((m = /Statement End Date (\d{1,2} [A-Za-z]{3} \d{4})/i.exec(l.text))) header.to = longDateISO(m[1]);
+  }
+  const txns = [];
+  let cur = null;
+  for (let p = 0; p < pages.length; p++) {
+    for (const l of toLines(pages[p].items)) {
+      const amounts = l.items.filter(it => AMT_RE.test(it.str.trim()));
+      if (/^Brought Forward/i.test(l.text) && amounts.length) { header.opening = toCents(amounts[amounts.length - 1].str); cur = null; continue; }
+      if (/^Closing Balance/i.test(l.text) && amounts.length) { header.closing = toCents(amounts[amounts.length - 1].str); cur = null; continue; }
+      const first = l.items[0];
+      const date = longDateISO(first.str);
+      if (date && amounts.length >= 2) {
+        const bal = amounts[amounts.length - 1], amt = amounts[amounts.length - 2];
+        const desc = l.items.filter(it => it !== first && !amounts.includes(it)).map(it => it.str.trim()).join(' ').trim();
+        cur = { page: p + 1, date, cents: toCents(amt.str), balance: toCents(bal.str), lines: desc ? [desc] : [], descX: l.items[1]?.x ?? 0, y: l.y };
+        txns.push(cur);
+        continue;
+      }
+      // A wrapped description continues on the next line, aligned with the description column.
+      if (cur && !amounts.length && Math.abs(first.x - cur.descX) < 4 && cur.y - l.y < 14) {
+        cur.lines.push(l.text); cur.y = l.y; continue;
+      }
+      cur = null;
+    }
+  }
+  if (!txns.length) return { ok: false, error: 'No transactions found in this interim statement.' };
+  const problems = [];
+  let prev = header.opening;
+  for (const t of txns) {
+    if (prev != null && prev + t.cents !== t.balance) problems.push(`Balance mismatch on ${t.date} (page ${t.page}): ${(prev / 100).toFixed(2)} + ${(t.cents / 100).toFixed(2)} ≠ ${(t.balance / 100).toFixed(2)}.`);
+    prev = t.balance;
+  }
+  if (header.closing != null && prev !== header.closing) problems.push(`Final balance ${(prev / 100).toFixed(2)} does not match the closing balance ${(header.closing / 100).toFixed(2)}.`);
+  if (!header.accountNumber) problems.push('The account number was not found.');
+  header.from ||= txns[0].date;
+  header.to ||= txns[txns.length - 1].date;
+  return {
+    ok: problems.length === 0,
+    error: problems.length ? `The balance check failed, so this statement was not imported (to avoid wrong figures).\n${problems.slice(0, 3).join('\n')}` : null,
+    header,
+    sections: [''],
+    txns: txns.map(t => ({ date: t.date, pdate: t.date, cents: t.cents, balance: t.balance, type: '', receipt: '', card: '', lines: t.lines, section: '' })),
   };
 }

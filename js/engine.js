@@ -1,14 +1,29 @@
-// Analysis engine: merchant cleaning, categorisation, recurring payments, trips.
-// Everything is recomputed from stored transactions on each load, so improvements
-// in a new app version apply to data imported by older versions.
+// Analysis engine: payee cleaning, categorisation from a rules file, trips, one-offs,
+// recurring payments. Everything is recomputed from stored transactions on each load,
+// so improvements in a new app version apply to data imported by older versions.
+//
+// Order used to decide a transaction's category (first that applies wins):
+//   1. set by you on that transaction
+//   2. "always for this payee" choices you made in the app
+//   3. your spreadsheet (imported history), when it has a real category
+//   4. the rules in your categories file (priority order, optional amount/month condition)
+//   5. what that payee usually was in your spreadsheet
+//   6. the dining guess (low confidence, flagged)
+//   7. uncategorised (money out) or other receipts (money in)
+// Trips are a separate tag; unknown spending on a trip becomes "Trip – other".
 
-import { CATEGORIES, KEYWORDS, PREFIXES } from './merchants.js';
+import { PREFIXES } from './merchants.js';
 
 const DAY = 86400000;
 export const dayNum = iso => Math.round(Date.parse(iso + 'T00:00:00Z') / DAY);
 export const isoFromDay = n => new Date(n * DAY).toISOString().slice(0, 10);
 
-const SMALL = new Set(['BP', 'KFC', 'BWS', 'RSL', 'IGA', 'BCF', 'OTR', 'TCC', 'NSW', 'QLD', 'VIC', 'SA', 'WA', 'NT', 'ACT', 'TAS', 'AU', 'AUS', 'JB', 'HCF', 'NIB', 'AGL', 'TPG', 'ATO', 'IG', 'SE', 'NE', 'NW', 'SW', 'IC']);
+export const UNCAT = 'other.uncategorised';
+export const OTHER_IN = 'income.refunds_other';
+export const TRIP_OTHER = 'travel.trip_other';
+const TRIP_OTHER_LIMIT = 30000; // cents: bigger unknown payments on a trip are still asked about
+
+const SMALL = new Set(['BP', 'KFC', 'BWS', 'RSL', 'IGA', 'BCF', 'OTR', 'TCC', 'NSW', 'QLD', 'VIC', 'SA', 'WA', 'NT', 'ACT', 'TAS', 'AU', 'AUS', 'JB', 'HCF', 'NIB', 'AGL', 'TPG', 'ATO', 'IG', 'SE', 'NE', 'NW', 'SW', 'IC', 'TMR', 'ASIC', 'BCC', 'AHM', 'AAMI', 'QBE', 'PT', 'SMSF']);
 export function titleCase(s) {
   return s.split(' ').map(w => {
     const u = w.toUpperCase();
@@ -21,14 +36,11 @@ export function titleCase(s) {
 export function clean(raw) {
   let s = ' ' + raw.toUpperCase().replace(/\s+/g, ' ').trim();
   for (let i = 0; i < 3; i++) s = ' ' + s.trim().replace(PREFIXES, '');
-  s = s.replace(/[\/]/g, ' ')
+  return s.replace(/[\/]/g, ' ')
     .replace(/\bTHE TRUSTEE FOR\b/g, ' ')
     .replace(/\bPTY\.? ?LTD\.?\b|\bPTY L\b|\bPTY\b|\bLTD\b|\bT\/AS\b|\bATF\b/g, ' ')
     .replace(/\s+/g, ' ').trim();
-  return s;
 }
-
-const normForMatch = s => ' ' + s.replace(/\b\d+\w*\b/g, ' ').replace(/[^A-Z0-9&'.\-* ]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
 
 function keyFrom(cleaned, allWords) {
   const words = cleaned.replace(/[^A-Z&' .]/g, ' ').split(/\s+/).filter(w => w && !/^\d+$/.test(w) && w !== 'THE');
@@ -39,47 +51,52 @@ function keyFrom(cleaned, allWords) {
   return words.slice(0, n).join(' ');
 }
 
-// Derive display name, matching key and location from a raw transaction.
+/** Display name, payee key and town for a transaction. */
 export function describe(t) {
   const type = (t.type || '').toLowerCase();
   const L = t.lines || [];
-  let display, mkey, ref = '', town = null, kind = 'card';
+  let display, mkey, payee, ref = '', town = null, kind = 'card';
   if (/internal transfer/.test(type)) {
     kind = 'internal';
-    display = L.join(' ') || t.type;
-    mkey = clean(display).replace(/\d+/g, '').trim();
-  } else if (/pay anyone|osko|transfer|payment to|direct debit/.test(type) && !/bpay/.test(type)) {
-    kind = 'payment';
+    payee = L.join(' ') || t.type;
+    display = titleCase(payee.replace(/\s*\d{5,}$/, ''));
+    mkey = clean(payee).replace(/\d+/g, '').trim();
+  } else if (/pay anyone|osko|transfer|payment to|direct debit|deposit/.test(type) && !/bpay/.test(type)) {
+    kind = t.cents > 0 ? 'deposit' : 'payment';
     let lines = L.filter(l => !/^(Transfer )?To [\d ]+$/i.test(l));
-    lines = lines.map(l => l.replace(/^Transfer To /i, '').replace(/ Bsb Account$/i, '').trim()).filter(Boolean);
-    let payee = lines.length >= 2 ? lines[lines.length - 1] : (lines[0] || t.type);
-    if (lines.length >= 2) ref = lines.slice(0, -1).join(' ');
+    const named = lines.map(l => l.replace(/^Transfer (To|From) /i, '').replace(/ Bsb Account$/i, '').trim()).filter(Boolean);
+    payee = named.length >= 2 ? named[named.length - 1] : (named[0] || t.type);
+    if (named.length >= 2) ref = named.slice(0, -1).join(' ');
     display = titleCase(payee);
     mkey = keyFrom(clean(payee), true);
   } else if (/bpay/.test(type)) {
     kind = 'bpay';
-    const p = (L[0] || 'BPAY').replace(/\s*\d{5,}$/, '');
-    display = titleCase(p);
-    mkey = keyFrom(clean(p), true);
-  } else if (/deposit|salary|pay$|interest|credit/.test(type) && t.cents > 0) {
-    kind = 'deposit';
-    display = L.length ? titleCase(L.join(' ')) : t.type;
-    mkey = keyFrom(clean(L.join(' ') || t.type), true);
+    payee = (L[0] || 'BPAY').replace(/\s*\d{5,}$/, '');
+    display = titleCase(payee);
+    mkey = keyFrom(clean(payee), true);
   } else {
-    const raw = L.join(' ') || t.type || 'Unknown';
-    const c = clean(raw);
-    display = titleCase(c);
-    mkey = keyFrom(c, false);
-    if (/visa/.test(type)) town = townFrom(L);
+    payee = L.join(' ') || t.type || 'Unknown';
+    const c = clean(payee);
+    display = titleCase(c) || payee;
+    mkey = keyFrom(c, /^(transfer|mr |mrs |ms |miss )/i.test(payee) || / bsb account$/i.test(payee));
+    if (/visa|eftpos/.test(type)) town = townFrom(L);
   }
-  return { display, mkey: mkey.toUpperCase(), norm: normForMatch(clean(L.join(' ') + ' ' + display)), ref, town, kind };
+  return { display, mkey: (mkey || display).toUpperCase(), payee, ref, town, kind };
 }
+
+/** The transaction text in the same form as the spreadsheet's description column. */
+export function fullDesc(t) {
+  const L = t.lines || [];
+  if (t.receipt) return [`${t.type} - Receipt ${t.receipt}`, ...L].join(' | ');
+  return [t.type, ...L].filter(Boolean).join(' | ');
+}
+const norm = s => String(s || '').toUpperCase().replace(/\d{4,}/g, '#').replace(/\s+/g, ' ').trim();
 
 // Words that only make sense with the word before them ("AGNES WATER", "UPPER MOUNT").
 const TAIL = new Set(['WATER', 'WATERS', 'BEACH', 'BEAC', 'HARBOUR', 'HARBOU', 'HARBO', 'MOUNT', 'HILL', 'HILLS', 'CREEK', 'AVENUE',
   'PARK', 'POINT', 'POI', 'HEADS', 'HEA', 'HD', 'HDS', 'VALE', 'BAY', 'LANE', 'GARDENS', 'GARDE', 'VALLEY', 'PLAINS', 'PLAI', 'NORTH',
   'SOUTH', 'EAST', 'WEST', 'CITY', 'CIT', 'ISLAND', 'RIVER', 'DOWNS', 'GROVE', 'RIDGE', 'SPRINGS', 'LAKES', 'LAKE', 'HEIGHTS',
-  'JUNCTION', 'CENTRAL', 'COAST', 'BEACHES', 'FALLS', 'GULLY', 'PARK', 'PLAIN', 'FLAT', 'FLATS', 'CROSSING', 'BRIDGE', 'VILLAGE']);
+  'JUNCTION', 'CENTRAL', 'COAST', 'BEACHES', 'FALLS', 'GULLY', 'PLAIN', 'FLAT', 'FLATS', 'CROSSING', 'BRIDGE', 'VILLAGE']);
 const HEAD = new Set(['MT', 'NTH', 'STH', 'UPPER', 'LOWER', 'NORTH', 'SOUTH', 'EAST', 'WEST', 'PORT', 'CAPE', 'NEW', 'GLEN', 'MOUNT', 'LAKE', 'POINT', 'FORT']);
 const ONLINE = /\.COM|WWW|ONLINE|INTERNET|PAYPAL|AMAZON|EBAY/;
 function townFrom(L) {
@@ -88,230 +105,431 @@ function townFrom(L) {
   const raw = last.split(' ');
   if (/\d{6,}/.test(raw[raw.length - 1] || '')) return null;
   const words = raw.filter(w => w && !/\d/.test(w) && w !== '-');
-  if (words.length < 2 && L.length < 2) return null;
+  if (words.length < 2) return null;
   let i = words.length - 1;
-  if (i < 0) return null;
   let w = words[i];
-  if (i > 0 && (w === 'CIT' || w === 'CITY' || w === 'CBD')) return words[i - 1];
-  if (i > 0 && (w.length <= 3 || TAIL.has(w) || HEAD.has(words[i - 1]))) w = words[i - 1] + ' ' + w;
+  if (w === 'CIT' || w === 'CITY' || w === 'CBD') return words[i - 1];
+  if (w.length <= 3 || TAIL.has(w) || HEAD.has(words[i - 1])) w = words[i - 1] + ' ' + w;
   return w;
 }
 
-const KW = KEYWORDS.map(([k, c]) => [' ' + k, c]).sort((a, b) => b[0].length - a[0].length);
-function keywordMatch(norm) {
-  for (const [k, c] of KW) if (norm.includes(k)) return c;
-  return null;
+// ---------------------------------------------------------------- conditions
+// Small safe evaluator for rule conditions such as
+// "not (month == 12 and 400 <= abs(amount) <= 800)". Variables: amount (dollars, signed), month.
+function tokenize(s) {
+  const out = [];
+  const re = /\s*(\d+(?:\.\d+)?|[A-Za-z_]+|<=|>=|==|!=|<|>|\(|\)|,)/y;
+  let m;
+  while (re.lastIndex < s.length) {
+    const at = re.lastIndex;
+    if (!(m = re.exec(s))) { if (/^\s*$/.test(s.slice(at))) break; throw new Error(`Cannot read condition: ${s}`); }
+    out.push(m[1]);
+  }
+  return out;
 }
-function weakKeywordMatch(norm) {
-  for (const [k, c] of KW) if (k.trim().length >= 5 && norm.includes(k.trim())) return c;
-  return null;
+export function compileCondition(src) {
+  if (!src) return null;
+  const tk = tokenize(src);
+  let i = 0;
+  const peek = () => tk[i], next = () => tk[i++];
+  const expect = v => { if (next() !== v) throw new Error(`Cannot read condition: ${src}`); };
+  const orE = () => { let a = andE(); while (peek() === 'or') { next(); const l = a, r = andE(); a = v => l(v) || r(v); } return a; };
+  const andE = () => { let a = notE(); while (peek() === 'and') { next(); const l = a, r = notE(); a = v => l(v) && r(v); } return a; };
+  const notE = () => { if (peek() === 'not') { next(); const a = notE(); return v => !a(v); } return cmpE(); };
+  const OPS = { '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b, '==': (a, b) => a === b, '!=': (a, b) => a !== b };
+  const cmpE = () => {
+    const first = valE();
+    const parts = [];
+    while (OPS[peek()]) { const op = next(); parts.push([op, valE()]); }
+    if (!parts.length) return first;
+    return v => { let l = first(v); for (const [op, r] of parts) { const rv = r(v); if (!OPS[op](l, rv)) return false; l = rv; } return true; };
+  };
+  const valE = () => {
+    const t = next();
+    if (t === '(') { const a = orE(); expect(')'); return a; }
+    if (t === 'abs') { expect('('); const a = orE(); expect(')'); return v => Math.abs(a(v)); }
+    if (t === 'amount' || t === 'month') return v => v[t];
+    if (/^\d/.test(t || '')) { const n = +t; return () => n; }
+    throw new Error(`Cannot read condition: ${src}`);
+  };
+  const fn = orE();
+  if (i !== tk.length) throw new Error(`Cannot read condition: ${src}`);
+  return fn;
 }
 
-export function ruleFor(rules, d, sign) {
-  let best = null;
-  for (const r of rules) {
-    if ((r.sign || 'out') !== sign) continue;
-    if (d.mkey === r.key || d.norm.includes(' ' + r.key + ' ') || d.norm.includes(' ' + r.key)) {
-      if (!best || r.key.length > best.key.length) best = r;
+// ---------------------------------------------------------------- config
+const parenNote = s => String(s).replace(/\s*\(.*\)\s*$/, '').trim();
+// Short words must be whole words ("DESI" must not match "DESIGN"); longer ones may be cut off ("NOOSA NS FERR").
+const payeeRegex = list => {
+  const parts = list.map(parenNote).filter(Boolean).map(p => {
+    const e = p.toUpperCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return p.length <= 5 ? `\\b${e}\\b` : `\\b${e}`;
+  });
+  return parts.length ? new RegExp(parts.join('|')) : null;
+};
+
+/** Validate and index a categories file. Throws a readable error if it is not usable. */
+export function prepareConfig(raw) {
+  if (!raw || !raw.taxonomy || !Array.isArray(raw.rules)) throw new Error('This is not a categories file (it needs "taxonomy" and "rules").');
+  const cats = new Map();
+  const groups = [];
+  for (const [cls, gs] of Object.entries(raw.taxonomy)) {
+    for (const [group, list] of Object.entries(gs || {})) {
+      if (!groups.some(g => g.name === group)) groups.push({ name: group, cls });
+      for (const c of list || []) cats.set(c.id, { id: c.id, name: c.name, group, cls, notes: c.notes || '' });
     }
   }
-  return best;
+  const ensure = (id, name, group, cls, notes) => {
+    if (cats.has(id)) return;
+    cats.set(id, { id, name, group, cls, notes, added: true });
+    if (!groups.some(g => g.name === group)) groups.push({ name: group, cls });
+  };
+  ensure(UNCAT, 'Uncategorised / unknown', 'Other', 'living', 'Anything still unmatched (money out).');
+  ensure(OTHER_IN, 'Refunds & other receipts', 'Income', 'income', 'Unmatched money in.');
+  ensure(TRIP_OTHER, 'Trip – other', 'Travel', 'living', 'Spending on a trip with no other category (small operators, entry fees, camps).');
+  const rules = raw.rules.map(r => {
+    if (!cats.has(r.category_id)) throw new Error(`Rule ${r.priority} uses an unknown category "${r.category_id}".`);
+    let re;
+    try { re = new RegExp(r.pattern); } catch (e) { throw new Error(`Rule ${r.priority} (${r.category_id}) has a pattern this app cannot read: ${e.message}`); }
+    return { ...r, re, cond: compileCondition(r.condition) };
+  }).sort((a, b) => a.priority - b.priority);
+  const fb = (raw.fallback_rules || []).find(f => f.pattern);
+  let fallback = null;
+  if (fb) {
+    try { fallback = { cat: fb.category_id, re: new RegExp(fb.pattern) }; } catch (e) { throw new Error(`The fallback pattern cannot be read: ${e.message}`); }
+  }
+  const tt = raw.trip_tagging || {};
+  const tripTag = {
+    groups: new Set(tt.applies_to_groups || []),
+    unmatched: (tt.applies_to_groups || []).includes('(unmatched)'),
+    never: new Set(tt.never_tag_categories || []),
+    accounts: (tt.only_accounts || []).map(a => String(a).replace(/^[\d.\s]+/, '').trim().toLowerCase()).filter(Boolean),
+    local: tt.skip_if_payee_matches_local ? new RegExp(tt.skip_if_payee_matches_local) : null,
+  };
+  const rollups = (raw.rollups || []).map(r => ({ ...r, exclude_trips: r.exclude_trips ?? r.id === 'rollup.essentials' }));
+  const oneoff = raw.oneoff_rules || [{ category_id: 'family.support_gifts', min_amount: 1000 }];
+  return { raw, cats, groups, rules, fallback, tripTag, rollups, oneoff };
 }
 
-export function categoryMap(state) {
-  const m = new Map();
-  for (const c of CATEGORIES) m.set(c.id, c);
-  for (const c of state.categories || []) m.set(c.id, { color: '--other', ...c });
-  return m;
+export function prepareTrips(list) {
+  return (list || []).map(t => ({
+    ...t,
+    payRe: payeeRegex(t.extra_payees || []),
+    payFrom: t.extra_payee_window ? t.extra_payee_window[0] : t.start ? isoFromDay(dayNum(t.start) - 120) : null,
+    payTo: t.extra_payee_window ? t.extra_payee_window[1] : t.end || null,
+  }));
 }
 
-/** Annotate every transaction with derived fields (prefixed with _, never saved). */
-export function analyse(state) {
-  const own = new Set(Object.keys(state.accounts || {}));
-  const rules = state.rules || [];
-  for (const t of state.txns) {
-    const d = describe(t);
-    t._d = d;
-    const sign = t.cents < 0 ? 'out' : 'in';
-    const refund = /refund|reversal/i.test(t.type || '');
+// ---------------------------------------------------------------- spreadsheet import
+export function parseCSV(text) {
+  const rows = [];
+  let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
+      else f += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(f); f = '';
+      if (row.length > 1 || row[0]) rows.push(row);
+      row = [];
+    } else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+
+/** Spreadsheet rows -> labels {a: account number, n: account name, d, c: cents, s: description, cat, trip}. */
+export function labelsFromCSV(text) {
+  const rows = parseCSV(text.replace(/^﻿/, ''));
+  if (!rows.length) throw new Error('The file is empty.');
+  const h = rows[0].map(x => x.trim().toLowerCase());
+  const col = n => h.indexOf(n);
+  const need = ['date', 'account', 'amount', 'description', 'category_id'];
+  const missing = need.filter(n => col(n) < 0);
+  if (missing.length) throw new Error(`The spreadsheet needs these columns: ${need.join(', ')} (missing ${missing.join(', ')}).`);
+  const out = [];
+  for (const r of rows.slice(1)) {
+    const acc = (r[col('account')] || '').trim();
+    const m = /(\d{5,})\s*$/.exec(acc);
+    const d = (r[col('date')] || '').trim();
+    const amt = parseFloat((r[col('amount')] || '').replace(/[$,\s]/g, ''));
+    if (!m || !/^\d{4}-\d\d-\d\d$/.test(d) || !isFinite(amt)) continue;
+    out.push({
+      a: m[1], n: acc.slice(0, m.index).trim(), d, c: Math.round(amt * 100),
+      s: (r[col('description')] || '').trim(), cat: (r[col('category_id')] || '').trim(),
+      trip: col('trip_id') >= 0 ? (r[col('trip_id')] || '').trim() : '',
+    });
+  }
+  if (!out.length) throw new Error('No usable rows found (expected dates like 2025-01-31 and account names ending in the account number).');
+  return out;
+}
+
+// Pair labels with transactions: same account and amount, same date (or within 3 days if
+// nothing matches exactly), then the description breaks ties.
+function matchLabels(txns, labels) {
+  const by = new Map();
+  for (const l of labels || []) {
+    const k = `${l.a}|${l.c}`;
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(l);
+  }
+  const used = new Set();
+  const pending = [];
+  const pick = (t, list, sameDay) => {
+    let cands = list.filter(l => !used.has(l) && (sameDay ? l.d === t.date : Math.abs(dayNum(l.d) - dayNum(t.date)) <= 3));
+    if (!cands.length) return null;
+    const exact = cands.find(l => l.s === t._full);
+    return exact || cands.find(l => norm(l.s).includes(norm((t.lines || [])[0] || '~'))) || cands[0];
+  };
+  for (const t of txns) {
+    t._label = null;
+    const list = by.get(`${t.acct}|${t.cents}`);
+    if (!list) continue;
+    const l = pick(t, list, true);
+    if (l) { used.add(l); t._label = l; } else pending.push([t, list]);
+  }
+  for (const [t, list] of pending) {
+    const l = pick(t, list, false);
+    if (l) { used.add(l); t._label = l; }
+  }
+  return used.size;
+}
+
+// ---------------------------------------------------------------- analysis
+export function accountName(state, num) {
+  const s = state.settings?.nicknames?.[num];
+  return s || state.accounts?.[num]?.nick || '';
+}
+
+/**
+ * Annotate every transaction with derived fields (prefixed with _, never saved):
+ * _d, _full, _cat, _src, _trip, _tripSrc, _oneoff, _flag, _label.
+ */
+export function analyse(state, cfg) {
+  const txns = state.txns;
+  for (const t of txns) {
+    t._d = describe(t);
+    t._full = fullDesc(t);
+    t._P = norm(t._d.payee);
+    t._F = norm(t._full);
+  }
+  const matched = matchLabels(txns, state.labels);
+  if (!cfg) {
+    for (const t of txns) Object.assign(t, { _cat: t.cents < 0 ? UNCAT : OTHER_IN, _src: 'none', _trip: null, _oneoff: false, _flag: null });
+    return { matched };
+  }
+  const C = cfg.cats;
+  const overrides = state.overrides || {};
+  // What each payee usually was in the spreadsheet.
+  const learnedCount = new Map();
+  for (const t of txns) {
+    const l = t._label;
+    if (!l || !C.has(l.cat) || l.cat === UNCAT || l.cat === OTHER_IN) continue;
+    const k = `${t._d.mkey}|${t.cents < 0 ? 'o' : 'i'}`;
+    if (!learnedCount.has(k)) learnedCount.set(k, new Map());
+    const m = learnedCount.get(k);
+    m.set(l.cat, (m.get(l.cat) || 0) + 1);
+  }
+  const learned = new Map();
+  for (const [k, m] of learnedCount) {
+    const tot = [...m.values()].reduce((a, b) => a + b, 0);
+    const [cat, n] = [...m.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (n / tot >= 0.75) learned.set(k, cat);
+  }
+
+  for (const t of txns) {
+    const amount = t.cents / 100, month = +t.date.slice(5, 7);
+    const l = t._label;
+    const ov = overrides[t._d.mkey];
     let cat = null, src = null;
-    const mentionsOwn = [...own].some(n => n !== t.acct && (t.lines || []).some(l => l.replace(/\s/g, '').includes(n)));
-    if (t.cat) { cat = t.cat; src = 'manual'; }
-    else if (d.kind === 'internal' || mentionsOwn) { cat = 'transfer'; src = 'type'; }
-    else if (sign === 'in' && !refund) {
-      const r = ruleFor(rules, d, 'in');
-      if (r) { cat = r.cat; src = 'rule'; } else { cat = 'income'; src = 'type'; }
-    } else {
-      const r = ruleFor(rules, d, 'out');
-      if (r) { cat = r.cat; src = 'rule'; }
-      else if (/fee|charge/i.test(t.type || '')) { cat = 'fees'; src = 'type'; }
-      else if (d.kind === 'card' || refund) {
-        const k = keywordMatch(d.norm);
-        if (k) { cat = k; src = 'builtin'; }
-      } else if (d.kind === 'bpay' || d.kind === 'payment') {
-        const k = keywordMatch(d.norm);
-        if (k && ['bills', 'invest', 'family'].includes(k)) { cat = k; src = 'builtin'; }
+    if (t.cat && C.has(t.cat)) { cat = t.cat; src = 'manual'; }
+    else if (ov && C.has(ov.cat) && (ov.sign || 'o') === (t.cents < 0 ? 'o' : 'i') && !(ov.cat === UNCAT && l && C.has(l.cat) && l.cat !== UNCAT)) { cat = ov.cat; src = ov.cat === UNCAT ? 'confirmed' : 'override'; }
+    else if (l && C.has(l.cat) && l.cat !== UNCAT) { cat = l.cat; src = 'history'; }
+    else {
+      for (const r of cfg.rules) {
+        if (!(r.re.test(t._P) || r.re.test(t._F))) continue;
+        if (r.cond && !r.cond({ amount, month })) continue;
+        cat = r.category_id; src = r.cond ? 'rule-cond' : 'rule';
+        break;
       }
+      if (!cat) {
+        const lc = learned.get(`${t._d.mkey}|${t.cents < 0 ? 'o' : 'i'}`);
+        if (lc) { cat = lc; src = 'learned'; }
+      }
+      if (!cat && t.cents < 0 && cfg.fallback && (cfg.fallback.re.test(t._P) || cfg.fallback.re.test(t._F))) { cat = cfg.fallback.cat; src = 'guess'; }
+      if (!cat) { cat = t.cents < 0 ? UNCAT : OTHER_IN; src = 'none'; }
     }
     t._cat = cat;
     t._src = src;
   }
-  // Link transfers between own accounts (same amount, opposite sign, within 3 days).
-  const outs = state.txns.filter(t => t._cat === 'transfer' && t.cents < 0);
-  const ins = state.txns.filter(t => t._cat === 'transfer' && t.cents > 0);
-  const used = new Set();
-  for (const o of outs) {
-    const m = ins.find(i => !used.has(i) && i.acct !== o.acct && i.cents === -o.cents && Math.abs(dayNum(i.date) - dayNum(o.date)) <= 3);
-    if (m) { used.add(m); o._pair = m.id; m._pair = o.id; }
+
+  // Trips.
+  const trips = prepareTrips(state.trips);
+  const TT = cfg.tripTag;
+  const acctOK = t => !TT.accounts.length || TT.accounts.includes(accountName(state, t.acct).toLowerCase());
+  for (const t of txns) {
+    t._tripSrc = null;
+    if (t.trip !== undefined) { t._trip = t.trip || null; t._tripSrc = 'manual'; continue; }
+    if (t._label) { t._trip = t._label.trip || null; t._tripSrc = 'history'; continue; }
+    t._trip = null;
+    if (t.cents >= 0) continue;
+    const c = C.get(t._cat);
+    const unmatched = t._src === 'none' || t._src === 'guess';
+    const day = t.pdate || t.date;
+    let hit = null;
+    for (const tr of trips) {
+      if (tr.method === 'payee_match') continue;
+      if (tr.payRe && day >= tr.payFrom && day <= tr.payTo && (tr.payRe.test(t._P) || tr.payRe.test(t._F))) { hit = tr; break; }
+    }
+    if (!hit) {
+      for (const tr of trips) {
+        if (tr.method === 'payee_match' || !tr.start || day < tr.start || day > tr.end) continue;
+        if (tr.method === 'foreign_currency_plus_payees' && !/foreign|intl/i.test(t._F)) continue;
+        if (!acctOK(t) || TT.never.has(t._cat)) continue;
+        if (!(TT.groups.has(c?.group) || (unmatched && TT.unmatched) || !TT.groups.size)) continue;
+        if (TT.local && TT.local.test(t._P)) continue;
+        hit = tr; break;
+      }
+    }
+    if (!hit) for (const tr of trips) if (tr.method === 'payee_match' && tr.payRe && (tr.payRe.test(t._P) || tr.payRe.test(t._F))) { hit = tr; break; }
+    if (hit) { t._trip = hit.id; t._tripSrc = 'auto'; }
   }
-  return state;
+
+  // Unknown spending on a trip, one-offs, and what needs your attention.
+  for (const t of txns) {
+    if (t._trip && t._cat === UNCAT && t._src === 'none' && -t.cents <= TRIP_OTHER_LIMIT) { t._cat = TRIP_OTHER; t._src = 'trip'; }
+    const c = C.get(t._cat);
+    if (t.oneoff !== undefined) t._oneoff = !!t.oneoff;
+    else t._oneoff = cfg.oneoff.some(o => o.category_id === t._cat && Math.abs(t.cents) >= (o.min_amount || 0) * 100);
+    t._flag = null;
+    if (t._cat === UNCAT && t.cents < 0 && t._src !== 'confirmed' && t._src !== 'manual') t._flag = 'unknown';
+    else if (t._src === 'guess' && !t._trip) t._flag = 'guess';
+    t._class = c ? c.cls : 'living';
+    t._group = c ? c.group : 'Other';
+  }
+  return { matched };
 }
 
-export const isSpend = (t, cats) => t._cat && !cats.get(t._cat)?.excluded && (t.cents < 0 || /refund|reversal/i.test(t.type || ''));
+export const isLiving = t => t._class === 'living';
+/** Spending amount in cents (refunds are negative and net off). */
+export const spendOf = t => -t.cents;
 
-/** Unknown transactions grouped by merchant key, with a suggestion and the reason for it. */
-export function reviewQueue(state, recurring) {
+/** Groups of transactions that need you: unknown payees and dining guesses, biggest first. */
+export function reviewQueue(state, flag) {
   const groups = new Map();
   for (const t of state.txns) {
-    if (t._cat || t.cents >= 0) continue;
+    if (t._flag !== flag) continue;
     const k = t._d.mkey;
-    if (!groups.has(k)) groups.set(k, { key: k, txns: [], display: t._d.display, kind: t._d.kind, type: t.type, ref: t._d.ref });
-    groups.get(k).txns.push(t);
+    if (!groups.has(k)) groups.set(k, { key: k, txns: [], display: t._d.display, kind: t._d.kind, ref: t._d.ref, total: 0 });
+    const g = groups.get(k);
+    g.txns.push(t);
+    g.total -= t.cents;
   }
-  const recByKey = new Map(recurring.map(r => [r.key, r]));
-  const out = [];
-  for (const g of groups.values()) {
-    g.total = g.txns.reduce((s, t) => s - t.cents, 0);
-    g.txns.sort((a, b) => a.date < b.date ? 1 : -1);
-    const reasons = [];
-    let suggest = 'other';
-    const rec = recByKey.get(g.key);
-    if (g.txns.length > 1) reasons.push(`Seen ${g.txns.length} times, total $${(g.total / 100).toFixed(2)}.`);
-    if (rec) reasons.push(`Repeats ${rec.period.toLowerCase()} for about $${(rec.avg / 100).toFixed(2)}.`);
-    if (g.kind === 'payment') {
-      suggest = 'family';
-      reasons.push(`A transfer to a person or organisation${g.ref ? ` (reference “${g.ref}”)` : ''}.`);
-    } else if (g.kind === 'bpay') {
-      suggest = rec ? 'bills' : 'bills';
-      reasons.push('BPAY is usually a bill, but can also be an investment or tax payment.');
-    } else {
-      const w = weakKeywordMatch(g.txns[0]._d.norm);
-      if (w) { suggest = w; reasons.push('The name contains words that suggest this category.'); }
-      else if (rec) { suggest = 'bills'; }
-      else reasons.push('Not a recognised merchant.');
-    }
-    if (g.total >= 100000) reasons.push('Large amount: worth checking.');
-    g.suggest = suggest;
-    g.reason = reasons.join(' ');
-    out.push(g);
-  }
+  const out = [...groups.values()];
+  for (const g of out) g.txns.sort((a, b) => (a.date < b.date ? 1 : -1));
   return out.sort((a, b) => b.total - a.total);
 }
 
-/** Regular payments: same merchant key, regular interval, 3+ occurrences. */
-export function findRecurring(state, cats) {
+/** Does a transaction count in a rollup? */
+export function inRollup(cfg, id, t, depth = 0) {
+  const r = cfg.rollups.find(x => x.id === id);
+  if (!r || depth > 5) return false;
+  if (r.exclude_trips && t._trip) return false;
+  const test = p => {
+    if (p.startsWith('class:')) return t._class === p.slice(6);
+    if (p.startsWith('rollup.')) return inRollup(cfg, p, t, depth + 1);
+    if (p === 'trip.*') return !!t._trip;
+    if (p.endsWith('.*')) return t._cat.startsWith(p.slice(0, -1));
+    return t._cat === p;
+  };
+  if ((r.excludes || []).some(test)) return false;
+  return (r.includes || []).some(test);
+}
+
+/** Regular payments: same payee, regular interval, 3+ occurrences. */
+export function findRecurring(state) {
   const groups = new Map();
   for (const t of state.txns) {
-    if (t.cents >= 0 || t._cat === 'transfer') continue;
+    if (t.cents >= 0 || t._class === 'transfer') continue;
     const k = t._d.mkey;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(t);
   }
-  const periods = [
-    ['Weekly', 7, 2], ['Fortnightly', 14, 3], ['Monthly', 30.4, 5], ['Quarterly', 91, 10], ['Yearly', 365, 20],
-  ];
+  const periods = [['Weekly', 7, 2], ['Fortnightly', 14, 3], ['Monthly', 30.4, 5], ['Quarterly', 91, 10], ['Yearly', 365, 20]];
   const out = [];
   for (let [key, list] of groups) {
     if (list.length < 3) continue;
-    // Keep the most common amount band (e.g. a weekly $500 among occasional one-off transfers).
     const sortedAmts = list.map(t => -t.cents).sort((a, b) => a - b);
     const median = sortedAmts[Math.floor(sortedAmts.length / 2)];
     list = list.filter(t => Math.abs(-t.cents - median) <= median * 0.15);
     if (list.length < 3) continue;
-    list.sort((a, b) => a.pdate < b.pdate ? -1 : 1);
+    list.sort((a, b) => (a.pdate < b.pdate ? -1 : 1));
     const days = [...new Set(list.map(t => dayNum(t.pdate)))];
     if (days.length < 3) continue;
     const gaps = days.slice(1).map((d, i) => d - days[i]);
     const med = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
     const p = periods.find(([, n, tol]) => Math.abs(med - n) <= tol);
     if (!p) continue;
-    const ok = gaps.filter(g => Math.abs(g - p[1]) <= p[2]).length / gaps.length;
-    if (ok < 0.7) continue;
+    if (gaps.filter(g => Math.abs(g - p[1]) <= p[2]).length / gaps.length < 0.7) continue;
     const amts = list.map(t => -t.cents);
     const avg = amts.reduce((a, b) => a + b, 0) / amts.length;
     const sd = Math.sqrt(amts.reduce((a, b) => a + (b - avg) ** 2, 0) / amts.length);
     const last = list[list.length - 1];
+    // Ended: nothing for more than two periods before the newest data.
     out.push({
-      key, display: last._d.display, cat: last._cat, period: p[0], avg: Math.round(avg), varies: sd / avg > 0.2,
-      count: list.length, first: list[0].pdate, last: last.pdate,
+      key, display: last._d.display, cat: last._cat, cls: last._class, period: p[0], avg: Math.round(avg), varies: sd / avg > 0.2,
+      count: list.length, first: list[0].pdate, last: last.pdate, days: p[1],
       next: isoFromDay(dayNum(last.pdate) + Math.round(p[1])), perYear: Math.round(avg * 365 / p[1]),
     });
     for (const t of list) t._recurring = p[0];
   }
-  return out.sort((a, b) => b.perYear - a.perYear);
+  const newest = state.txns.reduce((m, t) => (t.date > m ? t.date : m), '');
+  for (const r of out) r.ended = dayNum(newest) - dayNum(r.last) > r.days * 2 + 7;
+  return out.sort((a, b) => (a.ended - b.ended) || b.perYear - a.perYear);
 }
 
-/** Trips: runs of days where card purchases are mostly in towns not normally visited. */
-export function findTrips(state, cats) {
-  const settings = state.settings || {};
-  const home = (settings.homeWords || []).map(w => w.toUpperCase().trim()).filter(Boolean);
-  const located = state.txns.filter(t => t._d.town && t.cents < 0 && t._cat !== 'bills' && t._cat !== 'transfer');
+/** Possible new trips: runs of 4+ days of card spending away from usual towns, not already a trip. */
+export function suggestTrips(state, cfg) {
+  const located = state.txns.filter(t => t._d.town && t.cents < 0 && t._class === 'living');
   const byTown = new Map();
   for (const t of located) {
     if (!byTown.has(t._d.town)) byTown.set(t._d.town, new Set());
     byTown.get(t._d.town).add(dayNum(t.pdate));
   }
-  const maxDays = Math.max(0, ...[...byTown.values()].map(s => s.size));
   const local = new Set();
+  const localRe = cfg?.tripTag.local;
   for (const [town, days] of byTown) {
     const months = new Set([...days].map(d => isoFromDay(d).slice(0, 7))).size;
-    if (months >= 3 || days.size >= 0.5 * maxDays || home.some(h => town.includes(h) || h.includes(town))) local.add(town);
+    if (months >= 3 || (localRe && localRe.test(town))) local.add(town);
   }
   const dayInfo = new Map();
   for (const t of located) {
     const d = dayNum(t.pdate);
-    if (!dayInfo.has(d)) dayInfo.set(d, { away: 0, local: 0 });
+    if (!dayInfo.has(d)) dayInfo.set(d, { away: 0, local: 0, tagged: 0, towns: new Map() });
     const di = dayInfo.get(d);
-    if (local.has(t._d.town)) di.local++; else di.away++;
+    if (t._trip) di.tagged++;
+    if (local.has(t._d.town)) di.local++;
+    else { di.away++; di.towns.set(t._d.town, (di.towns.get(t._d.town) || 0) + 1); }
   }
   const days = [...dayInfo.keys()].sort((a, b) => a - b);
   const runs = [];
   let cur = null;
   for (const d of days) {
     const di = dayInfo.get(d);
-    if (di.away > di.local) {
-      if (cur && d - cur.end <= 3) { cur.end = d; cur.days.push(d); }
-      else { cur = { start: d, end: d, days: [d] }; runs.push(cur); }
+    if (di.away > di.local && !di.tagged) {
+      if (cur && d - cur.end <= 2) { cur.end = d; cur.n++; }
+      else { cur = { start: d, end: d, n: 1 }; runs.push(cur); }
     } else cur = null;
   }
-  const trips = [];
-  for (const r of runs) {
-    const tx = state.txns.filter(t => (t._d.kind === 'card') && isSpend(t, cats) && t._cat !== 'bills' &&
-      dayNum(t.pdate) >= r.start && dayNum(t.pdate) <= r.end);
-    const hasStay = tx.some(t => t._cat === 'travel' && t._d.town && !local.has(t._d.town));
-    if (!((hasStay && r.days.length >= 2) || r.days.length >= 5)) continue;
-    const id = isoFromDay(r.start);
-    if ((settings.notTrips || []).includes(id)) continue;
-    const count = new Map(), order = [];
-    for (const t of tx.slice().sort((a, b) => a.pdate < b.pdate ? -1 : 1)) {
-      const tw = t._d.town;
-      if (!tw || local.has(tw)) continue;
-      if (!count.has(tw)) { count.set(tw, new Set()); order.push(tw); }
-      count.get(tw).add(t.pdate);
-    }
-    const top = [...count.entries()].sort((a, b) => b[1].size - a[1].size).map(([t]) => titleCase(t));
-    const total = tx.reduce((s, t) => s - t.cents, 0);
-    const byCat = new Map();
-    for (const t of tx) byCat.set(t._cat, (byCat.get(t._cat) || 0) - t.cents);
-    trips.push({
-      id, start: isoFromDay(r.start), end: isoFromDay(r.end), days: r.end - r.start + 1,
-      name: (settings.tripNames || {})[id] || top.slice(0, 2).join(' & ') || 'Trip',
-      route: order.map(titleCase), total, count: tx.length, txIds: new Set(tx.map(t => t.id)),
-      topCats: [...byCat.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([c]) => cats.get(c)?.name || 'Uncategorised'),
-    });
-    for (const t of tx) t._trip = id;
-  }
-  state._localTowns = local;
-  state._homeGuess = [...byTown.entries()].sort((a, b) => b[1].size - a[1].size)[0]?.[0] || '';
-  return trips.sort((a, b) => a.start < b.start ? 1 : -1);
+  const dismissed = new Set(state.settings?.notTrips || []);
+  return runs.filter(r => r.end - r.start >= 3 && r.n >= 3).map(r => {
+    const towns = new Map();
+    for (let d = r.start; d <= r.end; d++) for (const [tw, n] of dayInfo.get(d)?.towns || []) towns.set(tw, (towns.get(tw) || 0) + n);
+    const top = [...towns.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([tw]) => titleCase(tw));
+    return { start: isoFromDay(r.start), end: isoFromDay(r.end), name: top.join(' & ') || 'Trip' };
+  }).filter(s => !dismissed.has(s.start));
 }
