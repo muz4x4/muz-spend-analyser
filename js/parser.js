@@ -123,6 +123,32 @@ function readHeader(lines) {
  * pages: [{ items: [{str, x, y, w}] }]  (y grows upward, as in PDF space)
  * returns { ok, error, header, sections:[{name}], txns:[...] }
  */
+// Banks sometimes print same-day rows in a different order from the one they were
+// processed in. If the balances only chain in another order, use that order.
+function reorderSameDay(list, start) {
+  const out = [];
+  let prev = start, i = 0;
+  while (i < list.length) {
+    let j = i;
+    while (j < list.length && list[j].date === list[i].date) j++;
+    const run = list.slice(i, j);
+    if (prev != null && run.length > 1 && run.every(t => t.cents != null && t.balance != null)) {
+      const left = [...run], ordered = [];
+      let cur = prev;
+      while (left.length) {
+        const k = left.findIndex(t => cur + t.cents === t.balance);
+        if (k < 0) break;
+        cur = left[k].balance;
+        ordered.push(left.splice(k, 1)[0]);
+      }
+      out.push(...(left.length ? run : ordered));
+    } else out.push(...run);
+    prev = out[out.length - 1].balance ?? null;
+    i = j;
+  }
+  return out;
+}
+
 export function parseStatement(pages) {
   if (!pages.length) return { ok: false, error: 'The PDF has no pages.' };
   const firstLines = toLines(pages[0].items);
@@ -193,9 +219,9 @@ export function parseStatement(pages) {
   for (const t of txns) (bySection[t.section] ||= []).push(t);
   const sections = Object.keys(bySection);
   for (const s of sections) {
-    const list = bySection[s];
     let prev = null;
     if (sections.length === 1 && header.opening != null) prev = header.opening;
+    const list = bySection[s] = reorderSameDay(bySection[s], prev);
     for (const t of list) {
       if (t.cents == null || t.balance == null) {
         problems.push(`Row on ${t.date} (page ${t.page}) is missing an amount or balance.`);
@@ -211,6 +237,8 @@ export function parseStatement(pages) {
       problems.push(`Final balance ${(prev / 100).toFixed(2)} does not match the closing balance ${(header.closing / 100).toFixed(2)}.`);
     }
   }
+
+  if (sections.length === 1) txns.splice(0, txns.length, ...bySection[sections[0]]);
 
   // Split the first details line into type + receipt (ING style) and keep the rest.
   for (const t of txns) {
@@ -286,6 +314,7 @@ function parseInterim(pages, firstLines) {
   if (!txns.length) return { ok: false, error: 'No transactions found in this interim statement.' };
   const problems = [];
   let prev = header.opening;
+  txns.splice(0, txns.length, ...reorderSameDay(txns, header.opening));
   for (const t of txns) {
     if (prev != null && prev + t.cents !== t.balance) problems.push(`Balance mismatch on ${t.date} (page ${t.page}): ${(prev / 100).toFixed(2)} + ${(t.cents / 100).toFixed(2)} ≠ ${(t.balance / 100).toFixed(2)}.`);
     prev = t.balance;
