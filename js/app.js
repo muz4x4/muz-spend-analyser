@@ -6,7 +6,7 @@ import {
 } from './engine.js';
 import { DEFAULT_CONFIG } from './merchants.js';
 
-export const VERSION = '0.2.2';
+export const VERSION = '0.2.3';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -694,7 +694,7 @@ function vRecurring() {
   if (!CFG) return setupCard();
   const live = A.recurring.filter(r => !r.ended && r.cls !== 'capital');
   const ended = A.recurring.filter(r => r.ended && r.cls !== 'capital');
-  const rows = list => list.map(r => `<tr class="click" data-search="${esc(r.display)}"><td>${esc(r.display)}<div style="margin-top:3px">${chip(r.cat)}</div></td><td>${r.period}</td><td class="muted">${r.ended ? 'last ' + fdy(r.last) : fd(r.next)}</td><td class="n">${r.varies ? '~' : ''}${money(r.avg, 2)}</td><td class="n">${money(r.perYear, 0)}</td></tr>`).join('');
+  const rows = list => list.map(r => `<tr class="click" data-search="${esc(r.display)}"><td>${esc(r.display)}<div style="margin-top:3px">${chip(r.cat)}</div></td><td>${r.period}</td><td class="muted">${r.ended ? 'last ' + fdy(r.last) : fd(r.next)}</td><td class="n">${r.varies ? '~' : ''}${money(r.avg, 2)}${r.was && !share ? `<div class="muted small">was ${money(r.was, 2)}</div>` : ''}</td><td class="n">${money(r.perYear, 0)}</td></tr>`).join('');
   return `<div class="card"><h2>Recurring payments & subscriptions</h2>
     <div class="sub">Same payee, similar amount, regular interval, at least 3 times.</div>
     ${live.length ? `<table><thead><tr><th>Payee</th><th>Every</th><th>Next due</th><th class="n">Amount</th><th class="n">Per year</th></tr></thead><tbody>${rows(live)}</tbody></table>` : '<p class="muted">None found yet.</p>'}
