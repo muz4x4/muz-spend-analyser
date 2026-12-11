@@ -1,107 +1,79 @@
-// Built-in categories and Australian merchant keywords.
-// Learned rules (from the user's answers) always take priority over these.
+// Payment processor prefixes stripped before grouping payees ("SQ *CAFE" -> "CAFE").
+export const PREFIXES = /^(SQ|ZLR|EZI|NXT|SMP|PAYMATE|TICKETS|LS|SP|PP|IZ|TST|DNH|CKO|PAYPAL|GPAY|LSP|SUMUP|ZELLER|HLO|LIGHTSPEED|GLOBAL-E|DD|WWW\.ALHGROUP\.COM|WWW)\s?[*-]\s?|^(LS|SP|SQ)\s+(?=\S)/i;
 
-export const CATEGORIES = [
-  { id: 'groceries', name: 'Groceries', color: '--s1' },
-  { id: 'eating', name: 'Cafés, eating out & pubs', color: '--s2' },
-  { id: 'travel', name: 'Travel & accommodation', color: '--s3' },
-  { id: 'transport', name: 'Fuel, car & transport', color: '--s4' },
-  { id: 'shopping', name: 'Shopping', color: '--s5' },
-  { id: 'home', name: 'Home & hardware', color: '--s6' },
-  { id: 'bills', name: 'Bills & subscriptions', color: '--s7' },
-  { id: 'alcohol', name: 'Alcohol & bottle shops', color: '--s8' },
-  { id: 'health', name: 'Health & fitness', color: '--other' },
-  { id: 'fun', name: 'Entertainment & activities', color: '--other' },
-  { id: 'family', name: 'Gifts, family & donations', color: '--other' },
-  { id: 'fees', name: 'Bank fees & charges', color: '--other' },
-  { id: 'other', name: 'Other spending', color: '--other' },
-  { id: 'invest', name: 'Investments & savings', color: '--other', excluded: true },
-  { id: 'income', name: 'Income', color: '--other', excluded: true },
-  { id: 'transfer', name: 'Transfers between my accounts', color: '--other', excluded: true },
-];
-
-// [keyword (uppercase, matched at a word start), category]. Longer keywords win.
-export const KEYWORDS = [
-  // Groceries
-  ['WOOLWORTHS', 'groceries'], ['COLES', 'groceries'], ['ALDI', 'groceries'], ['IGA', 'groceries'],
-  ['FOODWORKS', 'groceries'], ['FOODLAND', 'groceries'], ['HARRIS FARM', 'groceries'], ['DRAKES', 'groceries'],
-  ['SPAR', 'groceries'], ['COSTCO', 'groceries'], ['MEATS', 'groceries'], ['BUTCHER', 'groceries'],
-  ['FRUIT', 'groceries'], ['GREENGROCER', 'groceries'], ['SUPERMARKET', 'groceries'],   ['GENERAL STO', 'groceries'], ['GENERAL STORE', 'groceries'],
-  // Eating out, cafés, pubs
-  ['CAFE', 'eating'], ['KAFE', 'eating'], ['COFFEE', 'eating'], ['ESPRESSO', 'eating'], ['BAKERY', 'eating'],
-  ['BAKEHOUSE', 'eating'], ['PATISSERIE', 'eating'], ['RESTAURANT', 'eating'], ['RES ', 'eating'], ['KITCHEN', 'eating'],
-  ['BISTRO', 'eating'], ['TAVERN', 'eating'], ['HOTEL', 'eating'], ['PUB', 'eating'], ['INN', 'eating'], ['BAR', 'eating'],
-  ['RSL', 'eating'], ['WORKERS CLUB', 'eating'], ['LEAGUES CLUB', 'eating'], ['BOWLS CLUB', 'eating'],
-  ['SUSHI', 'eating'], ['PIZZA', 'eating'], ['KEBAB', 'eating'], ['NOODLE', 'eating'], ['THAI', 'eating'],
-  ['DUMPLING', 'eating'], ['BURGER', 'eating'], ['GELATO', 'eating'], ['DONUT', 'eating'], ['TAKEAWAY', 'eating'],
-  ['MCDONALDS', 'eating'], ['KFC', 'eating'], ['HUNGRY JACK', 'eating'], ['SUBWAY', 'eating'], ['DOMINOS', 'eating'],
-  ['GUZMAN', 'eating'], ['GRILLD', 'eating'], ['NANDO', 'eating'], ['STARBUCKS', 'eating'], ['GLORIA JEANS', 'eating'],
-  ['COFFEE CLUB', 'eating'], ['BOOST JUICE', 'eating'], ['ZAMBRERO', 'eating'], ['OPORTO', 'eating'],
-  ['POKE', 'eating'], ['GRILL', 'eating'], ['BARGRILL', 'eating'], ['TAPAS', 'eating'], ['BRASSERIE', 'eating'], ['DINER', 'eating'], ['EATERY', 'eating'], ['CANTEEN', 'eating'], ['CARVERY', 'eating'], ['SEAFOOD', 'eating'], ['FISH', 'eating'], ['CHICKEN', 'eating'],   ['UBER EATS', 'eating'], ['MENULOG', 'eating'], ['DOORDASH', 'eating'],   ['DOUGH', 'eating'], ['ITALIAN', 'eating'], ['SPICE', 'eating'],   // Alcohol
-  ['BWS', 'alcohol'], ['DAN MURPHY', 'alcohol'], ['LIQUOR', 'alcohol'], ['LIQUORLAND', 'alcohol'], ['BOTTLE', 'alcohol'],
-  ['CELLARS', 'alcohol'], ['WINE', 'alcohol'], ['BREWERY', 'alcohol'], ['BREWING', 'alcohol'], ['DISTILLERY', 'alcohol'],
-  ['FIRST CHOICE', 'alcohol'], ['WINE SELECTORS', 'alcohol'],
-  // Fuel, car & transport
-  ['AMPOL', 'transport'], ['CALTEX', 'transport'], ['BP ', 'transport'], ['SHELL', 'transport'], ['7-ELEVEN', 'transport'],
-  ['UNITED PETROLEUM', 'transport'], ['PETROLEUM', 'transport'], ['PETROL', 'transport'], ['FUEL', 'transport'],
-  ['FUELS', 'transport'], ['PUMA', 'transport'], ['LIBERTY', 'transport'], ['METRO PETROLEUM', 'transport'],
-  ['OTR', 'transport'], ['ROADHOUSE', 'transport'], ['AUTOBARN', 'transport'], ['SUPERCHEAP', 'transport'],
-  ['REPCO', 'transport'], ['BOB JANE', 'transport'], ['ULTRATUNE', 'transport'], ['MIDAS', 'transport'],
-  ['TYRE', 'transport'], ['TYRES', 'transport'], ['AUTO ELECTRICAL', 'transport'], ['AUTO', 'transport'], ['MOTORS', 'transport'],
-  ['CAR WASH', 'transport'], ['CAR SPA', 'transport'], ['PARKING', 'transport'], ['SECURE PARKING', 'transport'],
-  ['WILSON PARKING', 'transport'], ['UBER', 'transport'], ['DIDI', 'transport'], ['TAXI', 'transport'], ['13CABS', 'transport'],
-  ['TRANSLINK', 'transport'], ['GO CARD', 'transport'], ['OPAL', 'transport'], ['MYKI', 'transport'], ['LINKT', 'transport'],
-  ['TRANSURBAN', 'transport'], ['FERRIES', 'transport'], ['FERRY', 'transport'], ['QLD TRANSPORT', 'transport'], ['RACQ', 'transport'],
-  ['NRMA', 'transport'], ['MARINE', 'transport'],   // Travel & accommodation
-  ['CARAVAN', 'travel'], ['TOURIST PARK', 'travel'], ['TOURIS', 'travel'], ['HOLIDAY PARK', 'travel'], ['CAMPING', 'travel'],
-  ['CAMPGROUND', 'travel'], ['MOTEL', 'travel'], ['RESORT', 'travel'], ['HYATT', 'travel'], ['IBIS', 'travel'],
-  ['NOVOTEL', 'travel'], ['MERCURE', 'travel'], ['HILTON', 'travel'], ['MARRIOTT', 'travel'], ['QUEST', 'travel'],
-  ['AIRBNB', 'travel'], ['BOOKING.COM', 'travel'], ['EXPEDIA', 'travel'], ['WOTIF', 'travel'], ['STAYZ', 'travel'],
-  ['QANTAS', 'travel'], ['VIRGIN AUST', 'travel'], ['JETSTAR', 'travel'], ['REX ', 'travel'], ['BONZA', 'travel'],
-  ['NATIONAL PARK', 'travel'], ['QPWS', 'travel'], ['PARKS', 'travel'], ['ADVENTURE', 'travel'], ['DISCOVERY', 'travel'],
-  ['HOLIDAY', 'travel'],   // Shopping
-  ['KMART', 'shopping'], ['TARGET', 'shopping'], ['BIG W', 'shopping'], ['MYER', 'shopping'], ['DAVID JONES', 'shopping'],
-  ['UNIQLO', 'shopping'], ['BONDS', 'shopping'], ['COTTON ON', 'shopping'], ['JB HI', 'shopping'], ['HARVEY NORMAN', 'shopping'],
-  ['THE GOOD GUYS', 'shopping'], ['GOOD GUYS', 'shopping'], ['OFFICEWORKS', 'shopping'], ['APPLIANCES ONLINE', 'shopping'],
-  ['CATCH.COM', 'shopping'], ['AMAZON', 'shopping'], ['EBAY', 'shopping'], ['TEMU', 'shopping'], ['SHEIN', 'shopping'],
-  ['ANACONDA', 'shopping'], ['BCF', 'shopping'], ['REBEL', 'shopping'], ['KATHMANDU', 'shopping'], ['MACPAC', 'shopping'],
-  ['TACKLE', 'shopping'], ['OUTLET', 'shopping'], ['RM WILLIAMS', 'shopping'], ['PETER JACKSON', 'shopping'],
-  ['STRAND', 'shopping'], ['NEWSAGENCY', 'shopping'], ['BOOKS', 'shopping'], ['DYMOCKS', 'shopping'], ['PETBARN', 'shopping'],
-  ['MALL', 'shopping'], ['MAKEUP', 'shopping'], ['MECCA', 'shopping'], ['SEPHORA', 'shopping'],
-    // Home & hardware
-  ['BUNNINGS', 'home'], ['MITRE 10', 'home'], ['HOME HARDWARE', 'home'], ['TOTAL TOOLS', 'home'], ['IKEA', 'home'],
-  ['FANTASTIC FURNITURE', 'home'], ['FREEDOM', 'home'], ['OZDESIGN', 'home'], ['ADAIRS', 'home'], ['SPOTLIGHT', 'home'],
-  ['BED BATH', 'home'], ['PILLOW TALK', 'home'], ['TEMPLE & WEBSTER', 'home'], ['HARDWARE', 'home'],
-  ['NURSERY', 'home'], ['PLUMB', 'home'], ['ELECTRIC', 'home'],
-  // Bills & subscriptions
-  ['STARLINK', 'bills'], ['TELSTRA', 'bills'], ['OPTUS', 'bills'], ['VODAFONE', 'bills'], ['AUSSIE BROADBAND', 'bills'],
-  ['TPG', 'bills'], ['IINET', 'bills'], ['BELONG', 'bills'], ['AMAYSIM', 'bills'], ['BOOST MOBILE', 'bills'],
-  ['ORIGIN', 'bills'], ['AGL', 'bills'], ['ENERGYAUSTRALIA', 'bills'], ['ALINTA', 'bills'], ['RED ENERGY', 'bills'],
-  ['ENERGEX', 'bills'], ['ERGON', 'bills'], ['URBAN UTILITIES', 'bills'], ['COUNCIL', 'bills'], ['COUN ', 'bills'],
-  ['NETFLIX', 'bills'], ['SPOTIFY', 'bills'], ['STAN.COM', 'bills'], ['DISNEY', 'bills'], ['BINGE', 'bills'], ['KAYO', 'bills'],
-  ['YOUTUBE', 'bills'], ['APPLE.COM', 'bills'], ['GOOGLE', 'bills'], ['MICROSOFT', 'bills'], ['ADOBE', 'bills'],
-  ['DROPBOX', 'bills'], ['CHATGPT', 'bills'], ['OPENAI', 'bills'], ['ANTHROPIC', 'bills'], ['CLAUDE.AI', 'bills'],
-  ['INSURANCE', 'bills'], ['NRMA INS', 'bills'], ['RACQ INS', 'bills'], ['SUNCORP', 'bills'], ['AAMI', 'bills'],
-  ['BUDGET DIRECT', 'bills'], ['YOUI', 'bills'], ['MEDIBANK', 'bills'], ['BUPA', 'bills'], ['HCF', 'bills'], ['NIB', 'bills'],
-  ['ATO ', 'bills'], ['TAX OFFICE', 'bills'], ['REGO', 'bills'], ['REGISTRATION', 'bills'],
-  // Health & fitness
-  ['PHARMACY', 'health'], ['CHEMIST', 'health'], ['PRICELINE', 'health'], ['TERRYWHITE', 'health'], ['MEDICAL', 'health'],
-  ['DOCTOR', 'health'], ['DENTAL', 'health'], ['DENTIST', 'health'], ['PHYSIO', 'health'], ['OPTOMETRIST', 'health'],
-  ['SPECSAVERS', 'health'], ['PATHOLOGY', 'health'], ['HOSPITAL ', 'health'], ['GYM', 'health'], ['FITNESS', 'health'],
-  ['ANYTIME FIT', 'health'], ['SQUASH', 'health'], ['YOGA', 'health'], ['PILATES', 'health'], ['SWIM', 'health'],
-  ['MASSAGE', 'health'], ['HAIR', 'health'], ['BARBER', 'health'],
-  // Entertainment & activities
-  ['CINEMA', 'fun'], ['EVENT CINEMAS', 'fun'], ['HOYTS', 'fun'], ['TICKETEK', 'fun'], ['TICKETMASTER', 'fun'],
-  ['TICKETS', 'fun'], ['SCENIC WORLD', 'fun'], ['MUSEUM', 'fun'], ['GALLERY', 'fun'], ['ZOO', 'fun'], ['AQUARIUM', 'fun'],
-  ['SAILING', 'fun'], ['GOLF', 'fun'], ['BOWLING', 'fun'], ['STEAM', 'fun'],
-  ['PLAYSTATION', 'fun'], ['NINTENDO', 'fun'],
-  // Donations & family
-  ['DONATION', 'family'], ['CHARITY', 'family'], ['RED CROSS', 'family'], ['SALVATION', 'family'], ['UNICEF', 'family'],
-  ['WORLD VISION', 'family'], ['COMPASSION', 'family'],   // Investments
-  ['IG AUSTRALIA', 'invest'], ['COMMSEC', 'invest'], ['SELFWEALTH', 'invest'], ['STAKE', 'invest'], ['RAIZ', 'invest'],
-  ['SPACESHIP', 'invest'], ['PEARLER', 'invest'], ['VANGUARD', 'invest'], ['COINSPOT', 'invest'], ['SWYFTX', 'invest'],
-  ['INDEPENDENT RESERVE', 'invest'], ['SUPERANNUATION', 'invest'],
-];
-
-// Payment-processor prefixes that hide the real merchant name.
-export const PREFIXES = /^(SQ|ZLR|EZI|NXT|SMP|PAYMATE|TICKETS|LS|SP|PP|IZ|TST|DNH|CKO|PAYPAL|GPAY|LSP|SUMUP|ZELLER|HLO|LIGHTSPEED|WWW\.ALHGROUP\.COM|WWW)\s?\*\s?|^(LS|SP|SQ)\s+(?=\S)/i;
+// A basic, non-personal starting set of categories and rules, for anyone who does not
+// have their own categories file. Personal rules are imported on the device instead,
+// and never stored in this public code.
+const c = (id, name) => ({ id, name, notes: '' });
+export const DEFAULT_CONFIG = {
+  version: 'basic-1',
+  taxonomy: {
+    transfer: { Transfer: [c('transfer.internal', 'Internal transfer')] },
+    capital: { Capital: [c('capital.investments', 'Investments & super'), c('capital.tax', 'Tax')] },
+    living: {
+      Family: [c('family.support_gifts', 'Family support & gifts')],
+      Giving: [c('giving.donations', 'Donations & church')],
+      Home: [c('home.bills', 'Rates, strata & utilities'), c('home.internet', 'Internet'), c('home.insurance', 'Home insurance'), c('home.renovation', 'Home, furniture & appliances')],
+      Personal: [c('personal.mobile', 'Mobile phone'), c('personal.haircuts', 'Haircuts'), c('personal.clothing', 'Clothing & personal shopping')],
+      Vehicle: [c('vehicle.fuel', 'Fuel'), c('vehicle.rego', 'Rego'), c('vehicle.insurance', 'Car insurance'), c('vehicle.servicing', 'Servicing, tyres & repairs'), c('vehicle.tolls_parking_wash', 'Tolls, parking & car wash')],
+      Health: [c('health.insurance', 'Health insurance'), c('health.medical', 'Medical, physio & pharmacy'), c('health.gym', 'Gym & fitness')],
+      Subscriptions: [c('subscriptions.apps', 'Subscriptions, apps & AI')],
+      Transport: [c('transport.rideshare', 'Uber, taxis & public transport')],
+      Leisure: [c('leisure.events', 'Sport, events & entertainment'), c('leisure.camping', 'Camping & outdoors')],
+      Travel: [c('travel.accommodation', 'Flights & accommodation')],
+      Food: [c('food.dining', 'Dining, cafes & takeaway'), c('food.groceries', 'Groceries'), c('food.alcohol', 'Alcohol')],
+      Cash: [c('cash.atm', 'ATM cash')],
+      Fees: [c('fees.bank_fx', 'Bank & FX fees')],
+      Other: [c('other.uncategorised', 'Uncategorised / unknown')],
+    },
+    income: { Income: [c('income.interest', 'Interest & cashback'), c('income.refunds_other', 'Refunds & other receipts')] },
+  },
+  rules: [
+    ['transfer.internal', 'ORANGE EVERYDAY|SAVINGS MAXIMISER|^INTERNAL TRANSFER'],
+    ['capital.investments', 'COMMSEC|SELFWEALTH|STAKE|VANGUARD|RAIZ|SPACESHIP|COINBASE|SWYFTX|COINSPOT|SUPER\\b'],
+    ['capital.tax', 'TAX OFFICE|\\bATO\\b'],
+    ['giving.donations', 'DONAT|CHURCH|RED CROSS|SALVATION|UNICEF|WORLD VISION|COMPASSION|OXFAM'],
+    ['home.bills', 'STRATA|RATES|COUNCIL|URBAN UTIL|ORIGIN|\\bAGL\\b|ENERGYAUSTRALIA|ALINTA|RED ENERGY|ALTOGETHER|WATER'],
+    ['home.internet', 'TELSTRA|OPTUS|AUSSIE BROADBAND|\\bTPG\\b|IINET|BELONG|RUSH BROADBAND|SUPERLOOP|LEAPTEL'],
+    ['home.insurance', 'AAMI|AHM HOME|BUDGET DIRECT|SUNCORP INS|YOUI|ALLIANZ'],
+    ['home.renovation', 'BUNNINGS|IKEA|HARVEY NORMAN|GOOD GUYS|JB HI|APPLIANCES ONLINE|ADAIRS|BED BATH|PILLOW TALK|FREEDOM FURN|MITRE 10|TRADELINK|REECE'],
+    ['personal.mobile', 'AMAYSIM|BOOST MOBILE|CIRCLES|FELIX MOBILE|LEBARA|ALDI MOBILE|VAYA'],
+    ['vehicle.fuel', 'CALTEX|AMPOL|\\bBP\\b|\\bSHELL\\b|7.ELEVEN|^UNITED |METRO PETROL|LIBERTY|PUMA|OTR |ASTRON|FREEDOM FUELS|\\bGULF\\b|\\bMOBIL\\b|SERVO|ROADHOUSE|PETROL'],
+    ['vehicle.rego', '\\bTMR\\b|SERVICE NSW|VICROADS'],
+    ['vehicle.insurance', '\\bQBE\\b|CLUB 4X4|\\bRACQ\\b|\\bNRMA\\b|BINGLE'],
+    ['vehicle.servicing', 'ULTRATUNE|BOB JANE|AUTOBARN|SUPER CHEAP|SUPERCHEAP|REPCO|BEAUREPAIRES|TYREPOWER|MIDAS|MYCAR'],
+    ['vehicle.tolls_parking_wash', 'LINKT|E-TOLL|PARKING|SECURE PARK|WILSON PARK|CARWASH|CAR WASH|CAR SPA'],
+    ['health.insurance', 'MEDIBANK|BUPA|\\bHCF\\b|\\bNIB\\b|\\bAHM\\b|\\bHBF\\b|GMHBA|AUSTRALIAN UNITY'],
+    ['health.medical', 'CHEMIST|TERRYWHITE|PRICELINE|PHARMACY|MEDICARE|PATHOLOGY|DENTAL|PHYSIO|OPTOM|SPECSAVERS|DOCTOR|MEDICAL|HOSPITAL|CLINIC|RADIOLOGY|X-RAY'],
+    ['health.gym', '\\bGYM\\b|FITNESS|ANYTIME|F45|FERNWOOD|PILATES|YOGA'],
+    ['personal.haircuts', 'BARBER|\\bHAIR|SALON'],
+    ['personal.clothing', 'UNIQLO|JUST JEANS|BONDS|NIKE|ASICS|MYER|DAVID JONES|KMART|TARGET|BIG W|AUSTRALIA POST|AUSPOST|OFFICEWORKS|DYMOCKS|COTTON ON|COUNTRY ROAD|RODD & GUNN'],
+    ['subscriptions.apps', 'NETFLIX|APPLE\\.COM|GOOGLE|OPENAI|CHATGPT|BINGE|MICROSOFT|PATREON|SPOTIFY|CLAUDE|ANTHROPIC|YOUTUBE|STAN\\.COM|KAYO|DISNEY|AUDIBLE|AMAZON PRIME|AMZNPRIME|FOXTEL|PARAMOUNT'],
+    ['transport.rideshare', 'UBER(?! ?EATS)|TAXI|TRANSLINK|13CABS|CITYCAT|DIDI|\\bOPAL\\b|\\bMYKI\\b|\\bLIME\\b'],
+    ['leisure.events', 'TICKETEK|TICKETMASTER|EVENT CINEMA|HOYTS|READING CINEMA|QPAC|STADIUM|MUSEUM|GALLERY|\\bZOO\\b'],
+    ['leisure.camping', '\\bBCF\\b|ANACONDA|KATHMANDU|TENTWORLD|SNOWYS|QLD PARKS|NSW PARKS|PARKS VIC|CAMPING|BIG4|CARAVAN PARK|HOLIDAY PARK'],
+    ['travel.accommodation', 'QANTAS|VIRGIN AUST|JETSTAR|REX AIRLINES|AIR NEW|BOOKING\\.COM|AIRBNB|EXPEDIA|HOTELS\\.COM|WOTIF|AGODA|MOTEL|RESORT'],
+    ['food.groceries', 'WOOLWORTHS|COLES|ALDI|\\bIGA\\b|FOODLAND|FOODWORKS|HARRIS FARM|DRAKES|COSTCO|BUTCHER|FRUIT|SUPERMARKET|SEAFOOD MARKET'],
+    ['food.alcohol', '\\bBWS\\b|DAN MURPHY|LIQUOR|BOTTLE|CELLAR|FIRST CHOICE|VINTAGE CELLARS'],
+    ['cash.atm', 'ATM WITHDRAWAL|ATM CASH'],
+    ['fees.bank_fx', 'INTL TRANSACTION FEE|INTERNATIONAL TRANSACTION FEE|ACCOUNT FEE'],
+    ['income.interest', 'INTEREST|CASHBACK|BONUS'],
+  ].map(([category_id, pattern], i) => ({ priority: i + 1, category_id, pattern })),
+  fallback_rules: [{
+    category_id: 'food.dining',
+    pattern: 'CAFE|COFFEE|\\bBAR\\b|KITCHEN|HOTEL|RESTAUR|BISTRO|SUSHI|PIZZA|BURGER|MCDONALD|KFC|GRILL|BAKE|BREW|TAVERN|THAI|INDIAN|NOODLE|DUMPLING|\\bPUB\\b|\\bINN\\b|ESPRESSO|GELATO|DONUT|JUICE|SUBWAY|HUNGRY JACK|GUZMAN|EATERY|DELI\\b|TACO|MEXICAN|KOREAN|JAPANESE|CHICKEN|POKE|STARBUCKS|\\bRSL\\b|CREPE|PASTR|UBER ?EATS|DOORDASH|MENULOG|^SQ ',
+  }],
+  trips: [],
+  trip_tagging: {
+    applies_to_groups: ['Food', 'Vehicle', 'Transport', 'Personal', 'Leisure', '(unmatched)'],
+    never_tag_categories: ['vehicle.rego', 'vehicle.insurance', 'personal.haircuts'],
+    only_accounts: [],
+  },
+  rollups: [
+    { id: 'rollup.all_vehicles', name: 'All vehicle costs', includes: ['vehicle.*'] },
+    { id: 'rollup.all_insurance', name: 'All insurance', includes: ['health.insurance', 'vehicle.insurance', 'home.insurance'] },
+    { id: 'rollup.essentials', name: 'Essentials', includes: ['home.bills', 'home.internet', 'home.insurance', 'food.groceries', 'health.insurance', 'health.medical', 'personal.mobile', 'vehicle.fuel', 'vehicle.rego', 'vehicle.insurance', 'vehicle.servicing'] },
+    { id: 'rollup.discretionary', name: 'Discretionary', includes: ['food.dining', 'food.alcohol', 'trip.*', 'leisure.*', 'travel.*', 'home.renovation', 'subscriptions.apps', 'health.gym', 'transport.rideshare', 'cash.atm', 'other.uncategorised'] },
+    { id: 'rollup.living_spend', name: 'Total living spending', includes: ['class:living'] },
+  ],
+};
