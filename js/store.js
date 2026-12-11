@@ -3,6 +3,9 @@
 // The data key is stored only in wrapped (encrypted) form:
 //   - wrapped with a key derived from the passphrase (PBKDF2-SHA256, 600k iterations)
 //   - optionally wrapped with a key from a passkey (WebAuthn PRF, i.e. Face ID / Touch ID)
+//   - optionally ("lock off") wrapped with a device key: a non-extractable AES key that the
+//     browser keeps in IndexedDB. Scripts can use it but never read it out, so the data stays
+//     encrypted at rest, and the device's own lock screen is the protection.
 
 const DB = 'muz-spend-analyser';
 const STORE = 'kv';
@@ -165,6 +168,33 @@ export async function disableBio() {
   const meta = await get('meta');
   meta.bio = null;
   await put('meta', meta);
+}
+
+// ---------- Lock off: open without a passphrase on this device ----------
+export async function enableDevice() {
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const meta = await get('meta');
+  meta.dev = await seal(key, rawKeyForWrap);
+  await put('devkey', key);
+  await put('meta', meta);
+}
+export async function disableDevice() {
+  const meta = await get('meta');
+  meta.dev = null;
+  await put('meta', meta);
+  await idb('readwrite', s => s.delete('devkey'));
+}
+export async function unlockWithDevice() {
+  const meta = await get('meta');
+  if (!meta?.dev) return false;
+  try {
+    const key = await get('devkey');
+    if (!key) return false;
+    const raw = await open(key, meta.dev);
+    dataKey = await importData(raw);
+    rawKeyForWrap = raw;
+    return true;
+  } catch { return false; }
 }
 
 // ---------- Encrypted backup file (uses the passphrase) ----------

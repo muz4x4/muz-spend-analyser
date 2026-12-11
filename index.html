@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#f5f5f4" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f3fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f0e17" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -22,8 +22,8 @@
 
 <div id="gate" class="gate">
   <div class="box">
-    <div class="logo">M</div>
-    <h1>Muz Spend Analyser</h1>
+    <div class="logo"><span>M</span></div>
+    <h1>Muz Spend</h1>
     <div id="gate-body" class="gate-body"><p class="muted">Loading…</p></div>
     <p class="muted small">Your data stays encrypted on this device. Nothing is sent anywhere.<br><span class="ver"></span></p>
   </div>
@@ -31,25 +31,28 @@
 
 <div id="app" class="app hidden">
   <header class="top">
-    <h1>Muz Spend Analyser <span class="ver"></span></h1>
+    <div class="brand"><span class="mark">M</span><span class="name">Muz Spend</span><span class="ver"></span></div>
     <span class="sp"></span>
-    <button class="iconbtn" id="share" data-act="share" aria-pressed="false" title="Share mode: hide dollar amounts">👁</button>
-    <button class="iconbtn" id="gear" data-go="settings" aria-label="Settings">⚙︎</button>
-    <button class="iconbtn" data-act="lock">🔒 Lock</button>
+    <button class="hbtn" id="share" data-act="share" aria-pressed="false" title="Share mode: hide dollar amounts" data-icon="eye"></button>
+    <button class="hbtn" id="gear" data-go="settings" aria-label="Settings" data-icon="settings"></button>
+    <button class="hbtn" id="lockbtn" data-act="lock" aria-label="Lock" data-icon="lock"></button>
   </header>
   <nav class="tabs" id="tabs">
-    <button data-go="overview"><span class="ti">📊</span><span>Overview</span></button>
-    <button data-go="review"><span class="ti">✅</span><span>Review</span><b class="badge hidden" id="badge"></b></button>
-    <button data-go="tx"><span class="ti">📄</span><span class="lg">Transactions</span><span class="sm">History</span></button>
-    <button data-go="trips"><span class="ti">🧭</span><span>Trips</span></button>
-    <button data-go="recurring"><span class="ti">🔁</span><span>Recurring</span></button>
-    <button data-go="statements"><span class="ti">🗂</span><span>Statements</span></button>
-    <button data-go="settings" class="tab-settings"><span class="ti">⚙︎</span><span>Settings</span></button>
+    <button data-go="overview"><i data-icon="overview"></i><span>Overview</span></button>
+    <button data-go="review"><i data-icon="review"></i><span>Review</span><b class="badge hidden" id="badge"></b></button>
+    <button data-go="tx"><i data-icon="history"></i><span class="lg">Transactions</span><span class="sm">History</span></button>
+    <button data-go="budget"><i data-icon="budget"></i><span>Budget</span></button>
+    <button data-go="trips"><i data-icon="trips"></i><span>Trips</span></button>
+    <button data-go="recurring" class="wide"><i data-icon="recurring"></i><span>Recurring</span></button>
+    <button data-go="statements" class="wide"><i data-icon="statements"></i><span>Statements</span></button>
+    <button data-go="settings" class="wide"><i data-icon="settings"></i><span>Settings</span></button>
+    <button data-act="menu" class="narrow"><i data-icon="more"></i><span>More</span></button>
   </nav>
   <main id="view"></main>
 </div>
 
 <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true"><div class="sheet-bg" data-act="close-sheet"></div><div class="sheet-card" id="sheet-card"></div></div>
+<div id="picker" class="sheet picker hidden" role="dialog" aria-modal="true"><div class="sheet-bg" data-act="pick-cancel"></div><div class="sheet-card" id="picker-card"></div></div>
 <div id="toast" class="toast hidden" role="status"></div>
 <div id="tip" class="tip"></div>
 <input type="file" id="file" accept="application/pdf,.pdf" multiple hidden>

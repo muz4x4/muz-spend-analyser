@@ -1,9 +1,9 @@
 // Service worker: caches the app so it opens offline. Never sees your data.
 // Bump VERSION with every release so devices pick up the new files.
-const VERSION = '0.2.3';
+const VERSION = '0.3.0';
 const CACHE = 'muz-spend-' + VERSION;
 const ASSETS = [
-  './', 'index.html', 'css/app.css', 'js/app.js', 'js/store.js', 'js/parser.js', 'js/engine.js', 'js/merchants.js',
+  './', 'index.html', 'css/app.css', 'js/app.js', 'js/store.js', 'js/parser.js', 'js/engine.js', 'js/merchants.js', 'js/icons.js',
   'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
