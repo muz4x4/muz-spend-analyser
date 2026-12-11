@@ -6,7 +6,7 @@ import {
 } from './engine.js';
 import { DEFAULT_CONFIG } from './merchants.js';
 
-export const VERSION = '0.2.1';
+export const VERSION = '0.2.2';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
