@@ -309,6 +309,35 @@ export function accountName(state, num) {
  * Annotate every transaction with derived fields (prefixed with _, never saved):
  * _d, _full, _cat, _src, _trip, _tripSrc, _oneoff, _flag, _label.
  */
+// Interim statements write payees differently from quarterly ones ("NETFLIX.COM" vs
+// "Netflix.com Los Gatos", "Apple\\APPLE.COM/BILL\\MQLQ" vs "APPLE.COM/BILL SYDNEY").
+// Give an interim transaction the payee key that quarterly transactions containing the
+// same name use, so choices, recurring payments and totals treat them as one payee.
+const words = s => ' ' + String(s || '').toUpperCase().replace(/[^A-Z0-9&']+/g, ' ').trim() + ' ';
+function aliasInterimPayees(txns) {
+  const full = txns.filter(t => t.src !== 'interim');
+  const inter = txns.filter(t => t.src === 'interim');
+  if (!full.length || !inter.length) return;
+  const hay = full.map(t => ({ w: words((t.lines || []).join(' ')), k: t._d.mkey, o: t.cents < 0, a: t.acct }));
+  const cache = new Map();
+  for (const t of inter) {
+    const raw = (t.lines || []).join(' ');
+    const parts = raw.split('\\').map(x => x.trim()).filter(x => x.replace(/[^A-Za-z]/g, '').length >= 5);
+    const needles = (parts.length ? parts : [raw]).map(words).filter(n => n.replace(/[^A-Z]/g, '').length >= 5);
+    let best = null;
+    for (const n of needles) {
+      const ck = `${n}|${t.cents < 0}|${t.acct}`;
+      if (!cache.has(ck)) {
+        const count = new Map();
+        for (const h of hay) if (h.o === (t.cents < 0) && h.w.includes(n)) count.set(h.k, (count.get(h.k) || 0) + (h.a === t.acct ? 2 : 1));
+        cache.set(ck, [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null);
+      }
+      if ((best = cache.get(ck))) break;
+    }
+    if (best && best !== t._d.mkey) { t._d.mkey0 = t._d.mkey; t._d.mkey = best; }
+  }
+}
+
 export function analyse(state, cfg) {
   const txns = state.txns;
   for (const t of txns) {
@@ -317,6 +346,7 @@ export function analyse(state, cfg) {
     t._P = norm(t._d.payee);
     t._F = norm(t._full);
   }
+  aliasInterimPayees(txns);
   const matched = matchLabels(txns, state.labels);
   if (!cfg) {
     for (const t of txns) Object.assign(t, { _cat: t.cents < 0 ? UNCAT : OTHER_IN, _src: 'none', _trip: null, _oneoff: false, _flag: null });
@@ -344,7 +374,7 @@ export function analyse(state, cfg) {
   for (const t of txns) {
     const amount = t.cents / 100, month = +t.date.slice(5, 7);
     const l = t._label;
-    const ov = overrides[t._d.mkey];
+    const ov = overrides[t._d.mkey] || (t._d.mkey0 && overrides[t._d.mkey0]);
     let cat = null, src = null;
     if (t.cat && C.has(t.cat)) { cat = t.cat; src = 'manual'; }
     else if (ov && C.has(ov.cat) && (ov.sign || 'o') === (t.cents < 0 ? 'o' : 'i') && !(ov.cat === UNCAT && l && C.has(l.cat) && l.cat !== UNCAT)) { cat = ov.cat; src = ov.cat === UNCAT ? 'confirmed' : 'override'; }
@@ -459,34 +489,65 @@ export function findRecurring(state) {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(t);
   }
+  // The same payee sometimes appears with words run together ("FUNCTIONALFGYM" and
+  // "FUNCTIONAL"): join a key to a shorter key it starts with.
+  const squash = k => k.replace(/[^A-Z0-9]/g, '');
+  const byS = new Map([...groups.keys()].map(k => [squash(k), k]));
+  for (const k of [...groups.keys()]) {
+    const sk = squash(k);
+    for (let n = sk.length - 1; n >= 6; n--) {
+      const base = byS.get(sk.slice(0, n));
+      if (base && base !== k && groups.has(base)) { groups.get(base).push(...groups.get(k)); groups.delete(k); break; }
+    }
+  }
   const periods = [['Weekly', 7, 2], ['Fortnightly', 14, 3], ['Monthly', 30.4, 5], ['Quarterly', 91, 10], ['Yearly', 365, 20]];
-  const out = [];
-  for (let [key, list] of groups) {
-    if (list.length < 3) continue;
-    const sortedAmts = list.map(t => -t.cents).sort((a, b) => a - b);
-    const median = sortedAmts[Math.floor(sortedAmts.length / 2)];
-    list = list.filter(t => Math.abs(-t.cents - median) <= median * 0.15);
-    if (list.length < 3) continue;
-    list.sort((a, b) => (a.pdate < b.pdate ? -1 : 1));
+  const detect = list => {
+    list = [...list].sort((a, b) => (a.pdate < b.pdate ? -1 : 1));
     const days = [...new Set(list.map(t => dayNum(t.pdate)))];
-    if (days.length < 3) continue;
+    if (days.length < 3) return null;
     const gaps = days.slice(1).map((d, i) => d - days[i]);
     const med = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
     const p = periods.find(([, n, tol]) => Math.abs(med - n) <= tol);
-    if (!p) continue;
-    if (gaps.filter(g => Math.abs(g - p[1]) <= p[2]).length / gaps.length < 0.7) continue;
-    const amts = list.map(t => -t.cents);
-    const avg = amts.reduce((a, b) => a + b, 0) / amts.length;
-    const sd = Math.sqrt(amts.reduce((a, b) => a + (b - avg) ** 2, 0) / amts.length);
-    const last = list[list.length - 1];
-    // Ended: nothing for more than two periods before the newest data.
-    out.push({
-      key, display: last._d.display, cat: last._cat, cls: last._class, period: p[0], avg: Math.round(avg), varies: sd / avg > 0.2,
-      count: list.length, first: list[0].pdate, last: last.pdate, days: p[1],
-      next: isoFromDay(dayNum(last.pdate) + Math.round(p[1])), perYear: Math.round(avg * 365 / p[1]),
-    });
-    for (const t of list) t._recurring = p[0];
+    if (!p || gaps.filter(g => Math.abs(g - p[1]) <= p[2]).length / gaps.length < 0.7) return null;
+    return { list, p };
+  };
+  const out = [];
+  for (const [key, all] of groups) {
+    if (all.length < 3) continue;
+    // Split by amount, so two subscriptions from one payee, or a price change, are seen.
+    const amts = [...all].sort((a, b) => a.cents - b.cents);
+    const clusters = [];
+    for (const t of amts) {
+      const c = clusters[clusters.length - 1];
+      if (c && Math.abs(t.cents - c[0].cents) <= Math.abs(c[0].cents) * 0.15) c.push(t); else clusters.push([t]);
+    }
+    const found = clusters.filter(c => c.length >= 3).map(detect).filter(Boolean)
+      .sort((a, b) => (a.list[0].pdate < b.list[0].pdate ? -1 : 1));
+    // A price change: same period, the newer amount starts about when the older one ends.
+    const merged = [];
+    for (const f of found) {
+      const prev = merged.find(m => m.p[0] === f.p[0] &&
+        dayNum(f.list[0].pdate) - dayNum(m.list[m.list.length - 1].pdate) <= f.p[1] * 1.5 + f.p[2] &&
+        dayNum(f.list[0].pdate) >= dayNum(m.list[m.list.length - 1].pdate) - f.p[1] * 1.5);
+      if (prev) { prev.was = prev.latest.list.map(t => -t.cents); prev.list = [...prev.list, ...f.list].sort((a, b) => (a.pdate < b.pdate ? -1 : 1)); prev.latest = f; }
+      else merged.push({ ...f, latest: f });
+    }
+    for (const m of merged) {
+      const cur = m.latest.list.map(t => -t.cents);
+      const avg = cur.reduce((a, b) => a + b, 0) / cur.length;
+      const sd = Math.sqrt(cur.reduce((a, b) => a + (b - avg) ** 2, 0) / cur.length);
+      const last = m.list[m.list.length - 1];
+      const p = m.p;
+      out.push({
+        key, display: last._d.display, cat: last._cat, cls: last._class, period: p[0], avg: Math.round(avg), varies: sd / avg > 0.2,
+        count: m.list.length, first: m.list[0].pdate, last: last.pdate, days: p[1],
+        was: m.was ? Math.round(m.was.reduce((a, b) => a + b, 0) / m.was.length) : null,
+        next: isoFromDay(dayNum(last.pdate) + Math.round(p[1])), perYear: Math.round(avg * 365 / p[1]),
+      });
+      for (const t of m.list) t._recurring = p[0];
+    }
   }
+  // Ended: nothing for more than two periods before the newest data.
   const newest = state.txns.reduce((m, t) => (t.date > m ? t.date : m), '');
   for (const r of out) r.ended = dayNum(newest) - dayNum(r.last) > r.days * 2 + 7;
   return out.sort((a, b) => (a.ended - b.ended) || b.perYear - a.perYear);
