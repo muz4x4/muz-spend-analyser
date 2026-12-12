@@ -12,7 +12,7 @@ const PART = new Set(['MOUNT', 'PORT', 'POINT', 'NORTH', 'SOUTH', 'EAST', 'WEST'
 const DROP = new Set(['CIT', 'CITY', 'CBD', 'AU', 'AUS', 'AUST', 'AUSTRALIA', 'QLD', 'NSW', 'VIC', 'TAS', 'ACT']);
 // Everyday words that a cut-off shop name can look like ("KITCHE" is not Kitchener, "AUSTRALI" is not Australind).
 const COMMON = ['KITCHEN', 'AUSTRALIA', 'AUSTRALIAN', 'VINEYARD', 'VINEYARDS', 'ELIZABETH', 'GEORGE', 'QUEEN', 'QUEENS', 'VICTORIA', 'ALBERT', 'EDWARD', 'WILLIAM', 'MARGARET', 'CHARLOTTE', 'ADELAIDE', 'BRUNSWICK', 'WICKHAM', 'CREEK', 'HOSPITALITY', 'ENTERPRISES', 'INTERNATIONAL', 'NATIONAL', 'SERVICES', 'SOLUTIONS', 'SUPPLIES', 'RESTAURANT', 'BAKERY', 'BREWERY', 'BREWING', 'GARDENS', 'CENTRE', 'CENTER', 'STATION', 'HOLDINGS', 'TRADING', 'ESPRESSO', 'COFFEE', 'MARKET', 'MARKETS', 'PHARMACY', 'CHEMIST', 'HOTEL', 'TAVERN', 'PARKING', 'PETROLEUM', 'MEDICAL', 'DENTAL', 'CLINIC', 'TOURIST', 'CARAVAN', 'SUPERMARKET', 'GROCERIES', 'LIQUOR', 'CELLARS', 'FITNESS', 'PLUMBING', 'ELECTRICAL', 'AUTOMOTIVE', 'MOTORS', 'OUTDOORS', 'CAMPING', 'FISHING', 'MARINE', 'BOUTIQUE', 'FASHION', 'STUDIO', 'GALLERY', 'SCHOOL', 'COLLEGE', 'CHURCH', 'COUNCIL', 'GOVERNMENT', 'PACIFIC', 'PLAZA', 'SQUARE', 'STREET', 'HIGHWAY'];
-const ONLINE = /\.COM|\.NET|WWW|ONLINE|INTERNET|PAYPAL|AMAZON|EBAY|APPLE\.|GOOGLE|NETFLIX|SPOTIFY|UBER|DOORDASH|MENULOG|AIRBNB|BOOKING|EXPEDIA|STARLINK/;
+const ONLINE = /\.COM|\.NET|WWW|HTTP|ONLINE|INTERNET|PAYPAL|AMAZON|EBAY|APPLE\.|GOOGLE|NETFLIX|SPOTIFY|UBER|DOORDASH|MENULOG|AIRBNB|BOOKING|EXPEDIA|STARLINK/;
 
 export async function loadPlaces() {
   if (PLACES) return true;
@@ -100,6 +100,21 @@ const dayN = iso => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, 
 
 const isCard = t => t._d && t._d.kind === 'card';
 
+// Overseas card spending: ING shows "Foreign currency amount NZD 80.00". The country comes from the currency.
+const FX_RE = /FOREIGN\s+CURRENCY\s+AMOUNT\s*:?\s*([A-Z]{3})\b/;
+const COUNTRY = { NZD: 'New Zealand', USD: 'United States', GBP: 'United Kingdom', EUR: 'Europe', JPY: 'Japan', CAD: 'Canada', SGD: 'Singapore',
+  HKD: 'Hong Kong', IDR: 'Indonesia', THB: 'Thailand', FJD: 'Fiji', VND: 'Vietnam', MYR: 'Malaysia', PHP: 'Philippines', CNY: 'China',
+  KRW: 'South Korea', INR: 'India', CHF: 'Switzerland', XPF: 'New Caledonia', VUV: 'Vanuatu', WST: 'Samoa', TOP: 'Tonga', PGK: 'Papua New Guinea',
+  NOK: 'Norway', SEK: 'Sweden', DKK: 'Denmark', ISK: 'Iceland', ZAR: 'South Africa', MXN: 'Mexico', AED: 'United Arab Emirates', TWD: 'Taiwan',
+  KHR: 'Cambodia', LKR: 'Sri Lanka', NPR: 'Nepal', CZK: 'Czech Republic', HUF: 'Hungary', PLN: 'Poland', TRY: 'Turkey', EGP: 'Egypt', ARS: 'Argentina',
+  BRL: 'Brazil', CLP: 'Chile', PEN: 'Peru', COP: 'Colombia', MOP: 'Macau', MVR: 'Maldives', XCD: 'Caribbean' };
+export const OVERSEAS_KM = 99999;
+/** The currency of an overseas card purchase, or null. */
+export function fxOf(t) {
+  const m = FX_RE.exec((t.lines || []).join(' ').toUpperCase());
+  return m && m[1] !== 'AUD' ? m[1] : null;
+}
+
 /**
  * Give located transactions t._loc = { name, st, lat, lon, km } (km from the nearest home place).
  * A name used in several states (Paddington, Milton) is matched to the one nearest the other
@@ -112,6 +127,12 @@ export function locate(txns, homes) {
     t._loc = null; t._online = false;
     if (t.cents >= 0 || !isCard(t)) continue;
     t._online = ONLINE.test((t.lines || []).join(' ').toUpperCase()); // online shops show a head-office city, not where you were
+    const cur = fxOf(t);
+    if (cur) {
+      // Paid in another currency at a shop that isn't online: you were overseas. Online ones (subscriptions, bookings) are not a place.
+      if (!t._online) t._loc = { name: COUNTRY[cur] || `Overseas (${cur})`, st: '', km: OVERSEAS_KM, overseas: cur };
+      continue;
+    }
     const k = townKey(t.lines);
     if (k) keyed.push([t, k]);
   }
@@ -178,15 +199,27 @@ export function guessHome(txns) {
  * `minDays` days. Stops in a row join into one trip unless you spent near home in between.
  * The day before and after count if you spent at least `near` km away (the drive there and back).
  */
-export function findTrips(txns, { far = 100, minDays = 2, near = 30, maxGap = 7 } = {}) {
+/**
+ * Trips from where you spent. A trip is spending `far` km or more from home (or overseas) on `minDays` or more days.
+ * It continues until spending that shows you were home (an in-person category, such as fuel or groceries, within
+ * `near` km: `isHome`) or until `maxGap` days in a row with no spending away.
+ */
+export function findTrips(txns, { far = 100, minDays = 2, near = 30, maxGap = 5, isHome = () => true } = {}) {
   const days = new Map(), reg = regularPayees(txns);
+  // One overseas purchase on its own (a deposit paid before you go) isn't being there: it needs another within a day.
+  const fxDay = new Map();
+  for (const t of txns) if (t._loc?.overseas && t._class === 'living') { const d = dayN(t.pdate || t.date); fxDay.set(d, (fxDay.get(d) || 0) + 1); }
+  const fxNear = d => (fxDay.get(d - 1) || 0) + (fxDay.get(d) || 0) + (fxDay.get(d + 1) || 0);
   for (const t of txns) {
-    if (!t._loc || t._loc.km == null || t._class !== 'living' || reg.has(regKey(t))) continue;
+    if (!t._loc || t._loc.km == null || t._class !== 'living') continue;
+    // Payees you pay most months never make a trip, but your regular local shop is the best sign you were home.
+    if (reg.has(regKey(t)) && !(t._loc.km < near && isHome(t))) continue;
     const d = dayN(t.pdate || t.date);
+    if (t._loc.overseas && fxNear(d) < 2) continue;
     if (!days.has(d)) days.set(d, { far: 0, home: 0, mid: 0, spend: 0, towns: new Map(), iso: t.pdate || t.date });
     const x = days.get(d);
-    if (t._loc.km >= far) { x.far++; x.spend -= t.cents; x.towns.set(t._loc.name, (x.towns.get(t._loc.name) || 0) - t.cents); }
-    else if (t._loc.km < near) x.home++;
+    if (t._loc.km >= far) { x.far++; x.spend -= t.cents; x.towns.set(t._loc.name, (x.towns.get(t._loc.name) || 0) - t.cents); if (t._loc.overseas) (x.countries ||= new Set()).add(t._loc.name); }
+    else if (t._loc.km < near) { if (isHome(t)) x.home++; }
     else x.mid++;
   }
   const farDays = [...days.entries()].filter(([, x]) => x.far).map(([d]) => d).sort((a, b) => a - b);
@@ -195,7 +228,7 @@ export function findTrips(txns, { far = 100, minDays = 2, near = 30, maxGap = 7 
   let cur = null;
   for (const d of farDays) {
     let joined = false;
-    if (cur && d - cur.end <= maxGap) {
+    if (cur && d - cur.end - 1 < maxGap) { // fewer than maxGap empty days in between
       joined = true;
       for (let g = cur.end + 1; g < d; g++) if (homeDays.has(g)) { joined = false; break; }
     }
@@ -207,15 +240,17 @@ export function findTrips(txns, { far = 100, minDays = 2, near = 30, maxGap = 7 
     const b = days.get(r.start - 1), a = days.get(r.end + 1);
     if (b && b.mid) r.start--;
     if (a && a.mid) r.end++;
-    const towns = new Map();
+    const towns = new Map(), countries = new Set();
     let spend = 0;
     for (let d = r.start; d <= r.end; d++) {
       const x = days.get(d);
       if (!x) continue;
       spend += x.spend;
       for (const [n, c] of x.towns) towns.set(n, (towns.get(n) || 0) + c);
+      for (const c of x.countries || []) countries.add(c);
     }
-    const top = [...towns.entries()].sort((x, y) => y[1] - x[1]).map(([n]) => n);
+    // Overseas trips are named by country only (an Australian town on the same dates is usually a head office).
+    const top = [...towns.entries()].filter(([n]) => !countries.size || countries.has(n)).sort((x, y) => y[1] - x[1]).map(([n]) => n);
     const iso = d => new Date(d * 86400000).toISOString().slice(0, 10);
     out.push({ start: iso(r.start), end: iso(r.end), days: r.end - r.start + 1, spend, towns: top, name: top.slice(0, 2).join(' & ') || 'Trip' });
   }

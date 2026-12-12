@@ -185,13 +185,29 @@ export const HELP = [
 <li>A trip tags spending to a holiday or trip without changing its category, so trip fuel still counts in Fuel.</li>
 <li><b>Trips are found from where you spent.</b> Most card purchases show a town. The app looks it up in a built-in list of Australian places (on the device, no internet) and works out how far it is from home.</li>
 <li><b>Home:</b> guessed from where you spend most often. Check it on the Trips tab (<b>That's right</b> or <b>Change</b>). Add <b>another usual place</b>, such as a holiday house or where you work, so spending there isn't a trip.</li>
-<li><b>Possible trips:</b> card spending 100 km or more from home on 2 or more days. Stops in a row are one trip unless you spent near home in between. Tap <b>OK</b> to add it, <b>Change</b> to fix the name or dates, or <b>Not a trip</b>. Nothing is tagged until you say OK. Change the distance and days under <b>A trip is → Change</b>.</li>
+<li><b>Possible trips:</b> card spending 100 km or more from home (or overseas) on 2 or more days. Tap <b>OK</b> to add it, <b>Change</b> to fix the name or dates, or <b>Not a trip</b>. Nothing is tagged until you say OK.</li>
+<li><b>Overseas:</b> a card purchase in another currency (the statement says “Foreign currency amount NZD …”) means you were overseas, wherever that town is. The trip is named after the country, worked out from the currency (NZD = New Zealand; EUR shows as Europe). Online purchases in another currency, such as subscriptions and bookings, don't count. International transaction fees on the trip dates join the trip.</li>
 <li><b>What's tagged</b> on the trip dates: card spending 100 km or more from home, such as fuel, meals and groceries there; on the first and last day, spending 30 km or more away (the drive there and back); and bookings with no town, like flights or campsites.</li>
 <li><b>What's left out:</b> phone, internet and other bills, BPAY, direct debits, transfers, payees you pay most months, spending near home, and online shops (they show their head-office city, not where you were).</li>
 <li><b>Trips → + Add a trip</b>: give it a name and first and last day.</li>
+<li><b>Join these trips?</b> If two trips you saved now look like one (you didn't come home in between), the Trips tab suggests joining them. Tap <b>Join</b> or <b>Keep separate</b>.</li>
 <li>The list of places is from <b>GeoNames</b> (geonames.org), licensed CC BY 4.0.</li>
 <li><b>A stack at once:</b> in <b>Transactions</b>, pick the dates (<b>Dates…</b>), tap <b>Select several</b>, then <b>Select all shown</b>, untick any that don't belong and tap <b>Trip…</b>. Choose a trip, or <b>New trip…</b> (its dates are filled in from your selection). Use this for things the dates miss, like bookings paid weeks before or spending from another account.</li>
 <li>Use <b>With trips / No trips / Trips only</b> on Overview to see their effect.</li>
+</ul>`],
+
+  ['tripend', 'When a trip ends', `
+<p>A trip keeps going until one of these happens:</p>
+<ol>
+<li><b>You spend near home in an in-person category.</b> Near home means within 30 km (the first-and-last-day distance). In-person categories are ones where you have to be there: fuel, groceries, cafes and dining, takeaway, alcohol, pharmacy and medical, hardware, haircuts. A coffee or a fill-up in Brisbane means you're back.</li>
+<li><b>Several days in a row with no spending away</b> (5 by default). Days you didn't use your card at all don't end a trip until there are that many in a row.</li>
+</ol>
+<ul>
+<li><b>These never mean you're home:</b> phone, internet, power and water, insurance, subscriptions, online shopping, direct debits, BPAY and transfers. They're charged wherever you are.</li>
+<li><b>Choose the in-person categories:</b> Settings → Your categories: tap <b>in person</b> / <b>not in person</b> next to a category (or on the category's page). Categories start from their names; check them once, because your names may differ.</li>
+<li><b>Change the number of days:</b> Trips → <b>A trip is → Change</b> (or Settings → Trips). Raise it if you camp or pay cash for days at a time; lower it if separate trips are being joined.</li>
+<li><b>Cash isn't on a statement.</b> If you pay cash at home and use the card only away, the app can't see you came home. Use <b>Not a trip</b>, or fix the dates with <b>Change</b>.</li>
+<li>Saved trips keep their dates. When two of them now look like one, the Trips tab suggests <b>Join these trips?</b></li>
 </ul>`],
 
   ['recurring', 'Recurring payments', `
@@ -223,6 +239,9 @@ export const HELP = [
 <li><b>Your payee choices</b>: payees you set with "Always" or with an AI. Tap × to remove one.</li>
 <li><b>Your "Always for" texts</b>: shortened texts that cover every payee containing them, like "AMPOL". Tap × to remove one; its payees go back to how they were.</li>
 <li>Which wins: your edit to one transaction, then payee choices, then the spreadsheet, then "Always for" texts (the longest, most specific first), then the file's rules.</li>
+<li><b>Deleting a category in use:</b> Settings → Your categories → <b>delete</b>. You choose the category its transactions move to; your payee choices, “Always for” texts, rules and budget amount for it move too.</li>
+<li><b>A category's type</b> (spending, income or capital) is set when you add it and can't be changed. To change it, add a new category with the right type, then delete the old one and move its transactions to the new one.</li>
+<li><b>Investments and trading must be Capital</b>, or they count as spending. Settings warns you if a category named investment, trading, shares, crypto or super isn't Capital.</li>
 </ul>`],
 
   ['business', 'Business accounts', `
