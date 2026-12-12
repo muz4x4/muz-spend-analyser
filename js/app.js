@@ -8,7 +8,7 @@ import { DEFAULT_CONFIG } from './merchants.js';
 import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
 
-export const VERSION = '0.4.2';
+export const VERSION = '0.5.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
