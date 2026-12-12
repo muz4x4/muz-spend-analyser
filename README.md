@@ -18,8 +18,9 @@ On iPhone or iPad, open the link in Safari, then choose Share → **Add to Home 
 - Only flags problems: unknown payees (largest first) and guesses. Small unknown spending on a trip goes to "Trip – other"; items over $300 are flagged.
 - Transactions can be in a category and on a trip at once (for example, fuel on a trip).
 - One-offs count in totals but are left out of averages and charts.
-- Guided setup for new users: passphrase, statements (a standard category set is applied straight away), categories, check trips (home and suggested trips), Review, then backup and budget. A progress card on Overview leads back to it.
+- Welcome screen, then guided setup for new users: passphrase (with a check you've written it down), statements (a standard category set is applied straight away), what you need (optional features), categories, check trips (if Trips is on), Review, then backup and budget. A progress card on Overview leads back to it.
 - Categories with an AI: the app writes a request (payee names, sample statement text, in or out, how often; optionally rough yearly sizes) that you copy into Claude, ChatGPT or another AI chat yourself. Paste the reply back, check and edit the suggested categories, then apply. Later runs send only unsorted payees. No amounts, dates, balances, account numbers or payments to people are included, and the app itself sends nothing.
+- Optional features (Settings → Features): Trips and the accountant spreadsheet. New users choose in setup; turning one off hides it and keeps its data.
 - Share mode (eye button) hides all dollar amounts and shows percentages.
 - Excludes transfers between your own accounts from spending. Detects recurring payments and keeps a log of statements, with gap warnings.
 - Tap any group or category to drill down: trend chart by week, month, quarter or financial year (with average line and trip shading), totals for any period, a financial-year × quarter table, top payees and transactions.
