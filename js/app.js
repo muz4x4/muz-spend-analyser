@@ -11,7 +11,7 @@ import { HELP } from './help.js';
 import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
 import { makeGuesser } from './guess.js';
 
-export const VERSION = '0.10.0';
+export const VERSION = '0.11.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -84,7 +84,7 @@ function blank() {
   return {
     schema: SCHEMA, appVersion: VERSION, accounts: {}, statements: [], txns: [],
     config: null, labels: [], labelsInfo: null, overrides: {}, matches: [], guesses: {}, trips: [],
-    settings: { autoLock: 5, notTrips: [], nicknames: {}, lastBackup: null, setup: { done: false }, home: null, usual: [], trip: { km: 100, days: 2, near: 30 } },
+    settings: { autoLock: 5, notTrips: [], nicknames: {}, lastBackup: null, setup: { done: false }, features: { trips: false, accountant: false }, home: null, usual: [], trip: { km: 100, days: 2, near: 30 } },
   };
 }
 // Upgrades data saved by older versions. Add a step here whenever the schema changes.
@@ -99,6 +99,7 @@ function migrate(s) {
     s._migrated = true;
   }
   const hadSetup = !!s.settings?.setup;
+  const hadFeatures = !!s.settings?.features;
   s.settings = { ...b.settings, ...(s.settings || {}) };
   for (const k of ['accounts', 'statements', 'txns', 'labels', 'overrides', 'matches', 'trips']) s[k] ||= b[k];
   s.guesses ||= {};
@@ -106,6 +107,9 @@ function migrate(s) {
   s.settings.usual ||= [];
   // v0.7: people already using the app skip the guided setup.
   if (!hadSetup) s.settings.setup = { done: !!(s.config || s.txns.length) };
+  // v0.11: features you use stay on. New people choose in setup (all off until then).
+  if (!hadFeatures && (s.config || s.txns.length)) s.settings.features = { trips: s.trips.length > 0, accountant: true };
+  s.settings.features = { ...b.settings.features, ...s.settings.features };
   if (s.config === undefined) s.config = null;
   s.schema = SCHEMA;
   return s;
@@ -120,6 +124,8 @@ function loadConfig() {
 }
 
 // Places you live or spend most of your time: trips are measured from the nearest one.
+/** Optional parts of the app, turned on in Settings → Features or in setup. */
+const FEAT = k => !!S?.settings.features?.[k];
 const homes = () => [S.settings.home, ...(S.settings.usual || [])].filter(Boolean);
 let GUESS = { cfg: null, fn: null };
 function guesser() {
@@ -128,7 +134,7 @@ function guesser() {
 }
 /** Trips found from where you spent, not yet a trip and not turned down. */
 function tripSuggestions() {
-  if (!CFG) return [];
+  if (!CFG || !FEAT('trips')) return [];
   if (!placesReady() || !S.settings.home) return suggestTrips(S, CFG);
   const T = S.settings.trip, no = new Set(S.settings.notTrips || []);
   return findTrips(S.txns, { far: T.km, minDays: T.days, near: T.near })
@@ -138,7 +144,7 @@ function tripSuggestions() {
 function refresh() {
   const run = () => {
     const geo = placesReady() && homes().length;
-    return analyse(S, CFG, { locate: geo ? txns => locate(txns, homes()) : null, trip: geo ? { far: S.settings.trip.km, near: S.settings.trip.near } : null, regular: regularPayees, guess: guesser() });
+    return analyse(S, CFG, { locate: geo ? txns => locate(txns, homes()) : null, trip: geo ? { far: S.settings.trip.km, near: S.settings.trip.near } : null, regular: regularPayees, guess: guesser(), trips: FEAT('trips') });
   };
   let res = run();
   if (placesReady() && !S.settings.home && S.txns.length) {
@@ -171,20 +177,9 @@ async function showGate() {
   $('#gate').classList.remove('hidden');
   closeSheet();
   const body = $('#gate-body');
-  if (!(await store.hasVault())) {
-    body.innerHTML = `
-      <p>Create a passphrase to encrypt your data on this device.</p>
-      <input type="password" id="p1" placeholder="Passphrase (at least 8 characters)" autocomplete="new-password">
-      <input type="password" id="p2" placeholder="Repeat passphrase" autocomplete="new-password">
-      <div class="warn">⚠️ There is no way to recover a forgotten passphrase. Your data would be lost. Write it down somewhere safe.</div>
-      <label class="chk"><input type="checkbox" id="p-lock"> Ask for the passphrase every time the app opens</label>
-      <div class="small muted" style="text-align:left">Unticked: the app opens straight in on this device, and your device's own lock screen protects it. The data is still stored encrypted, and backups still need the passphrase.</div>
-      <button class="primary" data-act="create">Create</button>
-      <div class="err" id="gerr"></div>`;
-    $('#p1').focus();
-    return;
-  }
+  if (!(await store.hasVault())) return welcome();
   const meta = await store.getMeta();
+
   if (meta.dev && !showGate.manual) {
     body.innerHTML = '<p class="muted"><span class="spinner"></span>Opening…</p>';
     if (await store.unlockWithDevice()) { lockOff = true; return enterApp(); }
@@ -199,6 +194,45 @@ async function showGate() {
   if (!meta.bio) $('#p1').focus();
 }
 
+// New on this device: a welcome screen, then the passphrase, then a check that it's written down.
+function welcome() {
+  $('#gate-body').innerHTML = `
+    <div class="welcome">
+      <p><b>Welcome.</b> This app reads your bank statement PDFs and shows where your money goes: categories, budget, trips and more.</p>
+      <ul>
+        <li>${icon('lock')}<span>Everything stays on this device, encrypted. Nothing is sent anywhere.</span></li>
+        <li>${icon('spark')}<span>Setting up takes about 15 minutes, one step at a time. You can stop and come back.</span></li>
+        <li>${icon('help')}<span>Help is under the <b>?</b> button at the top of every screen.</span></li>
+      </ul>
+    </div>
+    <button class="primary" data-act="gate-start">Get started</button>`;
+}
+function passphraseForm() {
+  $('#gate-body').innerHTML = `
+    <div class="stepno">Step 1 of 6</div>
+    <h2 class="gate-h2">Choose a passphrase</h2>
+    <p class="small" style="text-align:left">It locks your data on this device and opens your backups. Use a few words you'll remember, like <i>purple kettle mountain</i>.</p>
+    <input type="password" id="p1" placeholder="Passphrase (at least 8 characters)" autocomplete="new-password">
+    <input type="password" id="p2" placeholder="Repeat passphrase" autocomplete="new-password">
+    <details class="small gate-note"><summary>iPhone offered a “Strong Password”?</summary>
+      <p>Safari may fill in a strong password and save it in the <b>Passwords</b> app under <b class="nolig">muz4x4.github.io</b>. That works: it's saved there and fills in next time. If you'd rather type your own, tap <b>Other Options</b> → <b>Choose My Own Password</b> above the keyboard. Either way, write it down too.</p></details>
+    <div class="warn">⚠️ A forgotten passphrase can't be recovered, and your data and backups would be lost. Write it down somewhere safe.</div>
+    <label class="chk"><input type="checkbox" id="p-lock"> Ask for the passphrase every time the app opens</label>
+    <div class="small muted" style="text-align:left">Unticked: the app opens straight in on this device, and your device's own lock screen protects it. The data is still stored encrypted, and backups still need the passphrase.</div>
+    <button class="primary" data-act="create">Set passphrase</button>
+    <div class="err" id="gerr"></div>
+    <p class="small"><button class="linkbtn" data-act="gate-back">Back</button></p>`;
+  $('#p1').focus();
+}
+function passphraseDone() {
+  $('#gate-body').innerHTML = `
+    <div class="done-tick">${icon('check')}</div>
+    <h2 class="gate-h2">Passphrase set</h2>
+    <p class="small">Your data on this device is now encrypted with it. You'll need it to restore a backup, for example on a new phone.</p>
+    <label class="chk"><input type="checkbox" id="p-written"> I've written it down somewhere safe</label>
+    <button class="primary" data-act="gate-continue" disabled>Continue to step 2</button>`;
+  $('#p-written').onchange = e => { $('[data-act=gate-continue]').disabled = !e.target.checked; };
+}
 async function enterApp() {
   let data = null;
   try { data = await store.load(); } catch (e) { console.error(e); }
@@ -274,6 +308,8 @@ function vHelp() {
 }
 function render() {
   if (!S) return;
+  document.body.classList.toggle('no-trips', !FEAT('trips'));
+  if (!FEAT('trips')) F.trips = 'incl', TF.trip = '';
   const tab = view === 'cat' ? 'overview' : view;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === tab || (b.dataset.act === 'menu' && ['recurring', 'statements', 'settings', 'help', 'setup', 'ai'].includes(tab))));
   const v = { overview: vOverview, review: vReview, tx: vTx, budget: vBudget, cat: vCat, trips: vTrips, recurring: vRecurring, statements: vStatements, settings: vSettings, help: vHelp, setup: vSetup, ai: vAI }[view];
@@ -364,7 +400,7 @@ function periodChips(withAcct = true) {
     <div class="chips" role="group" aria-label="Period">${opts.map(([v, l]) => `<button class="chipbtn${F.range === v ? ' on' : ''}" data-fset="range" data-v="${v}">${l}</button>`).join('')}</div>
     ${F.range === 'custom' ? `<div class="custom-dates"><label class="small muted">From <input type="date" data-fd="from" value="${from}" min="${A.first}" max="${A.last}"></label><label class="small muted">To <input type="date" data-fd="to" value="${to}" min="${A.first}" max="${A.last}"></label></div>` : ''}
     <div class="range-line">${withAcct && accts.length > 1 ? `<div class="seg" role="group" aria-label="Account"><button class="${F.acct === 'all' ? 'on' : ''}" data-fset="acct" data-v="all">All accounts</button>${accts.map(a => `<button class="${F.acct === a.num ? 'on' : ''}" data-fset="acct" data-v="${esc(a.num)}">${esc(a.nick || a.product)}</button>`).join('')}</div>` : ''}
-      <div class="seg" role="group" aria-label="Trips">${[['incl', 'With trips'], ['excl', 'No trips'], ['only', 'Trips only']].map(([v, l]) => `<button class="${F.trips === v ? 'on' : ''}" data-fset="trips" data-v="${v}">${l}</button>`).join('')}</div>
+      ${FEAT('trips') ? `<div class="seg" role="group" aria-label="Trips">${[['incl', 'With trips'], ['excl', 'No trips'], ['only', 'Trips only']].map(([v, l]) => `<button class="${F.trips === v ? 'on' : ''}" data-fset="trips" data-v="${v}">${l}</button>`).join('')}</div>` : ''}
       <span>${fdy(from)} – ${fdy(to)}${share ? ' · <b>Share mode</b>: percentages only' : ''}</span></div>
   </div>`;
 }
@@ -999,7 +1035,7 @@ function budgetTracking(P) {
 // ---------------------------------------------------------------- bulk assign
 function bulkBar(mode, info) {
   return `<div class="bulkbar" id="bulkbar"><div class="bb-info" id="bb-info">${info}</div>
-    <div class="bb-row"><button class="primary sm" data-act="bulk-apply" data-mode="${mode}">Choose category…</button>${mode === 'tx' ? `<button class="iconbtn" data-act="bulk-trip">${icon('trips')}Trip…</button>` : ''}<button class="iconbtn" data-act="${mode === 'tx' ? 'sel-toggle' : 'rsel-clear'}">${mode === 'tx' ? 'Done' : 'Clear'}</button></div>
+    <div class="bb-row"><button class="primary sm" data-act="bulk-apply" data-mode="${mode}">Choose category…</button>${mode === 'tx' && FEAT('trips') ? `<button class="iconbtn" data-act="bulk-trip">${icon('trips')}Trip…</button>` : ''}<button class="iconbtn" data-act="${mode === 'tx' ? 'sel-toggle' : 'rsel-clear'}">${mode === 'tx' ? 'Done' : 'Clear'}</button></div>
     ${mode === 'tx' ? '<label class="small"><input type="checkbox" id="bulk-default" checked> Make it the default for any payee with 2 or more selected</label>' : '<div class="small muted">Each selected payee is remembered for future statements (unless you untick its “Always”).</div>'}</div>`;
 }
 function selInfo() {
@@ -1117,7 +1153,7 @@ function rvTxList(grp) {
     <div class="rtx-b" data-tx="${esc(t.id)}"><div class="rtx-1"><span>${fdy(t.pdate || t.date)}</span><b>${share ? '•••' : money(Math.abs(t.cents), 2)}</b></div>
     <div class="rtx-2">${esc((t.lines || []).join(' / ') || t._d.display)}</div>
     <div class="rtx-3">${esc(S.accounts[t.acct]?.nick || maskAcct(t.acct))}${t._trip ? ` <span class="tag trip">${esc(tripName(t._trip))}</span>` : ''}${t.note ? ` · ${esc(t.note)}` : ''}</div></div>${icon('chev', 'chev')}</div>`).join('');
-  return `<details class="rtxs"${open ? ' open' : ''}><summary data-act="rtx-toggle">${plural(n, 'transaction')}: tap one for details, note or trip</summary>
+  return `<details class="rtxs"${open ? ' open' : ''}><summary data-act="rtx-toggle">${plural(n, 'transaction')}: tap one for details, note${FEAT('trips') ? ' or trip' : ''}</summary>
     <div class="rtx-bar"><button class="linkbtn small" data-act="rt-all">${sel === Math.min(n, 40) ? 'Clear ticks' : 'Select all'}</button>${sel ? `<button class="primary sm" data-act="rt-trip">${icon('trips')}Trip for ${sel} ticked…</button>` : '<span class="muted small">Tick to set a trip for several</span>'}</div>
     ${rows}${n > 40 ? `<div class="muted small">${n - 40} older transactions not shown.</div>` : ''}</details>`;
 }
@@ -1239,7 +1275,7 @@ function vTx() {
   return `<div class="filters">
     <div class="searchbox">${icon('search')}<input type="search" data-tf="q" placeholder="Search payee, amount, note…" value="${esc(TF.q)}"></div>
     <button class="catbtn" data-act="tx-cat" style="--c:var(${catCol})">${CFG.cats.has(TF.cat) ? gIcon(cat(TF.cat).group) : TF.cat.startsWith('g:') ? gIcon(TF.cat.slice(2)) : icon('overview')}${esc(catLabel)}</button>
-    ${S.trips.length ? `<select data-tf="trip" aria-label="Trip"><option value="">Any trip or none</option>${S.trips.map(t => `<option value="${esc(t.id)}"${TF.trip === t.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}
+    ${S.trips.length && FEAT('trips') ? `<select data-tf="trip" aria-label="Trip"><option value="">Any trip or none</option>${S.trips.map(t => `<option value="${esc(t.id)}"${TF.trip === t.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}
   </div>
   <div class="chips" role="group" aria-label="Period" style="margin-bottom:8px">${[['tm', 'This month'], ['lm', 'Last month'], ['1m', '1 month'], ['3m', '3 months'], ['6m', '6 months'], ['12m', '12 months'], ['all', 'All'], ['custom', 'Dates…']].map(([v, l]) => `<button class="chipbtn${TF.range === v ? ' on' : ''}" data-tset="range" data-v="${v}">${l}</button>`).join('')}</div>
   ${TF.range === 'custom' ? `<div class="custom-dates" style="margin-bottom:8px"><label class="small muted">From <input type="date" data-tfd="from" value="${tf}" min="${A.first}" max="${A.last}"></label><label class="small muted">To <input type="date" data-tfd="to" value="${tt}" min="${A.first}" max="${A.last}"></label></div>` : ''}
@@ -1278,7 +1314,7 @@ function openTx(id) {
     <div id="tx-alwbox" class="alwbox hidden"><label class="fl">Text to match (shorten it to cover more payees)<input type="text" id="tx-alwtext" value="${esc(t._d.mkey)}" autocomplete="off" maxlength="60" data-k="${esc(t._d.mkey)}" data-s="${t.cents < 0 ? 'o' : 'i'}"></label>
       <div id="tx-alwinfo">${alwInfoHtml(t._d.mkey, t.cents < 0 ? 'o' : 'i', t._d.mkey)}</div>
       <label class="fl chk"><input type="checkbox" id="tx-alwalso"> Also change ones I chose before</label></div>
-    <label class="fl">Trip <select id="tx-trip"><option value="__auto"${autoTrip ? ' selected' : ''}>Automatic${autoTrip ? ` (${t._trip ? esc(tripName(t._trip)) : 'none'})` : ''}</option>
+    <label class="fl trip-only">Trip <select id="tx-trip"><option value="__auto"${autoTrip ? ' selected' : ''}>Automatic${autoTrip ? ` (${t._trip ? esc(tripName(t._trip)) : 'none'})` : ''}</option>
       <option value=""${!autoTrip && !t.trip ? ' selected' : ''}>Not on a trip</option>
       ${S.trips.map(tr => `<option value="${esc(tr.id)}"${!autoTrip && t.trip === tr.id ? ' selected' : ''}>${esc(tr.name)}</option>`).join('')}</select></label>
     <label class="fl chk"><input type="checkbox" id="tx-oneoff"${t._oneoff ? ' checked' : ''}> One-off (left out of averages and charts)</label>
@@ -1600,20 +1636,23 @@ async function importFiles(files) {
 const SU = () => (S.settings.setup ||= { done: true });
 function setupSteps() {
   const su = SU();
-  const st = [
-    { n: 1, t: 'Passphrase', d: 'Done. It protects your data and opens your backups.', ok: true },
-    { n: 2, t: 'Add your bank statements', ok: S.statements.length > 0 },
-    { n: 3, t: 'Set up your categories', ok: !!su.cats },
-    { n: 4, t: 'Check your trips', ok: !!su.cats && (!!su.trips || (placesReady() && !A.suggestions.length && !S.settings.home?.guessed && S.txns.length > 0)) },
-    { n: 5, t: 'Sort what’s left', ok: !!su.cats && (!!su.reviewDone || (!A.unknown.length && !A.guesses.length)) },
-    { n: 6, t: 'Finish', ok: !!su.done },
+  const list = [
+    { id: 'pass', t: 'Passphrase', d: 'Done. It protects your data and opens your backups.', ok: true },
+    { id: 'stmts', t: 'Add your bank statements', ok: S.statements.length > 0 },
+    { id: 'need', t: 'What do you need?', ok: !!su.need },
+    { id: 'cats', t: 'Set up your categories', ok: !!su.cats },
+    ...(FEAT('trips') ? [{ id: 'trips', t: 'Check your trips', ok: !!su.cats && (!!su.trips || (placesReady() && !A.suggestions.length && !S.settings.home?.guessed && S.txns.length > 0)) }] : []),
+    { id: 'sort', t: 'Sort what’s left', ok: !!su.cats && (!!su.reviewDone || (!A.unknown.length && !A.guesses.length)) },
+    { id: 'finish', t: 'Finish', ok: !!su.done },
   ];
-  const cur = st.find(s => !s.ok)?.n || 6;
+  const st = list.map((x, i) => ({ ...x, n: i + 1 }));
+  const cur = st.find(x => !x.ok)?.n || st.length;
   return { st, cur };
 }
+const WORDS = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
 function setupCardSmall() {
   const { st, cur } = setupSteps();
-  return `<div class="card setup-mini"><div class="hrow"><div><h2>Finish setting up</h2><div class="sub">Step ${cur} of 6: ${esc(st[cur - 1].t)}</div></div><button class="primary sm" data-go="setup">Continue</button></div>
+  return `<div class="card setup-mini"><div class="hrow"><div><h2>Finish setting up</h2><div class="sub">Step ${cur} of ${st.length}: ${esc(st[cur - 1].t)}</div></div><button class="primary sm" data-go="setup">Continue</button></div>
     <div class="dots">${st.map(s => `<span class="${s.ok ? 'ok' : s.n === cur ? 'cur' : ''}">${s.ok ? icon('check') : s.n}</span>`).join('<i></i>')}</div></div>`;
 }
 function vSetup() {
@@ -1622,31 +1661,33 @@ function vSetup() {
   const pctSorted = (() => { const out = S.txns.filter(t => t._class === 'living' && t.cents < 0); return out.length ? Math.round(out.filter(t => t._flag !== 'unknown').length / out.length * 100) : 0; })();
   const more = id => `<button class="linkbtn small" data-act="help-open" data-h="${id}">More help</button>`;
   const body = {
-    2: `<p>Download statement PDFs for each account from your bank's website: the quarterly ones, plus an <b>interim</b> statement for the most recent weeks. Save them in the Files app.</p>
+    stmts: `<p>Download statement PDFs for each account from your bank's website: the quarterly ones, plus an <b>interim</b> statement for the most recent weeks. Save them in the Files app.</p>
       <p>Then tap <b>Choose PDFs</b> and select them all at once. Each one is checked against the bank balance.</p>
       ${S.statements.length ? `<p class="okline">${icon('check')} ${plural(S.statements.length, 'statement')} loaded · ${plural(S.txns.length, 'transaction')}</p>` : ''}
       <div class="sbtns"><button class="primary" data-act="pick">Choose PDFs</button>${more('statements')}</div>`,
-    3: `<p>Categories sort your spending, like <i>Food › Groceries</i>. Pick one way to start; you can change names and categories later.</p>
+    need: `${featuresCard(true)}<div class="sbtns"><button class="primary" data-act="su-need">Continue</button></div>`,
+    cats: `<p>Categories sort your spending, like <i>Food › Groceries</i>. Pick one way to start; you can change names and categories later.</p>
       <div class="choices">
         <button class="choice rec" data-act="su-ai">${icon('spark')}<b>Let an AI suggest them <span class="tag">Recommended</span></b><span>Copy a request into Claude, ChatGPT or another AI, paste its reply, check it, apply. About 10 minutes.</span></button>
         <button class="choice" data-act="su-standard">${icon('overview')}<b>Use the standard set</b><span>34 everyday categories that already know common shops.</span></button>
         <button class="choice" data-act="su-file">${icon('upload')}<b>Import a categories file</b><span>If you already have one.</span></button>
       </div>${more('ai')}`,
-    4: `<p>Trips are found from where you spent: card spending ${S.settings.trip.km} km or more from home on ${S.settings.trip.days} or more days. Check your home, then say OK to the trips that are right. Nothing is tagged until you do.</p>
+    trips: `<p>Trips are found from where you spent: card spending ${S.settings.trip.km} km or more from home on ${S.settings.trip.days} or more days. Check your home, then say OK to the trips that are right. Nothing is tagged until you do.</p>
       ${homeCard(true)}${tripSuggestCard()}${placesReady() && !A.suggestions.length ? '<p class="small muted">No trips found. You can add one any time on the Trips tab.</p>' : ''}
       <div class="sbtns"><button class="primary" data-act="su-tripsdone">Done</button>${more('trips')}</div>`,
-    5: `<p>Some payees still need a category, and some have a best guess for you to check. The <b>Review</b> tab lists them, biggest first. One tap covers every transaction from that payee.</p>
+    sort: `<p>Some payees still need a category, and some have a best guess for you to check. The <b>Review</b> tab lists them, biggest first. One tap covers every transaction from that payee.</p>
       <p class="okline">${pctSorted}% of spending sorted · ${plural(A.unknown.length, 'payee')} to go${A.guesses.length ? ` · ${plural(A.guesses.length, 'guess')} to check`.replace('guesss', 'guesses') : ''}</p>
       <div class="sbtns"><button class="primary" data-go="review">Go to Review</button><button class="iconbtn" data-act="su-reviewdone">Done for now</button>${more('review')}</div>`,
-    6: `<p>You're set up. Two things worth doing now:</p>
+    finish: `<p>You're set up. Two things worth doing now:</p>
       <div class="sbtns"><button class="iconbtn" data-act="backup">Make a backup</button><button class="iconbtn" data-go="budget">Set a budget</button></div>
+      <p class="small">${icon('help')} Help is always under the <b>?</b> button at the top: short answers you can search.</p>
       <div class="sbtns"><button class="primary" data-act="su-finish">Finish setup</button></div>`,
   };
-  return `<div class="pagehead"><span class="gi" style="--c:var(--accent)">${icon('spark')}</span><div><h1>Set up</h1><div class="muted small">Six steps. You can stop and come back any time. <button class="linkbtn" data-act="help-open" data-h="security">Is my data safe?</button></div></div></div>
+  return `<div class="pagehead"><span class="gi" style="--c:var(--accent)">${icon('spark')}</span><div><h1>Set up</h1><div class="muted small">${WORDS[st.length] || st.length} steps. You can stop and come back any time.</div><div class="small"><button class="linkbtn" data-act="help-open" data-h="setup">Need help? Open Help</button> · <button class="linkbtn" data-act="help-open" data-h="security">Is my data safe?</button></div></div></div>
   <div class="steps">${st.map(s => `<div class="sstep${s.ok ? ' ok' : ''}${s.n === cur ? ' cur' : ''}">
     <div class="sn">${s.ok ? icon('check') : s.n}</div>
-    <div class="sb"><div class="st">${esc(s.t)}${s.ok && s.n === 3 ? ` <span class="muted small">· ${su.cats === 'ai' ? 'AI suggestions' : su.cats === 'file' ? 'your file' : 'standard set'} <button class="linkbtn" data-act="su-cats-again">change</button></span>` : ''}${s.ok && s.n === 2 && s.n !== cur ? ` <span class="muted small">· ${plural(S.statements.length, 'statement')} <button class="linkbtn" data-act="pick">add more</button></span>` : ''}</div>
-      ${s.n === cur ? `<div class="sbody">${s.n === 1 ? s.d : body[s.n]}</div>` : ''}</div></div>`).join('')}</div>
+    <div class="sb"><div class="st">${esc(s.t)}${s.ok && s.id === 'cats' ? ` <span class="muted small">· ${su.cats === 'ai' ? 'AI suggestions' : su.cats === 'file' ? 'your file' : 'standard set'} <button class="linkbtn" data-act="su-cats-again">change</button></span>` : ''}${s.ok && s.id === 'stmts' && s.n !== cur ? ` <span class="muted small">· ${plural(S.statements.length, 'statement')} <button class="linkbtn" data-act="pick">add more</button></span>` : ''}</div>
+      ${s.n === cur ? `<div class="sbody">${s.id === 'pass' ? s.d : body[s.id]}</div>` : ''}</div></div>`).join('')}</div>
   ${su.done ? '' : '<p class="small muted" style="text-align:center"><button class="linkbtn" data-act="su-skip">Skip setup</button> (you can do everything from the tabs)</p>'}`;
 }
 
@@ -1835,12 +1876,21 @@ function aiMoveSheet(key) {
 }
 
 // ---------------------------------------------------------------- settings
+// Optional features: each can be turned on and off any time. Turning one off hides it; nothing is deleted.
+const FEATURES = [
+  ['trips', 'Trips', 'Finds trips from where you spent and tags their spending, so you can see what holidays cost. Off: the Trips tab and trip tags are hidden; your trips are kept.'],
+  ['accountant', 'Spreadsheet for your accountant', 'An Excel file of every transaction with its category, by financial year (Settings → Data).'],
+];
+function featuresCard(inSetup) {
+  return `<div class="card">${inSetup ? '' : '<h2>Features</h2>'}<div class="sub">${inSetup ? 'Turn on the parts you want. You can change these any time in Settings → Features.' : 'Turn parts of the app on or off. Turning one off hides it; nothing is deleted.'}</div>
+    ${FEATURES.map(([k, t, d]) => `<div class="setrow"><div>${esc(t)}<div class="d">${esc(d)}</div></div><button class="switch" role="switch" aria-checked="${FEAT(k)}" data-act="feat" data-k="${k}" aria-label="${esc(t)}"></button></div>`).join('')}</div>`;
+}
 function vSettings() {
   const ov = Object.entries(S.overrides).sort((a, b) => a[0].localeCompare(b[0]));
   const byGroup = new Map();
   if (CFG) for (const c of CFG.cats.values()) { if (!byGroup.has(c.group)) byGroup.set(c.group, []); byGroup.get(c.group).push(c); }
   const used = new Set(S.txns.map(t => t._cat));
-  return `<div class="card"><h2>Categories</h2>
+  return `${featuresCard()}<div class="card"><h2>Categories</h2>
     ${CFG ? `<div class="setrow"><div>Categories file<div class="d">Version ${esc(S.config.version || '—')} · ${CFG.cats.size} categories · ${CFG.rules.length} rules · ${S.trips.length} trips</div></div>
       <span><button class="iconbtn" data-act="import-config">Replace</button> <button class="iconbtn" data-act="export-config">Export</button></span></div>` : `<div class="setrow"><div>Categories file<div class="d">None yet</div></div><span><button class="primary sm" data-act="import-config">Import</button> <button class="iconbtn" data-act="basic-config">Use basic set</button></span></div>`}
     <div class="setrow"><div>Transaction spreadsheet<div class="d">${S.labels.length ? `${plural(S.labels.length, 'row')} · ${A.matched.toLocaleString('en-AU')} matched` : 'None'}. Sets past transactions to the categories and trips you agreed.</div></div>
@@ -1863,7 +1913,7 @@ function vSettings() {
     <div class="setrow"><div>Change passphrase<div class="d">Used for backups and to turn the lock back on</div></div><button class="iconbtn" data-act="change-pass">Change</button></div>
   </div>
   <div class="card"><h2>Data</h2>
-    <div class="setrow"><div>Spreadsheet for your accountant<div class="d">Excel file for one account and financial year: every transaction with its category, and totals by category.</div></div><button class="iconbtn" data-act="xp-open">Create</button></div>
+    ${FEAT('accountant') ? '<div class="setrow"><div>Spreadsheet for your accountant<div class="d">Excel file for one account and financial year: every transaction with its category, and totals by category.</div></div><button class="iconbtn" data-act="xp-open">Create</button></div>' : ''}
     <div class="setrow"><div>Export encrypted backup<div class="d">${S.settings.lastBackup ? `Last backup ${localDate(S.settings.lastBackup)}` : 'No backup yet'}. Includes your categories file, spreadsheet and choices. Needs a passphrase to open.</div></div><button class="iconbtn" data-act="backup">Export</button></div>
     <div class="setrow"><div>Restore from backup<div class="d">Replaces all data on this device with the backup.</div></div><button class="iconbtn" data-act="restore">Import</button></div>
     <div class="setrow"><div>Storage<div class="d" id="storage">${plural(S.txns.length, 'transaction')} · ${plural(S.statements.length, 'statement')} · ${plural(Object.keys(S.overrides).length, 'payee choice')}</div></div></div>
@@ -2219,10 +2269,17 @@ document.addEventListener('click', async e => {
         await store.create(p1);
         const askEach = $('#p-lock')?.checked;
         if (!askEach) { await store.enableDevice(); lockOff = true; }
-        await enterApp();
-        S.settings.lockChoice = askEach ? 'on' : 'off'; await persist(); updateLockUI();
+        showGate.lockChoice = askEach ? 'on' : 'off';
+        passphraseDone();
         return;
       }
+      case 'gate-start': passphraseForm(); return;
+      case 'gate-back': welcome(); return;
+      case 'gate-continue':
+        el.disabled = true;
+        await enterApp();
+        S.settings.lockChoice = showGate.lockChoice || 'off'; await persist(); updateLockUI();
+        return;
       case 'unlock': {
         el.disabled = true; el.innerHTML = '<span class="spinner"></span>Unlocking…';
         if (await store.unlockWithPassphrase($('#p1').value)) return enterApp();
@@ -2355,6 +2412,12 @@ document.addEventListener('click', async e => {
         if (v === '' || isNaN(n)) delete S.budget.set[id]; else S.budget.set[id] = Math.round(n * 100);
         await persist(); render(); return;
       }
+      case 'feat': {
+        const k = el.dataset.k;
+        S.settings.features[k] = !FEAT(k);
+        await persist(); refresh();
+        toast(`${FEATURES.find(f => f[0] === k)[1]}: ${FEAT(k) ? 'on' : 'off'}.`); return;
+      }
       case 'lock-toggle':
         if (lockOff) { await store.disableDevice(); lockOff = false; S.settings.lockChoice = 'on'; toast('The app will now ask for your passphrase when it opens.', 5000); }
         else { await store.enableDevice(); lockOff = true; S.settings.lockChoice = 'off'; toast('The app now opens without a passphrase on this device.', 5000); }
@@ -2392,11 +2455,12 @@ document.addEventListener('click', async e => {
         SU().cats = 'file'; await persist(); render(); return;
       }
       case 'su-cats-again': SU().cats = null; SU().reviewDone = false; await persist(); render(); return;
+      case 'su-need': SU().need = true; await persist(); refresh(); window.scrollTo(0, 0); return;
       case 'su-tripsdone': SU().trips = true; if (S.settings.home) delete S.settings.home.guessed; await persist(); render(); window.scrollTo(0, 0); return;
       case 'su-reviewdone': SU().reviewDone = true; await persist(); render(); window.scrollTo(0, 0); return;
       case 'su-finish': SU().done = true; await persist(); toast('Setup finished. Help is under the ? button any time.', 5000); go('overview'); return;
       case 'su-skip':
-        if (!(await confirmBox('Skip setup?', 'You can still do everything from the tabs. The standard categories stay loaded.', 'Skip'))) return;
+        if (!(await confirmBox('Skip setup?', 'You can still do everything from the tabs. The standard categories stay loaded. Trips and the accountant spreadsheet are off; turn them on in Settings → Features.', 'Skip'))) return;
         SU().done = true; SU().cats ||= 'standard'; await persist(); go('overview'); return;
       case 'ai-back': go(SU().done ? 'review' : 'setup'); return;
       case 'ai-copy': {

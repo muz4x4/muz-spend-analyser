@@ -429,6 +429,7 @@ export function analyse(state, cfg, opts = {}) {
   const TRAVEL = /travel|holiday|accommodation|trip|camping|caravan/i;
   for (const t of txns) {
     t._tripSrc = null;
+    if (opts.trips === false) { t._trip = null; continue; } // Trips turned off: your trips are kept but not applied
     if (t.trip !== undefined) { t._trip = t.trip || null; t._tripSrc = 'manual'; continue; }
     if (t._label) { t._trip = t._label.trip || null; t._tripSrc = 'history'; continue; }
     t._trip = null;
