@@ -64,9 +64,11 @@ export const HELP = [
 </ol>
 <ul>
 <li>The PDFs are read and then discarded; only the transactions are kept.</li>
-<li>Loading the same statement twice does nothing.</li>
+<li>Loading the same quarterly statement twice does nothing.</li>
 <li>A quarterly statement replaces interim transactions for the same dates and keeps your changes.</li>
-<li>To bring things up to date, load the latest interim statement for each account. Overlapping dates are fine.</li>
+<li>To bring things up to date, load the latest interim statement (transaction update) for each account. Overlapping dates are fine.</li>
+<li><b>Loading a transaction update again</b> (same start, later end date, or the same dates with changed lines) is safe. The newest update replaces the older update's transactions for the dates it covers, and your category, trip, one-off and note carry across. An older update loaded after a newer one only adds days the newer one doesn't cover. The upload result says how many were replaced and how many are new.</li>
+<li><b>Counted twice?</b> The app checks for transactions that appear in two statements that both cover their date. If it finds any, a warning shows on Overview and Statements: tap <b>Check</b>, look at the list and tap <b>Remove ticked</b>. Likely copies from transaction updates are ticked for you; others are left for you to decide. The copy from the newer statement always stays.</li>
 <li>The Statements tab warns about gaps between statements.</li>
 </ul>`],
 
@@ -141,6 +143,19 @@ export const HELP = [
 <li>Tap <b>Save budget</b> to turn on tracking.</li>
 </ol>
 <p>The <b>Ideas</b> list suggests where savings are most likely.</p>`],
+
+  ['budcard', 'Budget this month (quick check on Overview)', `
+<p>Once a budget is saved, the first card on <b>Overview</b> shows how this month is going, so you can decide before you spend.</p>
+<ul>
+<li><b>Discretionary</b> and <b>Whole budget</b> (essentials included) at the top, then each discretionary category. The ones you usually use most often are at the top, so the order stays about the same each month.</li>
+<li><b>% used</b> = spent so far ÷ the month's budget. The bar turns red past 100%.</li>
+<li><b>Under or over pace</b> compares what you've spent with where you'd be by now at an even pace through the month. The small mark on each bar is that point. Regular bills count on their due dates, so a bill early in the month doesn't make you look over.</li>
+<li>Green: on or under pace. Amber: over pace but still within the month's budget. Red: over the month's budget.</li>
+<li>Tap a line to see its transactions this month, newest first. The total there matches the card. <b>Open in History</b> shows the same in the full list with its filters.</li>
+<li><b>As at</b> is the date of your newest transaction, not today. The card only knows what's in the statements you've loaded: load a transaction update from ING for an up-to-date figure. Pending card payments aren't on a statement yet.</li>
+<li>One-offs aren't counted, the same as Budget.</li>
+<li>Small budgets jump around: one purchase can move a $40 line from under to over. The Discretionary total is the steadier guide. A planned big purchase early in the month will also show as over pace for a while.</li>
+</ul>`],
 
   ['flex', 'Essential or discretionary', `
 <p>Each household spending category counts as <b>essential</b> (needed, such as groceries and power) or <b>discretionary</b> (optional, such as dining out). Budget uses this: essentials stay at their average when you lower your target, and discretionary categories shrink first. The Essentials and Discretionary totals on Overview use it too.</p>
@@ -229,7 +244,17 @@ export const HELP = [
 <li>Do it after loading statements or a big review session, and at least monthly.</li>
 <li>To restore on a new or reset device: <b>Settings → Data → Restore from backup</b>, then enter your passphrase.</li>
 </ol>
-<p>The backup holds everything: transactions, categories file, spreadsheet, choices and budget. It can't be opened without your passphrase.</p>`],
+<p>The backup holds everything: transactions, categories file, spreadsheet, choices and budget. It can't be opened without your passphrase.</p>
+<h4>Moving your data to another device (iPhone to iPad, or a new phone)</h4>
+<ol>
+<li>On the device that has your data: <b>Settings → Data → Export encrypted backup</b>. Save the file to iCloud Drive, or AirDrop it to the other device.</li>
+<li>On the other device: open the app (install it from the same address), create a passphrase, then <b>Settings → Data → Restore from backup</b>, pick the file and enter the backup's passphrase.</li>
+</ol>
+<ul>
+<li><b>A restore replaces everything</b> on that device with the backup. It's a copy, not a sync: changes made on one device don't reach the other.</li>
+<li>If you use two devices, pick one to work on. To switch, back up on the one you've been using and restore on the other. Working on both means changes on one are lost at the next restore.</li>
+<li>Nothing is sent over the internet by the app. The file moves only the way you choose (iCloud Drive, AirDrop, a cable).</li>
+</ul>`],
 
   ['update', 'Updating the app', `
 <ol>
