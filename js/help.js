@@ -129,7 +129,7 @@ export const HELP = [
 
   ['backup', 'Backups', `
 <ol>
-<li><b>Settings → Data → Export encrypted backup</b>, and save it to iCloud Drive.</li>
+<li><b>Settings → Data → Export encrypted backup</b>. Enter a passphrase (your usual one is fine), tap <b>Save</b>, then <b>Download</b>. The file goes to the Files app → <b>Downloads</b> (in iCloud Drive), which keeps it safe if this iPad is lost.</li>
 <li>Do it after loading statements or a big review session, and at least monthly.</li>
 <li>To restore on a new or reset device: <b>Settings → Data → Restore from backup</b>, then enter your passphrase.</li>
 </ol>

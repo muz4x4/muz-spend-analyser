@@ -9,7 +9,7 @@ import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
 import { HELP } from './help.js';
 
-export const VERSION = '0.6.0';
+export const VERSION = '0.6.1';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -1530,7 +1530,7 @@ function toast(html, ms = 2600) {
 }
 function hideToast() { $('#toast').classList.add('hidden'); }
 function openSheet(html) { $('#sheet-card').innerHTML = html; $('#sheet').classList.remove('hidden'); }
-function closeSheet() { $('#sheet').classList.add('hidden'); $('#sheet-card').innerHTML = ''; }
+function closeSheet() { $('#sheet').classList.add('hidden'); $('#sheet-card').innerHTML = ''; if (SAVE_RES) { const r = SAVE_RES; SAVE_RES = null; r(false); } }
 function ask({ title, label, type = 'password', confirm = false, note = '', value = '', allowEmpty = false }) {
   return new Promise(res => {
     openSheet(`<h3>${esc(title)}</h3>${note ? `<p class="small muted">${note}</p>` : ''}
@@ -1732,17 +1732,20 @@ function xpBuild() {
   return { bytes: buildXlsx([sumSheet, txSheet, ckSheet]), name, count: tx.length, gaps: gaps.length };
 }
 
-async function saveFile(name, text, type = 'application/json') {
-  const file = new File([text], name, { type });
-  if (navigator.canShare && navigator.canShare({ files: [file] }) && /iPhone|iPad|Android|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document) {
-    try { await navigator.share({ files: [file], title: name }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
-  }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(file);
-  a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  return true;
+// Saving a file: show a Save button to tap. iPad only allows a download or share that starts
+// straight from a tap, and slow work (encrypting, building) before it loses that.
+let FILEURL = '', SAVE_RES = null;
+function saveFile(name, data, type = 'application/json', { title = 'Your file is ready', note = '' } = {}) {
+  const file = new File([data], name, { type });
+  if (FILEURL) URL.revokeObjectURL(FILEURL);
+  FILEURL = URL.createObjectURL(file);
+  if (SAVE_RES) SAVE_RES(false);
+  return new Promise(res => {
+    SAVE_RES = res;
+    openSheet(`<h3>${esc(title)}</h3><p class="small">${esc(name)}</p>
+      <p class="small muted">${note || 'Tap <b>Save</b>. On iPad or iPhone, choose <b>Download</b>: the file goes to the Files app, in <b>Downloads</b>.'}</p>
+      <div class="btns"><button class="iconbtn" data-act="close-sheet">Cancel</button><a class="primary btnlink" href="${FILEURL}" download="${esc(name)}" data-save="1">Save</a></div>`);
+  });
 }
 
 function afterRender() {
@@ -1762,6 +1765,11 @@ document.addEventListener('click', async e => {
   const pv = e.target.closest('[data-pickv]');
   if (pv && PK) { closePicker(pv.dataset.pickv); return; }
   if (e.target.closest('select, input, textarea, label')) return;
+  if (e.target.closest('[data-save]')) { // let the link do the download, then close
+    const r = SAVE_RES; SAVE_RES = null;
+    setTimeout(() => { closeSheet(); if (r) r(true); }, 400);
+    return;
+  }
   const opn = e.target.closest('[data-open]');
   if (opn) { if (view !== 'cat') CP.back = view; openCat(opn.dataset.open, opn.dataset.id); return; }
   const fs = e.target.closest('[data-fset]');
@@ -2034,8 +2042,8 @@ document.addEventListener('click', async e => {
         toast('<span class="spinner"></span>Encrypting…', 0);
         const text = await store.exportBackup(strip(S), p);
         hideToast();
-        if (await saveFile(`muz-spend-backup-${localISO()}.json`, text)) {
-          S.settings.lastBackup = new Date().toISOString(); await persist(); render(); toast('Backup exported.');
+        if (await saveFile(`muz-spend-backup-${localISO()}.json`, text, 'application/json', { title: 'Backup ready', note: 'Tap <b>Save</b>, then <b>Download</b>. It goes to the Files app → <b>Downloads</b>. Move it to iCloud Drive (or keep it there) so it survives losing this iPad. It opens only with the passphrase you just chose.' })) {
+          S.settings.lastBackup = new Date().toISOString(); await persist(); render(); toast('Backup saved to Files → Downloads.', 6000);
         }
         return;
       }
