@@ -482,6 +482,7 @@ export function inRollup(cfg, id, t, depth = 0) {
 
 /** Regular payments: same payee, regular interval, 3+ occurrences. */
 export function findRecurring(state) {
+  for (const t of state.txns) { t._recurring = null; t._rid = null; }
   const groups = new Map();
   for (const t of state.txns) {
     if (t.cents >= 0 || t._class === 'transfer') continue;
@@ -538,13 +539,14 @@ export function findRecurring(state) {
       const sd = Math.sqrt(cur.reduce((a, b) => a + (b - avg) ** 2, 0) / cur.length);
       const last = m.list[m.list.length - 1];
       const p = m.p;
+      const rid = `${key}|${p[0]}|${m.list[0].pdate}`;
       out.push({
-        key, display: last._d.display, cat: last._cat, cls: last._class, period: p[0], avg: Math.round(avg), varies: sd / avg > 0.2,
+        id: rid, key, display: last._d.display, cat: last._cat, cls: last._class, period: p[0], avg: Math.round(avg), varies: sd / avg > 0.2,
         count: m.list.length, first: m.list[0].pdate, last: last.pdate, days: p[1],
         was: m.was ? Math.round(m.was.reduce((a, b) => a + b, 0) / m.was.length) : null,
         next: isoFromDay(dayNum(last.pdate) + Math.round(p[1])), perYear: Math.round(avg * 365 / p[1]),
       });
-      for (const t of m.list) t._recurring = p[0];
+      for (const t of m.list) { t._recurring = p[0]; t._rid = rid; }
     }
   }
   // Ended: nothing for more than two periods before the newest data.
