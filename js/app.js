@@ -11,7 +11,7 @@ import { HELP } from './help.js';
 import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
 import { makeGuesser } from './guess.js';
 
-export const VERSION = '0.11.3';
+export const VERSION = '0.11.4';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -318,9 +318,9 @@ function render() {
   for (const t of S.txns) t._class = !book || t._book === book ? t._class0 ?? t._class : 'other';
   document.body.classList.toggle('book-biz', book === 'biz');
   if (!FEAT('trips')) F.trips = 'incl', TF.trip = '';
-  const tab = view === 'cat' ? 'overview' : view;
+  const tab = view === 'cat' || view === 'bcheck' ? 'overview' : view;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === tab || (b.dataset.act === 'menu' && ['recurring', 'statements', 'settings', 'help', 'setup', 'ai'].includes(tab))));
-  const v = { overview: vOverview, review: vReview, tx: vTx, budget: vBudget, cat: vCat, trips: vTrips, recurring: vRecurring, statements: vStatements, settings: vSettings, help: vHelp, setup: vSetup, ai: vAI }[view];
+  const v = { bcheck: vBcheck, overview: vOverview, review: vReview, tx: vTx, budget: vBudget, cat: vCat, trips: vTrips, recurring: vRecurring, statements: vStatements, settings: vSettings, help: vHelp, setup: vSetup, ai: vAI }[view];
   $('#view').innerHTML = v();
   for (const k in LQ) if (LQ[k] && document.getElementById(k)) lqApply(k);
   afterRender();
@@ -466,7 +466,7 @@ function vOverview() {
   const ownCard = own.length ? `<div class="card"><h2>Between business and household</h2><div class="sub">Transfers between the business's accounts and yours. Not spending or income.</div>
     <div class="setrow"><div>Owner drawings<div class="d">Business to you</div></div><b>${money(own.filter(t => t._owner === 'draw').reduce((a, t) => a + Math.abs(t.cents), 0), 0)}</b></div>
     <div class="setrow"><div>Owner funds in<div class="d">You to the business</div></div><b>${money(own.filter(t => t._owner === 'in').reduce((a, t) => a + Math.abs(t.cents), 0), 0)}</b></div></div>` : '';
-  return `${SU().done ? '' : setupCardSmall()}${doublesNote('ov')}${budCard()}${filtersBar()}${ownCard}
+  return `${SU().done ? '' : setupCardSmall()}${doublesNote('ov')}${budSlim()}${filtersBar()}${ownCard}
   ${unknown.length && !share ? `<div class="note"><span>${plural(unknown.length, 'transaction')} (${money(unknown.reduce((s, t) => s - t.cents, 0))}) in this period still need a category.</span><button class="linkbtn" data-go="review">Review now</button></div>` : ''}
   <div class="hero">
     <div class="lbl">${BIZON() && BOOK === 'biz' ? 'Business spending' : 'Living spending'}${oneoffTotal ? ' (without one-offs)' : ''}</div>
@@ -679,7 +679,7 @@ function vCat() {
   const recent = [...inP].sort((a, b) => (a.pdate < b.pdate ? 1 : -1)).slice(0, 25);
   return `<div class="pagehead" style="--c:var(${gColor(group)})"><button class="back" data-act="cat-back" aria-label="Back">${icon('back')}</button><span class="gi">${gIcon(group)}</span>
       <div><div class="crumb">${isG ? 'Group' : `<button class="linkbtn" data-open="group" data-id="${esc(group)}">${esc(group)}</button>`}</div><h1>${esc(name)}</h1></div></div>
-    ${!isG && hasFlex(CP.id) ? `<div class="countsas">Counts as <b>${FLEXWORD[flexState(CP.id)]}</b> · <button class="linkbtn" data-act="flex" data-id="${esc(CP.id)}">change</button></div>` : ''}
+    ${!isG && hasFlex(CP.id) ? `<div class="countsas">Counts as <b>${FLEXWORD[flexState(CP.id)]}</b> · <button class="linkbtn" data-act="flex" data-id="${esc(CP.id)}">change</button>${S.budget?.saved && isFlexible(CP.id) ? `<br>${bcHidden().has(CP.id) ? `Hidden from Budget check · <button class="linkbtn" data-act="bc-show" data-id="${esc(CP.id)}">show</button>` : `Shown in Budget check · <button class="linkbtn" data-act="bc-hide" data-id="${esc(CP.id)}">hide</button>`}` : ''}</div>` : ''}
     ${periodChips()}
     <div class="grid g4">
       <div class="card tile" style="--c:var(${gColor(group)})"><div class="lbl"><span class="dot"></span>Total</div><div class="val">${share ? pct(total, livingAll) : money(total, 0)}</div><div class="delta">${share ? 'of all spending' : `${pct(total, livingAll)} of all spending`}</div></div>
@@ -1021,40 +1021,63 @@ function trackChart(o, T) {
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spending this month against budget">${s}</svg>
     <div class="legend"><span><i style="--c:var(--accent)"></i>Spent</span><span><i style="--c:var(--good)"></i>Budget (steps = regular bills)</span>${T.asOf && T.asOf < T.dim ? '<span><i class="dash" style="--c:var(--accent)"></i>Forecast</span>' : ''}${o.prev ? '<span><i style="--c:var(--ink3)"></i>Last month</span>' : ''}</div>`;
 }
-// Quick reference on Overview: this month against the saved budget.
-let BQ = null;
-function budCard() {
-  if (!S.budget?.saved || (BIZON() && BOOK === 'biz') || !A.last || !CFG) return '';
+// Budget check: this month against the saved budget. A slim summary on Overview opens its own page.
+let BQ = null, BC_HID = false;
+const bcHidden = () => new Set(S.settings.bcHide || []);
+function budData() {
+  if (!S.budget?.saved || (BIZON() && BOOK === 'biz') || !A.last || !CFG) return null;
   const P = budgetPlan(S.budget.target);
   const mo = A.last.slice(0, 7);
   const T = monthTrack(P, mo);
   const allIds = [...T.lines.keys()].filter(id => { const x = T.lines.get(id); return x.B || x.spent; });
   const flexIds = allIds.filter(id => isFlexible(id));
-  // Order: the categories you usually use most often in a month, then by spending.
+  // Order: the categories you usually use most often in a month, then by budget.
   const { from, to } = budgetBase();
   const n = new Map();
   for (const t of S.txns) if (t._class === 'living' && !t._oneoff && t.date >= from && t.date <= to) { const k = lineOf(t); n.set(k, (n.get(k) || 0) + 1); }
   flexIds.sort((a, b) => (n.get(b) || 0) - (n.get(a) || 0) || T.lines.get(b).B - T.lines.get(a).B);
   BQ = { mo, all: allIds, flex: flexIds };
   const current = T.asOf < T.dim;
-  const row = (key, name, ids, big) => {
+  const fig = ids => {
     const o = trackSel(T, ids);
     const used = o.month ? o.spent / o.month : o.spent ? Infinity : 0;
     const pace = o.expect - o.spent; // more than 0: under pace
     const left = o.month - o.spent;
     const st = used > 1 ? 'over' : current && pace < 0 ? 'ahead' : 'ok';
     const pc = used === Infinity ? 'no budget' : Math.round(used * 100) + '%';
-    const paceTxt = !current ? (left >= 0 ? `${share ? pct(left, o.month) : money(left, 0)} under budget` : `${share ? pct(-left, o.month) : money(-left, 0)} over budget`)
-      : Math.abs(pace) < 500 ? 'on pace' : `${share ? pct(Math.abs(pace), o.month) : money(Math.abs(pace), 0)} ${pace > 0 ? 'under' : 'over'} pace`;
-    return `<button class="bq${big ? ' big' : ''} ${st}" data-act="bq-tx" data-k="${esc(key)}"><span class="nm">${esc(name)}<small>${share ? '' : `${money(o.spent, 0)} of ${money(o.month, 0)} · ${left >= 0 ? money(left, 0) + ' left' : money(-left, 0) + ' over'}`}</small></span>
-      <span class="pc">${pc}<small>${paceTxt}</small></span><span class="bar"><i style="width:${Math.min(100, used === Infinity ? 100 : used * 100).toFixed(1)}%"></i>${current && o.month ? `<em style="left:${Math.min(100, o.expect / o.month * 100).toFixed(1)}%"></em>` : ''}</span></button>`;
+    const amt = v => (share ? pct(v, o.month) : money(v, 0));
+    const paceTxt = !current ? (left >= 0 ? `${amt(left)} under budget` : `${amt(-left)} over budget`)
+      : Math.abs(pace) < 500 ? 'on pace' : `${amt(Math.abs(pace))} ${pace > 0 ? 'under' : 'over'} pace`;
+    return { o, used, pace, left, st, pc, paceTxt };
   };
-  return `<div class="card bqcard"><div class="hrow"><div><h2>Budget this month</h2><div class="sub">${MON[+mo.slice(5) - 1]} · ${current ? `day ${T.asOf} of ${T.dim}, as at ${fd(A.last)}` : 'whole month'} · one-offs not counted</div></div><button class="iconbtn" data-go="budget">Budget</button></div>
-    ${row('*flex', 'Discretionary', flexIds, true)}
-    ${row('*all', 'Whole budget', allIds, true)}
-    <div class="sub" style="margin:12px 0 2px">Discretionary categories · tap one for its transactions</div>
-    ${flexIds.map(id => row(id, lineName(id), [id])).join('') || '<div class="small muted">No discretionary categories in your budget.</div>'}
-    <div class="small muted" style="margin-top:8px">The mark on each bar is where you'd be by ${current ? 'today' : 'month end'} at an even pace (regular bills on their due dates). Only as current as your newest statement: load a transaction update for an up-to-date figure.</div></div>`;
+  return { T, mo, allIds, flexIds, current, fig };
+}
+function budSlim() {
+  const D = budData();
+  if (!D) return '';
+  const f = D.fig(D.flexIds);
+  return `<button class="bslim ${f.st}" data-go="bcheck"><span class="nm">Budget check<small>Discretionary · ${MON[+D.mo.slice(5) - 1]}, as at ${fd(A.last)}</small></span><span class="pc">${f.pc} used<small>${f.paceTxt}</small></span>${icon('chev', 'chev')}<span class="bar"><i style="width:${Math.min(100, f.used === Infinity ? 100 : f.used * 100).toFixed(1)}%"></i></span></button>`;
+}
+function vBcheck() {
+  const head = `<div class="pagehead"><button class="back" data-act="bc-back" aria-label="Back">${icon('back')}</button><div><div class="crumb">This month</div><h1>Budget check</h1></div></div>`;
+  const D = budData();
+  if (!D) return `${head}<div class="card empty"><p>Save a budget to see this.</p><button class="primary" data-go="budget">Set a budget</button></div>`;
+  const hid = bcHidden();
+  const row = (key, name, ids, big) => {
+    const f = D.fig(ids), o = f.o;
+    return `<div class="bqwrap"><button class="bq${big ? ' big' : ''} ${f.st}" data-act="bq-tx" data-k="${esc(key)}"><span class="nm">${esc(name)}<small>${share ? '' : `${money(o.spent, 0)} of ${money(o.month, 0)} · ${f.left >= 0 ? money(f.left, 0) + ' left' : money(-f.left, 0) + ' over'}`}</small></span>
+      <span class="pc">${f.pc}<small>${f.paceTxt}</small></span><span class="bar"><i style="width:${Math.min(100, f.used === Infinity ? 100 : f.used * 100).toFixed(1)}%"></i>${D.current && o.month ? `<em style="left:${Math.min(100, o.expect / o.month * 100).toFixed(1)}%"></em>` : ''}</span></button>${big ? '' : `<button class="bqx" data-act="bc-hide" data-id="${esc(key)}" aria-label="Hide ${esc(name)} from Budget check">×</button>`}</div>`;
+  };
+  const shown = D.flexIds.filter(id => !hid.has(id));
+  const hidden = D.flexIds.filter(id => hid.has(id));
+  return `${head}<div class="card bqcard"><div class="sub" style="margin-bottom:6px">${MON[+D.mo.slice(5) - 1]} ${D.mo.slice(0, 4)} · ${D.current ? `day ${D.T.asOf} of ${D.T.dim}, as at ${fd(A.last)}` : 'whole month'} · one-offs not counted</div>
+    ${row('*flex', 'Discretionary', D.flexIds, true)}
+    ${row('*all', 'Whole budget', D.allIds, true)}
+    <div class="sub" style="margin:12px 0 2px">Discretionary categories · tap one for its transactions · × hides it here</div>
+    ${shown.map(id => row(id, lineName(id), [id])).join('') || '<div class="small muted">No categories shown.</div>'}
+    ${hidden.length ? `<div class="bchid"><button class="linkbtn" data-act="bc-hidlist">${hidden.length} hidden · ${BC_HID ? 'close' : 'show'}</button>
+      ${BC_HID ? hidden.map(id => `<div class="setrow"><div>${esc(lineName(id))}</div><button class="iconbtn" data-act="bc-show" data-id="${esc(id)}">Show</button></div>`).join('') : ''}</div>` : ''}
+    <div class="small muted" style="margin-top:10px">Hidden categories still count in the Discretionary and Whole budget totals. The mark on each bar is where you'd be by ${D.current ? 'today' : 'month end'} at an even pace (regular bills on their due dates). Only as current as your newest statement: load a transaction update for an up-to-date figure.</div></div>`;
 }
 function budgetTracking(P) {
   const months = [...new Set(S.txns.map(t => t.date.slice(0, 7)))].sort().reverse().slice(0, 12);
@@ -2875,10 +2898,21 @@ document.addEventListener('click', async e => {
         if (!BQ) return;
         const k = el.dataset.k;
         const ids = k === '*flex' ? BQ.flex : k === '*all' ? BQ.all : [k];
-        TF.bud = { mo: BQ.mo, ids, title: k === '*flex' ? 'Discretionary' : k === '*all' ? 'Whole budget' : lineName(k) };
+        TF.bud = { mo: BQ.mo, ids, title: k === '*flex' ? 'Discretionary' : k === '*all' ? 'Whole budget' : lineName(k), back: view };
         go('tx'); return;
       }
-      case 'bq-back': go('overview'); return;
+      case 'bq-back': go(TF.bud?.back || 'bcheck'); return;
+      case 'bc-back': go('overview'); return;
+      case 'bc-hidlist': BC_HID = !BC_HID; render(); return;
+      case 'bc-hide': case 'bc-show': {
+        const id = el.dataset.id, hide = act === 'bc-hide';
+        const h = bcHidden(); hide ? h.add(id) : h.delete(id);
+        S.settings.bcHide = [...h];
+        await persist(); render();
+        if (hide) toast(`${esc(lineName(id))} hidden from Budget check. <button class="linkbtn" data-act="bc-show" data-id="${esc(id)}">Undo</button>`, 5000);
+        else toast(`${esc(lineName(id))} shown in Budget check.`, 2500);
+        return;
+      }
       case 'bq-full': {
         const b = TF.bud; TF.bud = null;
         TF.cat = b.ids.length === 1 && CFG.cats.has(b.ids[0]) ? b.ids[0] : 'all'; TF.range = 'tm'; TF.sort = 'new'; TF.q = ''; TF.trip = ''; TF.oneoff = false; TF.limit = 150;
