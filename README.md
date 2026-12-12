@@ -23,6 +23,7 @@ On iPhone or iPad, open the link in Safari, then choose Share → **Add to Home 
 - Budget tab: start from your 12-month average (one-offs excluded), slide to a monthly spending target. Essentials stay at their average; discretionary categories shrink first. Lock any line to your own amount. Once saved, tracks each month and the financial year to date against the budget.
 - Month tracking: running total of spending against a budget line that steps up on the days regular bills are due and rises evenly for everything else. Shows a forecast for the month, a "safe to spend per day" figure, last month for comparison, bills paid, due and possibly late, and a traffic light for every group and category, judged on pace. Tap any row to see its own chart.
 - Spreadsheet for your accountant (Settings → Data): an Excel file for one account (or all) and a financial year or custom dates, with every transaction and its category, totals by category as live formulas, and a balance check listing any missing statements. Made on the device; no GST.
+- Built-in Help (the ? button, or More → Help): short sections you open one at a time, with search.
 - Categories are chosen from tiles: suggestions and your most used first, the rest behind "All categories", with search.
 
 ## Categories file

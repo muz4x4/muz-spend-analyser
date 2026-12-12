@@ -377,3 +377,18 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 .weblink.sm { font-size: 12.5px; padding: 2px 0 0; }
 .weblink:hover span { text-decoration: underline; }
 .btnlink { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+
+/* ---------------------------------------------------------------- help (v0.6) */
+.help { padding: 4px 16px; }
+.help details { border-bottom: 1px solid var(--grid); }
+.help details:last-of-type { border-bottom: 0; }
+.help summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 2px; font-weight: 650; font-size: 15.5px; cursor: pointer; }
+.help summary::-webkit-details-marker { display: none; }
+.help summary .chev { width: 16px; height: 16px; color: var(--ink3); transition: transform .15s; flex: none; }
+.help details[open] summary .chev { transform: rotate(90deg); color: var(--accent); }
+.help details[open] summary { color: var(--accent); }
+.help .hb { padding: 0 2px 14px; font-size: 14.5px; line-height: 1.55; color: var(--ink); }
+.help .hb p { margin: 0 0 8px; }
+.help .hb ol, .help .hb ul { margin: 0 0 8px; padding-left: 22px; }
+.help .hb li { margin: 4px 0; }
+.help .hb b { font-weight: 650; }
