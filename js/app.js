@@ -5,8 +5,9 @@ import {
   dayNum, isoFromDay, UNCAT, TRIP_OTHER,
 } from './engine.js';
 import { DEFAULT_CONFIG } from './merchants.js';
+import { icon, groupIcon } from './icons.js';
 
-export const VERSION = '0.2.3';
+export const VERSION = '0.3.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -14,7 +15,9 @@ let CFG = null;        // prepared categories file (regexes compiled)
 let A = null;          // derived analysis
 let view = 'overview';
 let share = false;     // Share mode: hide dollar amounts
-const F = { range: '12m', acct: 'all', trips: 'incl' };
+const F = { range: '12m', acct: 'all', trips: 'incl', from: '', to: '' };
+const CP = { kind: 'group', id: '', gran: 'auto', back: 'overview' }; // category page
+let lockOff = false;   // opens without passphrase on this device
 const TF = { q: '', cat: 'all', acct: 'all', trip: '', sort: 'new', limit: 150, fees: false, oneoff: false };
 const open = new Set(); // expanded groups on Overview
 const skipped = new Set();
@@ -82,7 +85,9 @@ function refresh() {
   // Group colours: the 8 biggest living-spending groups get the palette, the rest grey.
   const gTot = new Map();
   for (const t of S.txns) if (t._class === 'living') gTot.set(t._group, (gTot.get(t._group) || 0) + spendOf(t));
-  const gColor = new Map([...gTot.entries()].sort((a, b) => b[1] - a[1]).map(([g], i) => [g, i < 8 ? `--s${i + 1}` : '--other']));
+  const liv = [...gTot.entries()].sort((a, b) => b[1] - a[1]).map(([g]) => g);
+  if (CFG) for (const c of CFG.cats.values()) if (c.cls === 'living' && !liv.includes(c.group)) liv.push(c.group);
+  const gColor = new Map(liv.map((g, i) => [g, `--s${(i % 8) + 1}`]));
   A = { matched: res.matched, recurring, unknown, guesses, gColor, first: dates[0], last: dates[dates.length - 1], suggestions: CFG ? suggestTrips(S, CFG) : [] };
   const n = unknown.length + (guesses.length ? 1 : 0);
   const b = $('#badge');
@@ -103,12 +108,19 @@ async function showGate() {
       <input type="password" id="p1" placeholder="Passphrase (at least 8 characters)" autocomplete="new-password">
       <input type="password" id="p2" placeholder="Repeat passphrase" autocomplete="new-password">
       <div class="warn">⚠️ There is no way to recover a forgotten passphrase. Your data would be lost. Write it down somewhere safe.</div>
+      <label class="chk"><input type="checkbox" id="p-lock"> Ask for the passphrase every time the app opens</label>
+      <div class="small muted" style="text-align:left">Unticked: the app opens straight in on this device, and your device's own lock screen protects it. The data is still stored encrypted, and backups still need the passphrase.</div>
       <button class="primary" data-act="create">Create</button>
       <div class="err" id="gerr"></div>`;
     $('#p1').focus();
     return;
   }
   const meta = await store.getMeta();
+  if (meta.dev && !showGate.manual) {
+    body.innerHTML = '<p class="muted"><span class="spinner"></span>Opening…</p>';
+    if (await store.unlockWithDevice()) { lockOff = true; return enterApp(); }
+  }
+  showGate.manual = false;
   body.innerHTML = `
     <input type="password" id="p1" placeholder="Passphrase" autocomplete="current-password">
     <button class="primary" data-act="unlock">Unlock</button>
@@ -136,9 +148,22 @@ async function enterApp() {
   if (migrated) toast(`Updated to v${VERSION}. The old categories were removed; your statements were kept. Import your categories file to continue, or reset the app in Settings to start fresh.`, 9000);
   else if (upgraded) toast(`Updated to v${VERSION}. Your data was kept.`, 5000);
   store.requestPersist();
+  const meta = await store.getMeta();
+  lockOff = !!meta.dev;
+  if (!lockOff && !S.settings.lockChoice) {
+    // v0.3: the app opens without a passphrase unless you choose otherwise (Settings).
+    S.settings.lockChoice = 'off';
+    await store.enableDevice(); lockOff = true; await persist();
+    toast('The app now opens without a passphrase on this device; your device lock protects it. Change this in Settings → Security.', 8000);
+  }
+  updateLockUI();
+}
+function updateLockUI() {
+  $('#lockbtn').classList.toggle('hidden', lockOff);
 }
 
 function lockNow() {
+  showGate.manual = true;
   S = null; A = null; CFG = null;
   store.lock();
   $('#view').innerHTML = '';
@@ -151,32 +176,35 @@ let lastActive = Date.now();
 function touch() { lastActive = Date.now(); }
 ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach(e => addEventListener(e, touch, { passive: true }));
 setInterval(() => {
-  if (S && Date.now() - lastActive > (S.settings.autoLock || 5) * 60000) lockNow();
+  if (S && !lockOff && Date.now() - lastActive > (S.settings.autoLock || 5) * 60000) lockNow();
 }, 10000);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && S && Date.now() - lastActive > (S.settings.autoLock || 5) * 60000) lockNow();
+  if (document.visibilityState === 'visible' && S && !lockOff && Date.now() - lastActive > (S.settings.autoLock || 5) * 60000) lockNow();
 });
 
 function setShare(on) {
   share = on;
   document.body.classList.toggle('sharing', on);
   const b = $('#share');
-  if (b) { b.textContent = on ? '👁 Share mode on' : '👁'; b.setAttribute('aria-pressed', on); b.title = on ? 'Show dollar amounts' : 'Share mode: hide dollar amounts'; }
+  if (b) { b.innerHTML = on ? `${icon('eyeoff')}<span>Share mode</span>` : icon('eye'); b.setAttribute('aria-pressed', on); b.title = on ? 'Show dollar amounts' : 'Share mode: hide dollar amounts'; }
 }
 
 // ---------------------------------------------------------------- render
 function render() {
   if (!S) return;
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === view));
-  const v = { overview: vOverview, review: vReview, tx: vTx, trips: vTrips, recurring: vRecurring, statements: vStatements, settings: vSettings }[view];
+  const tab = view === 'cat' ? 'overview' : view;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === tab || (b.dataset.act === 'menu' && ['recurring', 'statements', 'settings'].includes(tab))));
+  const v = { overview: vOverview, review: vReview, tx: vTx, budget: vBudget, cat: vCat, trips: vTrips, recurring: vRecurring, statements: vStatements, settings: vSettings }[view];
   $('#view').innerHTML = v();
   afterRender();
 }
-function go(v) { if (v !== view) { SEL.on = false; SEL.ids.clear(); } view = v; render(); window.scrollTo(0, 0); }
+function go(v) { if (v !== view) { SEL.on = false; SEL.ids.clear(); } view = v; if (PK) closePicker(null); render(); window.scrollTo(0, 0); }
 
 const cat = id => CFG?.cats.get(id);
 const catName = id => cat(id)?.name || 'Unknown category';
 const catColor = id => A.gColor.get(cat(id)?.group) || '--other';
+const gColor = g => A.gColor.get(g) || '--other';
+const gIcon = g => icon(groupIcon(g));
 const chip = id => `<span class="chip${id === UNCAT ? ' unk' : ''}" style="--c:var(${catColor(id)})"><i></i>${esc(catName(id))}</span>`;
 const tripName = id => S.trips.find(t => t.id === id)?.name || id;
 const SRC = {
@@ -215,8 +243,15 @@ function rangeBounds() {
   const [y, m] = last.split('-').map(Number);
   const monthStart = (yy, mm) => { while (mm < 1) { mm += 12; yy--; } return `${yy}-${String(mm).padStart(2, '0')}-01`; };
   if (/^\d{4}$/.test(F.range)) return [`${F.range}-01-01`, `${F.range}-12-31` < last ? `${F.range}-12-31` : last];
+  if (/^FY\d{4}$/.test(F.range)) { const e = +F.range.slice(2); return [`${e - 1}-07-01`, `${e}-06-30` < last ? `${e}-06-30` : last]; }
+  const monthEnd = (yy, mm) => isoFromDay(dayNum(monthStart(yy, mm + 1)) - 1);
+  const qs = Math.floor((m - 1) / 3) * 3 + 1;
   switch (F.range) {
+    case 'custom': return [F.from || A.first, F.to || last];
     case 'month': return [monthStart(y, m), last];
+    case 'lmonth': return [monthStart(y, m - 1), monthEnd(y, m - 1)];
+    case 'q': return [monthStart(y, qs), last];
+    case 'lq': return [monthStart(y, qs - 3), monthEnd(y, qs - 1)];
     case '3m': return [monthStart(y, m - 2), last];
     case '6m': return [monthStart(y, m - 5), last];
     case '12m': return [monthStart(y, m - 11), last];
@@ -229,22 +264,29 @@ function inScope(t, from, to) {
   return t.date >= from && t.date <= to && (F.acct === 'all' || t.acct === F.acct) &&
     (F.trips === 'incl' || (F.trips === 'excl' ? !t._trip : !!t._trip));
 }
+function prevPeriod(from, to) {
+  const n = dayNum(to) - dayNum(from) + 1;
+  const pf = isoFromDay(dayNum(from) - n), pt = isoFromDay(dayNum(from) - 1);
+  return A.first && pf >= A.first ? [pf, pt] : null;
+}
 const acctLabel = a => `${a.nick || a.product} ${maskAcct(a.num)}`;
 
-function filtersBar() {
+function periodChips(withAcct = true) {
   const accts = Object.values(S.accounts);
   const years = [...new Set(S.txns.map(t => t.date.slice(0, 4)))].sort().reverse();
-  return `<div class="filters">
-    <select data-f="range" aria-label="Period">
-      ${[['month', 'Latest month'], ['3m', 'Last 3 months'], ['6m', 'Last 6 months'], ['12m', 'Last 12 months'], ['fy', 'This financial year'], ['lfy', 'Last financial year'], ...years.map(y => [y, `Calendar year ${y}`]), ['all', 'All time']]
-      .map(([v, l]) => `<option value="${v}"${F.range === v ? ' selected' : ''}>${l}</option>`).join('')}
-    </select>
-    <select data-f="acct" aria-label="Account"><option value="all">All accounts</option>
-      ${accts.map(a => `<option value="${esc(a.num)}"${F.acct === a.num ? ' selected' : ''}>${esc(acctLabel(a))}</option>`).join('')}</select>
-    <select data-f="trips" aria-label="Trips">
-      ${[['incl', 'Including trips'], ['excl', 'Excluding trips'], ['only', 'Trips only']].map(([v, l]) => `<option value="${v}"${F.trips === v ? ' selected' : ''}>${l}</option>`).join('')}
-    </select></div>`;
+  const fys = [...new Set(S.txns.map(t => (+t.date.slice(5, 7) >= 7 ? +t.date.slice(0, 4) + 1 : +t.date.slice(0, 4))))].sort().reverse();
+  const opts = [['month', 'This month'], ['lmonth', 'Last month'], ['q', 'This quarter'], ['lq', 'Last quarter'], ['3m', '3 months'], ['6m', '6 months'], ['12m', '12 months'],
+    ['fy', 'This FY'], ['lfy', 'Last FY'], ...fys.slice(2).map(y => [`FY${y}`, `FY ${String(y - 1).slice(2)}/${String(y).slice(2)}`]), ...years.map(y => [y, y]), ['all', 'All'], ['custom', 'Custom…']];
+  const [from, to] = rangeBounds();
+  return `<div class="bar-ctl">
+    <div class="chips" role="group" aria-label="Period">${opts.map(([v, l]) => `<button class="chipbtn${F.range === v ? ' on' : ''}" data-fset="range" data-v="${v}">${l}</button>`).join('')}</div>
+    ${F.range === 'custom' ? `<div class="custom-dates"><label class="small muted">From <input type="date" data-fd="from" value="${from}" min="${A.first}" max="${A.last}"></label><label class="small muted">To <input type="date" data-fd="to" value="${to}" min="${A.first}" max="${A.last}"></label></div>` : ''}
+    <div class="range-line">${withAcct && accts.length > 1 ? `<div class="seg" role="group" aria-label="Account"><button class="${F.acct === 'all' ? 'on' : ''}" data-fset="acct" data-v="all">All accounts</button>${accts.map(a => `<button class="${F.acct === a.num ? 'on' : ''}" data-fset="acct" data-v="${esc(a.num)}">${esc(a.nick || a.product)}</button>`).join('')}</div>` : ''}
+      <div class="seg" role="group" aria-label="Trips">${[['incl', 'With trips'], ['excl', 'No trips'], ['only', 'Trips only']].map(([v, l]) => `<button class="${F.trips === v ? 'on' : ''}" data-fset="trips" data-v="${v}">${l}</button>`).join('')}</div>
+      <span>${fdy(from)} – ${fdy(to)}${share ? ' · <b>Share mode</b>: percentages only' : ''}</span></div>
+  </div>`;
 }
+const filtersBar = () => periodChips();
 
 function vOverview() {
   if (!CFG) return setupCard();
@@ -287,27 +329,30 @@ function vOverview() {
   const other = new Map();
   for (const t of tx) if (t._class === 'capital' || t._class === 'income') other.set(t._cat, (other.get(t._cat) || 0) + t.cents);
 
+  const prev = prevPeriod(from, to);
+  const prevTotal = prev ? S.txns.filter(t => t._class === 'living' && !t._oneoff && inScope(t, prev[0], prev[1])).reduce((s, t) => s + spendOf(t), 0) : null;
+  const change = prevTotal ? (regularTotal - prevTotal) / prevTotal : null;
   return `${filtersBar()}
-  <div class="muted small" style="margin:-4px 0 10px">${fdy(from)} – ${fdy(to)}${share ? ' · <b>Share mode</b>: percentages only' : ''}</div>
-  ${unknown.length && !share ? `<div class="note">${plural(unknown.length, 'transaction')} (${money(unknown.reduce((s, t) => s - t.cents, 0))}) in this period still need a category. <button class="linkbtn" data-go="review">Review →</button></div>` : ''}
-  <div class="grid g4">
-    <div class="card tile"><div class="lbl">Living spending</div><div class="val">${share ? '100%' : money(total, 0)}</div><div class="delta">Excludes transfers, super, tax & capital</div></div>
-    <div class="card tile"><div class="lbl">Average per month</div><div class="val">${money(regularTotal / months, 0)}</div><div class="delta">${oneoffTotal ? 'Without one-offs · ' : ''}${months < 1.5 ? 'about 1 month' : `${Math.round(months)} months`}</div></div>
-    <div class="card tile"><div class="lbl">On trips</div><div class="val">${share ? pct(tripTotal, total) : money(tripTotal, 0)}</div><div class="delta">${plural(tripIds.size, 'trip')}${share ? '' : ` · ${pct(tripTotal, total)} of spending`}</div></div>
-    <div class="card tile"><div class="lbl">One-offs</div><div class="val">${share ? pct(oneoffTotal, total) : money(oneoffTotal, 0)}</div><div class="delta">${plural(oneoffs.length, 'item')}${share ? '' : ` · ${pct(oneoffTotal, total)} of spending`}</div></div>
+  ${unknown.length && !share ? `<div class="note"><span>${plural(unknown.length, 'transaction')} (${money(unknown.reduce((s, t) => s - t.cents, 0))}) in this period still need a category.</span><button class="linkbtn" data-go="review">Review now</button></div>` : ''}
+  <div class="hero">
+    <div class="lbl">Living spending${oneoffTotal ? ' (without one-offs)' : ''}</div>
+    <div class="big">${share ? '100%' : money(regularTotal, 0)}</div>
+    <div class="row">
+      <div><b>${money(regularTotal / months, 0)}</b><span>per month</span></div>
+      <div><b>${money(regularTotal / (days / 7), 0)}</b><span>per week</span></div>
+      ${change != null && !share ? `<div><b>${change > 0 ? '▲' : '▼'} ${Math.abs(Math.round(change * 100))}%</b><span>vs previous ${months < 1.5 ? 'period' : Math.round(months) + ' months'}</span></div>` : ''}
+    </div>
+  </div>
+  <div class="grid g3">
+    <div class="card tile" style="--c:var(--trip)"><div class="lbl"><span class="dot"></span>On trips</div><div class="val">${share ? pct(tripTotal, total) : money(tripTotal, 0)}</div><div class="delta">${plural(tripIds.size, 'trip')}${share ? '' : ` · ${pct(tripTotal, total)} of spending`}</div></div>
+    <div class="card tile" style="--c:var(--s4)"><div class="lbl"><span class="dot"></span>One-offs</div><div class="val">${share ? pct(oneoffTotal, total) : money(oneoffTotal, 0)}</div><div class="delta">${plural(oneoffs.length, 'item')} · not in averages</div></div>
+    <div class="card tile" style="--c:var(--s3)"><div class="lbl"><span class="dot"></span>Total incl. one-offs</div><div class="val">${share ? '' : money(total, 0)}</div><div class="delta">Excludes transfers, super, tax & capital</div></div>
   </div>
   <div class="grid g2">
-    <div class="card"><h2>Spending by group</h2><div class="sub">Tap a group to see its categories${share ? ' (% of that group)' : ''}</div>
-      ${groups.map(g => {
-        const isOpen = open.has(g.name);
-        const cats = [...g.cats.entries()].filter(([, v]) => v !== 0).sort((a, b) => b[1] - a[1]);
-        return `<div class="catrow" data-group="${esc(g.name)}" style="--c:var(${A.gColor.get(g.name) || '--other'})">
-          <span class="nm"><i></i>${isOpen ? '▾' : '▸'} ${esc(g.name)}</span><div><div class="bar" style="width:${(g.total / maxG * 100).toFixed(1)}%"></div></div>
-          <span class="amt">${share ? pct(g.total, total) : `${money(g.total, 0)}<span class="pct">${pct(g.total, total)}</span>`}</span></div>
-          ${isOpen ? `<div class="subcats">${cats.map(([id, v]) => `<div class="catrow sub" data-cat="${esc(id)}" style="--c:var(${A.gColor.get(g.name) || '--other'})">
-            <span class="nm">${esc(catName(id))}</span><div><div class="bar" style="width:${(Math.max(0, v) / maxG * 100).toFixed(1)}%;opacity:.55"></div></div>
-            <span class="amt">${share ? pct(v, g.total) : `${money(v, 0)}<span class="pct">${pct(v, g.total)}</span>`}</span></div>`).join('')}</div>` : ''}`;
-      }).join('') || '<p class="muted">No spending in this period.</p>'}
+    <div class="card"><h2>Spending by group</h2><div class="sub">Tap a group for its categories, trends and totals</div>
+      ${groups.map(g => `<div class="catrow" data-open="group" data-id="${esc(g.name)}" style="--c:var(${gColor(g.name)})">
+          <span class="gi">${gIcon(g.name)}</span><span class="nm">${esc(g.name)}</span><div class="track"><div class="bar" style="width:${(g.total / maxG * 100).toFixed(1)}%"></div></div>
+          <span class="amt">${share ? pct(g.total, total) : `${money(g.total, 0)}<span class="pct">${pct(g.total, total)}</span>`}</span>${icon('chev')}</div>`).join('') || '<p class="muted">No spending in this period.</p>'}
     </div>
     <div class="card"><h2>${days > 190 ? 'Monthly' : 'Weekly'} spending</h2><div class="sub">At home vs on trips${oneoffTotal ? ', without one-offs' : ''}</div>
       ${barChart(regular, from, to, days > 190)}
@@ -368,50 +413,6 @@ function insights(regular, months, from, to) {
   return out;
 }
 
-function barChart(spend, from, to, monthly) {
-  const buckets = [];
-  const key = iso => {
-    if (monthly) return iso.slice(0, 7);
-    const n = dayNum(iso); const dow = (new Date(n * 86400000).getUTCDay() + 6) % 7; return isoFromDay(n - dow);
-  };
-  const map = new Map();
-  for (let d = dayNum(from); d <= dayNum(to); d++) {
-    const k = key(isoFromDay(d));
-    if (!map.has(k)) { const b = { k, home: 0, trip: 0 }; map.set(k, b); buckets.push(b); }
-  }
-  for (const t of spend) {
-    const b = map.get(key(t.pdate >= from ? t.pdate : t.date)) || map.get(key(t.date));
-    if (b) b[t._trip ? 'trip' : 'home'] += spendOf(t);
-  }
-  for (const b of buckets) { b.home = Math.max(0, b.home); b.trip = Math.max(0, b.trip); }
-  const sumAll = buckets.reduce((s, b) => s + b.home + b.trip, 0);
-  const W = 480, H = 220, L = share ? 8 : 46, R = 6, T = 10, B = 26;
-  const mx = Math.max(1, ...buckets.map(b => b.home + b.trip));
-  const step = niceStep(mx / 100 / 4) * 100;
-  const top = Math.ceil(mx / step) * step;
-  const y = v => T + (H - T - B) * (1 - v / top);
-  const bw = (W - L - R) / buckets.length;
-  const w = Math.max(2, Math.min(28, bw - 3));
-  let s = '';
-  for (let v = 0; v <= top + 1; v += step) {
-    s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--${v ? 'grid' : 'axis'})"/>`;
-    if (!share) s += `<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v >= 100000 ? '$' + (v / 100000) + 'k' : '$' + v / 100}</text>`;
-  }
-  const every = Math.ceil(buckets.length / 7);
-  buckets.forEach((b, i) => {
-    const x = L + i * bw + (bw - w) / 2;
-    const h1 = y(0) - y(b.home), h2 = y(0) - y(b.home + b.trip);
-    const r = Math.min(4, w / 2);
-    if (b.home > 0) s += seg(x, y(b.home), w, h1, b.trip > 0 ? 0 : r, 'var(--home)');
-    if (b.trip > 0) s += seg(x, y(b.home + b.trip), w, h2 - h1 - (b.home > 0 ? 2 : 0), r, 'var(--trip)');
-    const lbl = monthly ? MON[+b.k.slice(5) - 1] + (b.k.slice(5) === '01' || i === 0 ? ' ' + b.k.slice(2, 4) : '') : fd(b.k);
-    if (i % every === 0) s += `<text x="${x + w / 2}" y="${H - 8}" text-anchor="middle">${lbl}</text>`;
-    const val = v => (share ? pct(v, sumAll) + ' of period' : money(v, 0));
-    const tip = `${monthly ? lbl : 'Week of ' + fd(b.k)}: <b>${val(b.home + b.trip)}</b>${b.trip ? `<br>Trip ${val(b.trip)}` : ''}`;
-    s += `<rect x="${L + i * bw}" y="${T}" width="${bw}" height="${H - T - B}" fill="transparent" data-tip="${esc(tip)}"/>`;
-  });
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${monthly ? 'Monthly' : 'Weekly'} spending chart">${s}</svg>`;
-}
 function seg(x, y, w, h, r, fill) {
   if (h <= 0) return '';
   r = Math.min(r, h);
@@ -423,10 +424,349 @@ function niceStep(raw) {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
 }
 
+// ---------------------------------------------------------------- charts
+const qOf = iso => Math.floor((+iso.slice(5, 7) - 1) / 3) + 1;
+const fyOf = iso => (+iso.slice(5, 7) >= 7 ? +iso.slice(0, 4) + 1 : +iso.slice(0, 4));
+const fyLabel = y => `FY ${String(y - 1).slice(2)}/${String(y).slice(2)}`;
+function bucketKey(iso, gran) {
+  if (gran === 'month') return iso.slice(0, 7);
+  if (gran === 'quarter') return `${iso.slice(0, 4)}-Q${qOf(iso)}`;
+  if (gran === 'year') return 'FY' + fyOf(iso);
+  const n = dayNum(iso); const dow = (new Date(n * 86400000).getUTCDay() + 6) % 7; return isoFromDay(n - dow);
+}
+function bucketLabel(k, gran, i) {
+  if (gran === 'month') return MON[+k.slice(5) - 1] + (k.slice(5) === '01' || i === 0 ? ' ' + k.slice(2, 4) : '');
+  if (gran === 'quarter') return `Q${k.slice(6)} ${k.slice(2, 4)}`;
+  if (gran === 'year') return fyLabel(+k.slice(2));
+  return fd(k);
+}
+function buckets(spend, from, to, gran) {
+  const map = new Map(), list = [];
+  for (let d = dayNum(from); d <= dayNum(to); d++) {
+    const k = bucketKey(isoFromDay(d), gran);
+    if (!map.has(k)) { const b = { k, home: 0, trip: 0, days: 0 }; map.set(k, b); list.push(b); }
+    map.get(k).days++;
+  }
+  for (const t of spend) {
+    const b = map.get(bucketKey(t.pdate >= from && t.pdate <= to ? t.pdate : t.date, gran));
+    if (b) b[t._trip ? 'trip' : 'home'] += spendOf(t);
+  }
+  for (const b of list) { b.home = Math.max(0, b.home); b.trip = Math.max(0, b.trip); }
+  return list;
+}
+function drawBars(list, gran, { avg = null, target = null, color = 'var(--home)', trip = true } = {}) {
+  const sumAll = list.reduce((s, b) => s + b.home + b.trip, 0);
+  const W = 520, H = 230, L = share ? 8 : 48, R = 8, T = 12, B = 26;
+  const mx = Math.max(1, ...list.map(b => b.home + b.trip), avg || 0, target || 0);
+  const step = niceStep(mx / 100 / 4) * 100;
+  const top = Math.ceil(mx / step) * step;
+  const y = v => T + (H - T - B) * (1 - v / top);
+  const bw = (W - L - R) / Math.max(1, list.length);
+  const w = Math.max(2, Math.min(30, bw * 0.68));
+  let s = '';
+  for (let v = 0; v <= top + 1; v += step) {
+    s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--${v ? 'grid' : 'axis'})" ${v ? 'stroke-dasharray="3 4"' : ''}/>`;
+    if (!share) s += `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v >= 100000 ? '$' + (v / 100000) + 'k' : '$' + v / 100}</text>`;
+  }
+  const every = Math.ceil(list.length / 7);
+  list.forEach((b, i) => {
+    const x = L + i * bw + (bw - w) / 2;
+    const r = Math.min(6, w / 2);
+    const tot = b.home + b.trip;
+    if (b.home > 0) s += seg(x, y(b.home), w, y(0) - y(b.home), b.trip > 0 && trip ? 0 : r, color);
+    if (b.trip > 0 && trip) s += seg(x, y(tot), w, y(b.home) - y(tot) - (b.home > 0 ? 2 : 0), r, 'var(--trip)');
+    const lbl = bucketLabel(b.k, gran, i);
+    if (i % every === 0) s += `<text x="${x + w / 2}" y="${H - 7}" text-anchor="middle">${lbl}</text>`;
+    const val = v => (share ? pct(v, sumAll) + ' of period' : money(v, 0));
+    const tip = `${gran === 'week' ? 'Week of ' + fd(b.k) : lbl}: <b>${val(tot)}</b>${b.trip && trip ? `<br>On trips ${val(b.trip)}` : ''}`;
+    s += `<rect x="${L + i * bw}" y="${T}" width="${bw}" height="${H - T - B}" fill="transparent" data-tip="${esc(tip)}"/>`;
+  });
+  const line = (v, col, lbl) => (v ? `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-width="2" stroke-dasharray="6 5"/>${share ? '' : `<text x="${W - R}" y="${y(v) - 6}" text-anchor="end" style="fill:${col};font-weight:600">${lbl} ${money(v, 0)}</text>`}` : '');
+  s += line(avg, 'var(--ink2)', 'avg');
+  s += line(target, 'var(--good)', 'budget');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spending chart">${s}</svg>`;
+}
+function barChart(spend, from, to, monthly) {
+  return drawBars(buckets(spend, from, to, monthly ? 'month' : 'week'), monthly ? 'month' : 'week');
+}
+
+// ---------------------------------------------------------------- category & group pages
+function openCat(kind, id) { CP.kind = kind; CP.id = id; go('cat'); }
+function vCat() {
+  if (!CFG) return setupCard();
+  const isG = CP.kind === 'group';
+  const name = isG ? CP.id : catName(CP.id);
+  const group = isG ? CP.id : cat(CP.id)?.group;
+  const match = t => (isG ? t._group === CP.id : t._cat === CP.id);
+  const [from, to] = rangeBounds();
+  const all = S.txns.filter(t => match(t) && (F.acct === 'all' || t.acct === F.acct) && (F.trips === 'incl' || (F.trips === 'excl' ? !t._trip : !!t._trip)));
+  const inP = all.filter(t => t.date >= from && t.date <= to);
+  const reg = inP.filter(t => !t._oneoff);
+  const total = inP.reduce((s, t) => s + spendOf(t), 0);
+  const regTotal = reg.reduce((s, t) => s + spendOf(t), 0);
+  const days = dayNum(to) - dayNum(from) + 1, months = Math.max(1, days / 30.44);
+  const livingAll = S.txns.filter(t => t._class === 'living' && inScope(t, from, to)).reduce((s, t) => s + spendOf(t), 0);
+  const prev = prevPeriod(from, to);
+  const prevTotal = prev ? all.filter(t => !t._oneoff && t.date >= prev[0] && t.date <= prev[1]).reduce((s, t) => s + spendOf(t), 0) : null;
+  const change = prevTotal ? (regTotal - prevTotal) / prevTotal : null;
+  const gran = CP.gran === 'auto' ? (days > 200 ? 'month' : 'week') : CP.gran;
+  const bl = buckets(reg, from, to, gran);
+  const avg = bl.length ? bl.reduce((s, b) => s + b.home + b.trip, 0) / bl.length : 0;
+  const tripPart = reg.filter(t => t._trip).reduce((s, t) => s + spendOf(t), 0);
+  // categories within a group
+  let subs = '';
+  if (isG) {
+    const byC = new Map();
+    for (const t of inP) byC.set(t._cat, (byC.get(t._cat) || 0) + spendOf(t));
+    const list = [...byC.entries()].filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+    const mx = Math.max(1, ...list.map(([, v]) => v));
+    subs = `<div class="card"><h2>Categories</h2><div class="sub">Tap one for its own trend and totals</div>
+      ${list.map(([id, v]) => `<div class="catrow" data-open="cat" data-id="${esc(id)}" style="--c:var(${gColor(group)})"><span class="gi">${gIcon(group)}</span><span class="nm">${esc(catName(id))}</span>
+        <div class="track"><div class="bar" style="width:${(Math.max(0, v) / mx * 100).toFixed(1)}%"></div></div><span class="amt">${share ? pct(v, total) : `${money(v, 0)}<span class="pct">${pct(v, total)}</span>`}</span>${icon('chev')}</div>`).join('') || '<p class="muted">No spending in this period.</p>'}</div>`;
+  }
+  // FY × quarter table and calendar years (all dates, same account/trip filters, without one-offs)
+  const allReg = all.filter(t => !t._oneoff);
+  const fyQ = new Map(), cal = new Map();
+  for (const t of allReg) {
+    const fy = fyOf(t.date), fq = ((qOf(t.date) + 1) % 4) + 1; // Jul–Sep = Q1
+    if (!fyQ.has(fy)) fyQ.set(fy, [0, 0, 0, 0]);
+    fyQ.get(fy)[fq - 1] += spendOf(t);
+    const y = t.date.slice(0, 4); cal.set(y, (cal.get(y) || 0) + spendOf(t));
+  }
+  const cell = v => (share ? '' : v ? money(v, 0) : '–');
+  const fyRows = [...fyQ.entries()].sort((a, b) => b[0] - a[0]);
+  // payees
+  const byM = new Map();
+  for (const t of reg) { const k = t._d.mkey; if (!byM.has(k)) byM.set(k, { name: t._d.display, total: 0, n: 0 }); const m = byM.get(k); m.total += spendOf(t); m.n++; }
+  const topM = [...byM.values()].sort((a, b) => b.total - a.total).slice(0, 8);
+  const recent = [...inP].sort((a, b) => (a.pdate < b.pdate ? 1 : -1)).slice(0, 25);
+  return `<div class="pagehead" style="--c:var(${gColor(group)})"><button class="back" data-act="cat-back" aria-label="Back">${icon('back')}</button><span class="gi">${gIcon(group)}</span>
+      <div><div class="crumb">${isG ? 'Group' : `<button class="linkbtn" data-open="group" data-id="${esc(group)}">${esc(group)}</button>`}</div><h1>${esc(name)}</h1></div></div>
+    ${periodChips()}
+    <div class="grid g4">
+      <div class="card tile" style="--c:var(${gColor(group)})"><div class="lbl"><span class="dot"></span>Total</div><div class="val">${share ? pct(total, livingAll) : money(total, 0)}</div><div class="delta">${share ? 'of all spending' : `${pct(total, livingAll)} of all spending`}</div></div>
+      <div class="card tile"><div class="lbl">Per month</div><div class="val">${money(regTotal / months, 0)}</div><div class="delta">${change != null && !share ? `<span class="${change > 0 ? 'up' : 'down'}">${change > 0 ? '▲' : '▼'} ${Math.abs(Math.round(change * 100))}%</span> vs previous` : 'without one-offs'}</div></div>
+      <div class="card tile"><div class="lbl">Transactions</div><div class="val">${reg.length.toLocaleString('en-AU')}</div><div class="delta">${reg.length && !share ? `avg ${money(regTotal / reg.length)} each` : ''}</div></div>
+      <div class="card tile" style="--c:var(--trip)"><div class="lbl"><span class="dot"></span>On trips</div><div class="val">${share ? pct(tripPart, regTotal) : money(tripPart, 0)}</div><div class="delta">${pct(tripPart, regTotal)} of this</div></div>
+    </div>
+    <div class="card"><div class="hrow"><div><h2>Trend</h2><div class="sub">${total !== regTotal ? 'Without one-offs · ' : ''}dashed line = average per ${gran === 'year' ? 'year' : gran}</div></div>
+      <div class="seg">${[['week', 'Week'], ['month', 'Month'], ['quarter', 'Quarter'], ['year', 'FY']].map(([v, l]) => `<button class="${gran === v ? 'on' : ''}" data-act="cp-gran" data-v="${v}">${l}</button>`).join('')}</div></div>
+      ${drawBars(bl, gran, { avg, color: `var(${gColor(group)})` })}
+      <div class="legend"><span style="--c:var(${gColor(group)})"><i></i>At home</span><span style="--c:var(--trip)"><i></i>On a trip</span></div></div>
+    ${subs}
+    <div class="grid g2">
+      <div class="card"><h2>By financial year and quarter</h2><div class="sub">All your data · Q1 = Jul–Sep · without one-offs</div>
+        <table><thead><tr><th></th><th class="n">Q1</th><th class="n">Q2</th><th class="n">Q3</th><th class="n">Q4</th><th class="n">Total</th></tr></thead><tbody>
+        ${fyRows.map(([fy, q]) => `<tr><td><b>${fyLabel(fy)}</b></td>${q.map(v => `<td class="n">${cell(v)}</td>`).join('')}<td class="n"><b>${share ? '' : money(q.reduce((a, b) => a + b, 0), 0)}</b></td></tr>`).join('')}</tbody></table>
+        <div class="sub" style="margin:12px 0 4px">Calendar years</div>
+        <table><tbody>${[...cal.entries()].sort().reverse().map(([y, v]) => `<tr><td>${y}</td><td class="n">${share ? '' : money(v, 0)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="card"><h2>Top payees</h2><div class="sub">In this period</div>
+        <table><tbody>${topM.map(m => `<tr class="click" data-search="${esc(m.name)}"><td>${esc(m.name)}<div class="muted small">${plural(m.n, 'transaction')}</div></td><td class="n">${share ? pct(m.total, regTotal) : money(m.total, 0)}</td></tr>`).join('') || '<tr><td class="muted">None.</td></tr>'}</tbody></table></div>
+    </div>
+    <div class="card"><div class="hrow"><div><h2>Transactions</h2><div class="sub">Latest in this period</div></div><button class="iconbtn" data-act="cat-alltx">See all</button></div>
+      <table class="txlist"><tbody>${recent.map(txRow).join('')}</tbody></table></div>`;
+}
+const txRow = t => `<tr class="click${SEL.on && SEL.ids.has(t.id) ? ' sel' : ''}" data-tx="${esc(t.id)}"><td>${SEL.on ? `<span class="tick" aria-hidden="true">${icon('check')}</span>` : ''}${fd(t.pdate)}<div class="small">${t.pdate.slice(0, 4)}</div></td>
+  <td>${esc(t._d.display)}${t._trip ? `<span class="tag trip">${esc(tripName(t._trip))}</span>` : ''}${t._oneoff ? '<span class="tag">one-off</span>' : ''}${t._recurring ? `<span class="tag">${t._recurring.toLowerCase()}</span>` : ''}${t._src === 'rule-cond' || t._flag === 'guess' ? '<span class="tag warn">check</span>' : ''}${t.note ? '<span class="tag">note</span>' : ''}<div style="margin-top:4px">${chip(t._cat)}</div></td>
+  <td class="n${t.cents > 0 ? ' in' : ''}">${share ? '•••' : (t.cents > 0 ? '+' : '') + money(Math.abs(t.cents), 2)}</td></tr>`;
+
+// ---------------------------------------------------------------- category picker (tiles)
+function mostUsed(n = 9) {
+  const cnt = new Map();
+  const since = A.last ? isoFromDay(dayNum(A.last) - 365) : '';
+  for (const t of S.txns) if (t._class === 'living' && t.date >= since && t._cat !== UNCAT && t._cat !== TRIP_OTHER) cnt.set(t._cat, (cnt.get(t._cat) || 0) + 1);
+  for (const [id, k] of Object.entries(S.settings.picks || {})) if (CFG.cats.has(id)) cnt.set(id, (cnt.get(id) || 0) + k * 3);
+  return [...cnt.entries()].filter(([id]) => CFG.cats.has(id)).sort((a, b) => b[1] - a[1]).slice(0, n).map(([id]) => id);
+}
+const ctile = (id, cls = '') => {
+  const c = cat(id); if (!c) return '';
+  const col = c.cls === 'living' ? catColor(id) : '--other';
+  return `<button class="ctile ${cls}" data-pickv="${esc(id)}" style="--c:var(${col})">${gIcon(c.group)}<span>${esc(c.name)}</span><span class="g">${esc(c.group)}</span></button>`;
+};
+let PK = null;
+function pickCategory({ title = 'Choose a category', current = '', suggest = [], extra = [] } = {}) {
+  return new Promise(res => {
+    PK = { res, title, current, suggest: suggest.filter(id => CFG.cats.has(id)), extra, all: false, q: '' };
+    drawPicker();
+    $('#picker').classList.remove('hidden');
+  });
+}
+function drawPicker() {
+  const { title, current, suggest, extra, all, q } = PK;
+  const used = mostUsed(9).filter(id => !suggest.includes(id));
+  const order = { living: 0, income: 1, capital: 2, transfer: 3 };
+  const byG = new Map();
+  for (const c of [...CFG.cats.values()].sort((a, b) => (order[a.cls] ?? 9) - (order[b.cls] ?? 9))) { if (!byG.has(c.group)) byG.set(c.group, []); byG.get(c.group).push(c); }
+  const ql = q.trim().toLowerCase();
+  const found = ql ? [...CFG.cats.values()].filter(c => (c.name + ' ' + c.group).toLowerCase().includes(ql)) : [];
+  $('#picker-card').innerHTML = `<div class="grab"></div><button class="x" data-act="pick-cancel" aria-label="Close">${icon('close')}</button>
+    <h3>${esc(title)}</h3>
+    <div class="searchbox">${icon('search')}<input type="search" id="pk-q" placeholder="Search categories" value="${esc(q)}" autocomplete="off"></div>
+    ${ql ? `<div class="ctiles">${found.map(c => ctile(c.id, c.id === current ? 'on' : '')).join('') || '<p class="muted small">No category matches.</p>'}</div>` : `
+    ${extra.length ? `<div class="ctiles">${extra.map(([v, l, ic]) => `<button class="ctile${v === current ? ' on' : ''}" data-pickv="${esc(v)}" style="--c:var(--accent)">${icon(ic || 'other')}<span>${esc(l)}</span></button>`).join('')}</div>` : ''}
+    ${suggest.length ? `<h4>Suggested</h4><div class="ctiles">${suggest.map(id => ctile(id, (id === current ? 'on ' : '') + 'sug')).join('')}</div>` : ''}
+    <h4>Most used</h4><div class="ctiles">${used.map(id => ctile(id, id === current ? 'on' : '')).join('')}${all ? '' : `<button class="ctile more" data-act="pick-all">${icon('more')}<span>All categories</span></button>`}</div>
+    ${all ? [...byG.entries()].map(([g, list]) => `<h4 class="gh">${esc(g)}${list[0].cls !== 'living' ? ` · ${esc(list[0].cls)}, not spending` : ''}</h4><div class="ctiles">${list.map(c => ctile(c.id, c.id === current ? 'on' : '')).join('')}</div>`).join('') : ''}`}`;
+  const inp = $('#pk-q');
+  inp.oninput = () => { PK.q = inp.value; const pos = inp.selectionStart; drawPicker(); const i2 = $('#pk-q'); i2.focus(); i2.setSelectionRange(pos, pos); };
+}
+function closePicker(v) {
+  $('#picker').classList.add('hidden');
+  const p = PK; PK = null;
+  if (p) {
+    if (v && CFG.cats.has(v)) { S.settings.picks ||= {}; S.settings.picks[v] = (S.settings.picks[v] || 0) + 1; }
+    p.res(v || null);
+  }
+}
+
+// ---------------------------------------------------------------- budget
+const TRIPS_LINE = '__trips';
+function isFlexible(id) {
+  if (id === TRIPS_LINE) return true;
+  if (CFG.rollups.some(r => r.id === 'rollup.discretionary')) return inRollup(CFG, 'rollup.discretionary', { _cat: id, _class: 'living', _trip: null });
+  return /dining|alcohol|leisure|gift|renovat|mods|gear|gym|apps|rideshare|entertain|hobb|shopping/.test(id);
+}
+function budgetBase() {
+  const last = A.last;
+  const [y, m] = last.split('-').map(Number);
+  let yy = y, mm = m - 11; while (mm < 1) { mm += 12; yy--; }
+  let from = `${yy}-${String(mm).padStart(2, '0')}-01`;
+  if (A.first > from) from = A.first;
+  const months = Math.max(1, (dayNum(last) - dayNum(from) + 1) / 30.44);
+  const base = new Map();
+  for (const t of S.txns) {
+    if (t._class !== 'living' || t._oneoff || t.date < from || t.date > last) continue;
+    const k = t._trip ? TRIPS_LINE : t._cat;
+    base.set(k, (base.get(k) || 0) + spendOf(t));
+  }
+  for (const [k, v] of base) base.set(k, Math.max(0, Math.round(v / months / 100) * 100));
+  return { base, from, to: last, months };
+}
+function budgetPlan(target) {
+  const { base } = budgetBase();
+  const set = S.budget?.set || {};
+  const lines = [...base.keys()].filter(k => base.get(k) > 0 || set[k] != null).map(id => ({ id, base: base.get(id) || 0, flex: isFlexible(id), set: set[id] }));
+  const total = lines.reduce((s, l) => s + l.base, 0);
+  const fixed = lines.reduce((s, l) => s + (l.set != null ? l.set : l.flex ? 0 : l.base), 0);
+  const flexBase = lines.reduce((s, l) => s + (l.set == null && l.flex ? l.base : 0), 0);
+  const t = target ?? S.budget?.target ?? total;
+  const k = flexBase ? Math.max(0, (t - fixed) / flexBase) : 0;
+  for (const l of lines) l.amt = l.set != null ? l.set : l.flex ? Math.round(l.base * k / 100) * 100 : l.base;
+  const sum = lines.reduce((s, l) => s + l.amt, 0);
+  return { lines, total, fixed, flexBase, target: t, sum, k };
+}
+const lineName = id => (id === TRIPS_LINE ? 'Trips (all spending on trips)' : catName(id));
+const lineGroup = id => (id === TRIPS_LINE ? 'Trips' : cat(id)?.group || 'Other');
+let budgetTarget = null; // slider position while you move it (not saved yet)
+let budgetMonth = null;
+function vBudget() {
+  if (!CFG || !S.txns.length) return setupCard();
+  const P = budgetPlan(budgetTarget);
+  const { months } = budgetBase();
+  const min = Math.floor(P.fixed / 5000) * 5000, max = Math.ceil(P.total * 1.25 / 5000) * 5000;
+  const saved = S.budget?.saved;
+  const unsaved = budgetTarget != null && budgetTarget !== S.budget?.target;
+  return `${saved ? budgetTracking(P) : `<div class="note"><span>Move the slider to set a monthly spending target, adjust any category, then save. Saving turns on month-by-month tracking.</span></div>`}
+  <div class="card slider-card">
+    <div class="hrow"><div><h2>Monthly spending target</h2><div class="sub">Based on your average over the last ${months < 1.5 ? 'month' : Math.round(months) + ' months'}, without one-offs${months < 6 ? ' · more statements give a better average' : ''}</div></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${unsaved || !saved ? '<button class="primary sm" data-act="bud-save">Save budget</button>' : '<span class="tag">Saved ✓</span>'}<button class="iconbtn" data-act="bud-reset">Reset</button></div></div>
+    <div id="bud-head">${budHead(P)}</div>
+    <input type="range" id="bud-slider" min="${min}" max="${max}" step="5000" value="${Math.min(max, Math.max(min, P.target))}" aria-label="Monthly target">
+    <div class="scale"><span>${share ? 'Minimum' : `Essentials & fixed ${money(P.fixed, 0)}`}</span><span>${share ? 'More' : money(max, 0)}</span></div>
+  </div>
+  <div class="card"><h2>Budget by category</h2><div class="sub">Essentials stay at your average; discretionary categories shrink as you lower the target. Tap an amount to set your own (it then stays fixed).</div>
+    <div id="bud-lines">${budLines(P)}</div>
+  </div>
+  ${budgetIdeas()}`;
+}
+function budHead(P) {
+  const diff = P.total - P.sum;
+  return `<div class="target">${share ? pct(P.sum, P.total) + ' of average' : money(P.sum, 0)}<span class="vs"> / month</span></div>
+    <div class="vs">${share ? '' : diff > 0 ? `<b class="down">${money(diff, 0)}/month less</b> than your average of ${money(P.total, 0)} · <b class="down">${money(diff * 12, 0)} a year</b>` : diff < 0 ? `${money(-diff, 0)}/month more than your average of ${money(P.total, 0)}` : 'Same as your average'}</div>
+    ${P.k === 0 && P.flexBase ? '<div class="note" style="margin:10px 0 0">All discretionary spending is at zero. To go lower, tap an essential category and set a lower amount.</div>' : ''}`;
+}
+function budLines(P) {
+  const byG = new Map();
+  for (const l of P.lines) { const g = lineGroup(l.id); if (!byG.has(g)) byG.set(g, []); byG.get(g).push(l); }
+  const groups = [...byG.entries()].map(([g, ls]) => ({ g, ls: ls.sort((a, b) => b.base - a.base), amt: ls.reduce((s, l) => s + l.amt, 0), base: ls.reduce((s, l) => s + l.base, 0) })).sort((a, b) => b.base - a.base);
+  return `${groups.map(({ g, ls, amt, base }) => `<div class="brow" style="--c:var(${g === 'Trips' ? '--trip' : gColor(g)})"><span class="gi">${g === 'Trips' ? icon('trips') : gIcon(g)}</span><span class="nm">${esc(g)}<small>avg ${money(base, 0)}</small></span><span class="was">${share ? pct(amt, P.sum) : ''}</span><b class="num">${share ? '' : money(amt, 0)}</b></div>
+      ${ls.map(l => `<div class="brow sub"><span class="nm">${esc(lineName(l.id))}<span class="kind ${l.flex ? 'dis' : 'ess'}">${l.flex ? 'discretionary' : 'essential'}</span></span><span class="was">${share ? '' : `avg ${money(l.base, 0)}`}</span>
+        <button class="amtbtn${l.set != null ? ' lock' : ''}" data-act="bud-line" data-id="${esc(l.id)}">${share ? pct(l.amt, P.sum) : money(l.amt, 0)}</button></div>`).join('')}`).join('')}`;
+}
+function budgetIdeas() {
+  const { base, from } = budgetBase();
+  const out = [];
+  const subs = A.recurring.filter(r => !r.ended && r.cls === 'living' && isFlexible(r.cat)).sort((a, b) => b.perYear - a.perYear).slice(0, 5);
+  if (subs.length) out.push(['recurring', '--s1', `<b>Subscriptions and memberships</b>: ${subs.map(r => `${esc(r.display)} ${share ? '' : `${money(r.perYear, 0)}/yr`}`).join(', ')}. Cancelling one you rarely use is the easiest saving.`]);
+  const din = base.get('food.dining');
+  if (din) {
+    const byM = new Map();
+    for (const t of S.txns) if (t._cat === 'food.dining' && !t._trip && t.date >= from) byM.set(t._d.display, (byM.get(t._d.display) || 0) + spendOf(t));
+    const top = [...byM.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+    out.push(['food', '--s2', `<b>Dining out at home</b> averages ${money(din, 0)}/month. Cutting it by a third saves <b class="save">${money(din / 3 * 12, 0)} a year</b>. Most spent: ${top.map(([n, v]) => `${esc(n)}${share ? '' : ` ${money(v, 0)}`}`).join(', ')}.`]);
+  }
+  const trips = base.get(TRIPS_LINE);
+  if (trips) out.push(['trips', '--trip', `<b>Trips</b> average ${money(trips, 0)}/month (${money(trips * 12, 0)} a year). One fewer trip, or shorter trips, is usually the biggest single lever.`]);
+  // growing categories: last 3 months vs the 9 before
+  const last = A.last, m3 = isoFromDay(dayNum(last) - 91), m12 = isoFromDay(dayNum(last) - 365);
+  const recent = new Map(), before = new Map();
+  for (const t of S.txns) if (t._class === 'living' && !t._oneoff && !t._trip && t.date > m12) (t.date > m3 ? recent : before).set(t._cat, ((t.date > m3 ? recent : before).get(t._cat) || 0) + spendOf(t));
+  const grow = [...recent.entries()].map(([id, v]) => [id, v / 3, (before.get(id) || 0) / 9]).filter(([, r, b]) => r - b > 5000 && r > b * 1.25).sort((a, b) => (b[1] - b[2]) - (a[1] - a[2])).slice(0, 3);
+  if (grow.length) out.push(['overview', '--s7', `<b>Going up lately</b> (last 3 months vs the 9 before): ${grow.map(([id, r, b]) => `${esc(catName(id))} ${share ? '' : `${money(b, 0)} → ${money(r, 0)}/month`}`).join(', ')}.`]);
+  const flexTop = [...base.entries()].filter(([id]) => id !== TRIPS_LINE && isFlexible(id) && id !== 'food.dining').sort((a, b) => b[1] - a[1]).slice(0, 3);
+  if (flexTop.length) out.push(['bulb', '--s4', `<b>Biggest other discretionary categories</b>: ${flexTop.map(([id, v]) => `${esc(catName(id))} ${share ? '' : `${money(v, 0)}/month`}`).join(', ')}.`]);
+  if (!out.length) return '';
+  return `<div class="card"><h2>${icon('bulb')} Ideas</h2><div class="sub">From your own spending</div>${out.map(([ic, c, h]) => `<div class="idea" style="--c:var(${c})"><span class="ii">${icon(ic)}</span><div>${h}</div></div>`).join('')}</div>`;
+}
+function budgetTracking(P) {
+  const months = [...new Set(S.txns.map(t => t.date.slice(0, 7)))].sort().reverse().slice(0, 12);
+  const mo = budgetMonth && months.includes(budgetMonth) ? budgetMonth : months[0];
+  const actual = new Map();
+  let oneoff = 0;
+  for (const t of S.txns) {
+    if (t._class !== 'living' || !t.date.startsWith(mo)) continue;
+    if (t._oneoff) { oneoff += spendOf(t); continue; }
+    const k = t._trip ? TRIPS_LINE : t._cat;
+    actual.set(k, (actual.get(k) || 0) + spendOf(t));
+  }
+  const bud = new Map(P.lines.map(l => [l.id, l.amt]));
+  const byG = new Map();
+  for (const id of new Set([...bud.keys(), ...actual.keys()])) {
+    const g = lineGroup(id);
+    if (!byG.has(g)) byG.set(g, { g, b: 0, a: 0 });
+    const x = byG.get(g); x.b += bud.get(id) || 0; x.a += actual.get(id) || 0;
+  }
+  const totA = [...actual.values()].reduce((s, v) => s + v, 0);
+  const [y, m] = mo.split('-').map(Number);
+  const dim = new Date(y, m, 0).getDate();
+  const isLast = mo === A.last.slice(0, 7);
+  const dayIn = isLast ? +A.last.slice(8) : dim;
+  const expect = P.sum * dayIn / dim;
+  // FY to date
+  const fyStart = `${m >= 7 ? y : y - 1}-07-01`;
+  const fyMonths = (dayNum(A.last) - dayNum(fyStart) + 1) / 30.44;
+  const fyA = S.txns.filter(t => t._class === 'living' && !t._oneoff && t.date >= fyStart && t.date <= A.last).reduce((s, t) => s + spendOf(t), 0);
+  const meter = (a, b) => { const r = b ? a / b : a ? 2 : 0; return `<div class="meter"><span class="${r > 1 ? 'red' : r > 0.9 ? 'amber' : ''}" style="width:${Math.min(100, r * 100).toFixed(1)}%"></span></div>`; };
+  // monthly totals chart vs target
+  const monthsAsc = [...months].reverse();
+  const bl = monthsAsc.map(k => ({ k, home: S.txns.filter(t => t._class === 'living' && !t._oneoff && t.date.startsWith(k)).reduce((s, t) => s + spendOf(t), 0), trip: 0 }));
+  return `<div class="card"><div class="hrow"><div><h2>How you're tracking</h2><div class="sub">Actual vs budget${isLast && dayIn < dim ? ` · ${dayIn} of ${dim} days so far` : ''} · one-offs not counted${oneoff && !share ? ` (${money(oneoff, 0)} this month)` : ''}</div></div></div>
+    <div class="chips" style="margin-bottom:10px">${months.map(k => `<button class="chipbtn${k === mo ? ' on' : ''}" data-act="bud-month" data-v="${k}">${MON[+k.slice(5) - 1]} ${k.slice(2, 4)}</button>`).join('')}</div>
+    <div class="grid g3" style="margin-bottom:8px">
+      <div class="tile" style="padding:0"><div class="lbl">Spent this month</div><div class="val">${share ? pct(totA, P.sum) : money(totA, 0)}</div><div class="delta">${share ? 'of budget' : `of ${money(P.sum, 0)} budget`}${isLast && dayIn < dim && !share ? ` · budget so far ${money(expect, 0)}` : ''}</div>${meter(totA, P.sum)}</div>
+      <div class="tile" style="padding:0"><div class="lbl">Financial year to date</div><div class="val">${share ? pct(fyA, P.sum * fyMonths) : money(fyA, 0)}</div><div class="delta">${share ? 'of budget' : `vs ${money(P.sum * fyMonths, 0)} budget for ${fyMonths.toFixed(1)} months`}</div>${meter(fyA, P.sum * fyMonths)}</div>
+      <div class="tile" style="padding:0"><div class="lbl">Left this month</div><div class="val ${P.sum - totA < 0 ? 'up' : 'down'}">${share ? '' : money(P.sum - totA, 0)}</div><div class="delta">${P.sum - totA < 0 ? 'over budget' : 'remaining'}</div></div>
+    </div>
+    ${[...byG.values()].sort((a, b) => b.b - a.b).map(x => `<div class="trow"><span class="nm">${esc(x.g)}</span><span class="fig">${share ? pct(x.a, x.b) : `<b>${money(x.a, 0)}</b> / ${money(x.b, 0)}`}</span>${meter(x.a, x.b)}</div>`).join('')}
+    <div class="sub" style="margin:14px 0 0">Monthly spending vs budget (green line)</div>
+    ${drawBars(bl, 'month', { target: P.sum, trip: false })}
+  </div>`;
+}
+
 // ---------------------------------------------------------------- bulk assign
 function bulkBar(mode, info) {
   return `<div class="bulkbar" id="bulkbar"><div class="bb-info" id="bb-info">${info}</div>
-    <div class="bb-row">${catSelect('', 'id="bulk-cat" aria-label="Category for selected"')}<button class="primary sm" data-act="bulk-apply" data-mode="${mode}">Apply</button><button class="iconbtn" data-act="${mode === 'tx' ? 'sel-toggle' : 'rsel-clear'}">${mode === 'tx' ? 'Done' : 'Clear'}</button></div>
+    <div class="bb-row"><button class="primary sm" data-act="bulk-apply" data-mode="${mode}">Choose category…</button><button class="iconbtn" data-act="${mode === 'tx' ? 'sel-toggle' : 'rsel-clear'}">${mode === 'tx' ? 'Done' : 'Clear'}</button></div>
     ${mode === 'tx' ? '<label class="small"><input type="checkbox" id="bulk-default" checked> Make it the default for any payee with 2 or more selected</label>' : '<div class="small muted">Each selected payee is remembered for future statements (unless you untick its “Always”).</div>'}</div>`;
 }
 function selInfo() {
@@ -480,7 +820,10 @@ async function bulkApplyReview(id) {
 }
 
 // ---------------------------------------------------------------- review
-const QUICK = [['food.dining', 'Dining'], ['food.groceries', 'Groceries'], [TRIP_OTHER, 'Trip – other'], [UNCAT, 'Leave uncategorised']];
+function quick(onTrip) {
+  const base = [...(onTrip ? [TRIP_OTHER] : []), 'food.dining', 'food.groceries'].filter(id => CFG.cats.has(id));
+  return [...base, ...mostUsed(8).filter(id => !base.includes(id))].slice(0, onTrip ? 7 : 6);
+}
 function vReview() {
   if (!CFG) return setupCard();
   const q = A.unknown, g = A.guesses;
@@ -490,7 +833,7 @@ function vReview() {
   if (!q.length && !g.length) return `<div class="card empty"><p>✅ Nothing to review. Every transaction has a category.</p>${skipped.size ? '<button class="iconbtn" data-act="unskip">Show skipped</button>' : ''}</div>`;
   const shown = q.slice(0, 20);
   for (const k of [...RSEL]) if (!q.some(g => g.key === k)) RSEL.delete(k);
-  return `${q.length ? `<div class="note">${plural(q.length, 'payee')} need a category, biggest first. One answer covers every transaction from that payee, now and in future statements (untick “Always” for just these). To give several payees the same category, tick them with ✓ and choose once.</div>
+  return `${q.length ? `<div class="note"><span>${plural(q.length, 'payee')} need a category, biggest first. One tap covers every transaction from that payee, now and in future statements. Tick several with ✓ to give them one category.</span></div>
   <div class="small muted">${pctDone}% of spending transactions have a category</div><div class="progress"><span style="width:${pctDone}%"></span></div>
   <details class="card ask"><summary><b>Faster: ask Claude</b> <span class="muted small">copy the unknown payees, paste the answer back</span></summary>
     <p class="small">1. Copy the list (payee names and statement text only; no amounts, dates or account numbers; payments to people are left out).<br>2. Paste it into a Claude chat.<br>3. Copy Claude's whole reply, paste it below and apply.</p>
@@ -501,11 +844,10 @@ function vReview() {
   ${shown.map((grp, i) => {
     const onTrip = grp.txns.some(t => t._trip);
     return `<div class="q${RSEL.has(grp.key) ? ' sel' : ''}" data-q="${i}" data-key="${esc(grp.key)}">
-    <div class="top"><button class="tick" data-act="rsel" aria-label="Select ${esc(grp.display)}" aria-pressed="${RSEL.has(grp.key)}">✓</button><div style="flex:1;min-width:0"><div class="merch">${esc(grp.display)}</div><div class="muted small">${esc(grp.txns[0].type || (grp.kind === 'payment' ? 'Payment' : 'Purchase'))} · ${plural(grp.txns.length, 'transaction')} · ${grp.txns.length > 1 ? `${fdy(grp.txns[grp.txns.length - 1].date)} – ` : ''}${fdy(grp.txns[0].date)}${onTrip ? ` · on trip: ${esc(tripName(grp.txns.find(t => t._trip)._trip))}` : ''}</div></div><div class="amt">${money(grp.total)}</div></div>
+    <div class="top"><button class="tick" data-act="rsel" aria-label="Select ${esc(grp.display)}" aria-pressed="${RSEL.has(grp.key)}">${icon('check')}</button><div style="flex:1;min-width:0"><div class="merch">${esc(grp.display)}</div><div class="muted small">${esc(grp.txns[0].type || (grp.kind === 'payment' ? 'Payment' : 'Purchase'))} · ${plural(grp.txns.length, 'transaction')} · ${grp.txns.length > 1 ? `${fdy(grp.txns[grp.txns.length - 1].date)} – ` : ''}${fdy(grp.txns[0].date)}${onTrip ? ` · on trip: ${esc(tripName(grp.txns.find(t => t._trip)._trip))}` : ''}</div></div><div class="amt">${money(grp.total)}</div></div>
     <details><summary>Statement text</summary>${grp.txns.slice(0, 6).map(t => `<div>${fdy(t.date)} · ${money(-t.cents)} · ${esc((t.lines || []).join(' / '))} · ${esc(S.accounts[t.acct]?.nick || maskAcct(t.acct))}</div>`).join('')}</details>
-    <div class="opts">${QUICK.filter(([id]) => CFG.cats.has(id) && (id !== TRIP_OTHER || onTrip)).map(([id, l]) => `<button data-pick="${id}">${l}</button>`).join('')}</div>
-    <div class="rule">${catSelect('', 'class="pick-sel" aria-label="Category"')}</div>
-    <div class="rule"><label><input type="checkbox" class="always" checked> Always for “${esc(grp.key)}”</label> · <button class="linkbtn" data-act="skip">Skip for now</button></div>
+    <div class="ctiles">${quick(onTrip).map(id => ctile(id).replace('data-pickv', 'data-pick')).join('')}<button class="ctile more" data-act="pick-more">${icon('more')}<span>More…</span></button></div>
+    <div class="rule"><label><input type="checkbox" class="always" checked> Always for “${esc(grp.key)}”</label> · <button class="linkbtn" data-act="skip">Skip for now</button> · <button class="linkbtn" data-pick="${UNCAT}">Leave uncategorised</button></div>
   </div>`;
   }).join('')}
   ${q.length > shown.length ? `<p class="muted small" style="text-align:center">${q.length - shown.length} more payees after these.</p>` : ''}
@@ -513,7 +855,7 @@ function vReview() {
   ${g.length ? `<div class="card"><h2>Check these dining guesses (${g.length})</h2><div class="sub">Not matched by a rule, but the name looks like food or drink. Confirm, or change the ones that are wrong.</div>
     <button class="primary sm" data-act="guess-all">All correct: confirm ${plural(g.length, 'payee')} as Dining</button>
     <table style="margin-top:8px"><tbody>${g.slice(0, 60).map((grp, i) => `<tr data-g="${i}"><td>${esc(grp.display)}<div class="muted small">${plural(grp.txns.length, 'transaction')} · ${fdy(grp.txns[0].date)}</div></td><td class="n">${money(grp.total)}</td>
-      <td class="n"><button class="iconbtn" data-act="guess-ok">✓ Dining</button> ${catSelect('', 'class="guess-sel" aria-label="Change category" style="max-width:9em;font-size:13px;padding:5px"')}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+      <td class="n"><button class="iconbtn" data-act="guess-ok">✓ Dining</button> <button class="iconbtn" data-act="guess-change">Change</button></td></tr>`).join('')}</tbody></table></div>` : ''}`;
 }
 
 async function assignGroup(grp, id, always) {
@@ -571,29 +913,28 @@ function vTx() {
   const sorters = { new: (a, b) => (a.pdate < b.pdate ? 1 : a.pdate > b.pdate ? -1 : b.seq - a.seq), old: (a, b) => (a.pdate > b.pdate ? 1 : a.pdate < b.pdate ? -1 : a.seq - b.seq), big: (a, b) => a.cents - b.cents };
   list.sort(sorters[TF.sort]);
   const sum = list.reduce((s, t) => s + t.cents, 0);
-  const groups = [...new Set([...CFG.cats.values()].map(c => c.group))];
+  const catLabel = TF.cat === 'all' ? 'All categories' : TF.cat === 'flag' ? 'Needs review' : TF.cat.startsWith('g:') ? TF.cat.slice(2) + ' (all)' : catName(TF.cat);
+  const catCol = TF.cat.startsWith('g:') ? gColor(TF.cat.slice(2)) : CFG.cats.has(TF.cat) ? catColor(TF.cat) : '--accent';
+  const accts = Object.values(S.accounts);
   return `<div class="filters">
-    <input type="search" data-tf="q" placeholder="Search payee, amount, note…" value="${esc(TF.q)}" style="flex:1;min-width:160px">
-    <select data-tf="cat"><option value="all">All categories</option><option value="flag"${TF.cat === 'flag' ? ' selected' : ''}>Needs review</option>
-      <optgroup label="Groups">${groups.map(g => `<option value="g:${esc(g)}"${TF.cat === 'g:' + g ? ' selected' : ''}>${esc(g)} (all)</option>`).join('')}</optgroup>
-      <optgroup label="Categories">${[...CFG.cats.values()].map(c => `<option value="${esc(c.id)}"${TF.cat === c.id ? ' selected' : ''}>${esc(c.group)} › ${esc(c.name)}</option>`).join('')}</optgroup></select>
-    <select data-tf="acct"><option value="all">All accounts</option>${Object.values(S.accounts).map(a => `<option value="${esc(a.num)}"${TF.acct === a.num ? ' selected' : ''}>${esc(acctLabel(a))}</option>`).join('')}</select>
-    <select data-tf="trip"><option value="">Any trip or none</option>${S.trips.map(t => `<option value="${esc(t.id)}"${TF.trip === t.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
-    <select data-tf="sort"><option value="new">Newest first</option><option value="old"${TF.sort === 'old' ? ' selected' : ''}>Oldest first</option><option value="big"${TF.sort === 'big' ? ' selected' : ''}>Largest spend first</option></select>
+    <div class="searchbox">${icon('search')}<input type="search" data-tf="q" placeholder="Search payee, amount, note…" value="${esc(TF.q)}"></div>
+    <button class="catbtn" data-act="tx-cat" style="--c:var(${catCol})">${CFG.cats.has(TF.cat) ? gIcon(cat(TF.cat).group) : TF.cat.startsWith('g:') ? gIcon(TF.cat.slice(2)) : icon('overview')}${esc(catLabel)}</button>
+    ${S.trips.length ? `<select data-tf="trip" aria-label="Trip"><option value="">Any trip or none</option>${S.trips.map(t => `<option value="${esc(t.id)}"${TF.trip === t.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}
   </div>
-  <div class="muted small" style="margin:-4px 0 8px;display:flex;gap:12px;flex-wrap:wrap">${plural(list.length, 'transaction')}${share ? '' : ` · net ${money(sum)}`}
+  <div class="range-line" style="margin-bottom:10px">
+    ${accts.length > 1 ? `<div class="seg"><button class="${TF.acct === 'all' ? 'on' : ''}" data-tset="acct" data-v="all">All</button>${accts.map(a => `<button class="${TF.acct === a.num ? 'on' : ''}" data-tset="acct" data-v="${esc(a.num)}">${esc(a.nick || a.product)}</button>`).join('')}</div>` : ''}
+    <div class="seg">${[['new', 'Newest'], ['old', 'Oldest'], ['big', 'Largest']].map(([v, l]) => `<button class="${TF.sort === v ? 'on' : ''}" data-tset="sort" data-v="${v}">${l}</button>`).join('')}</div>
+  </div>
+  <div class="muted small" style="margin:0 0 10px;display:flex;gap:14px;flex-wrap:wrap;align-items:center">${plural(list.length, 'transaction')}${share ? '' : ` · net ${money(sum)}`}
     <button class="linkbtn" data-act="sel-toggle">${SEL.on ? 'Cancel selecting' : 'Select several'}</button>${SEL.on ? ` <button class="linkbtn" data-act="sel-all">Select all shown</button> <button class="linkbtn" data-act="sel-none">Clear</button>` : ''}
     <label><input type="checkbox" data-tfc="oneoff"${TF.oneoff ? ' checked' : ''}> One-offs only</label>
     <label><input type="checkbox" data-tfc="fees"${TF.fees ? ' checked' : ''}> Show FX fee & rebate rows</label></div>
-  <div class="card" style="padding:4px 10px"><table class="txlist${SEL.on ? ' selmode' : ''}"><tbody>
-    ${(SEL.shown = list.slice(0, TF.limit).map(t => t.id), list.slice(0, TF.limit)).map(t => `<tr class="click${SEL.on && SEL.ids.has(t.id) ? ' sel' : ''}" data-tx="${esc(t.id)}"><td>${SEL.on ? '<span class="tick" aria-hidden="true">✓</span>' : ''}${fd(t.pdate)}<div class="small">${t.pdate.slice(0, 4)}</div></td>
-      <td>${esc(t._d.display)}${t._trip ? `<span class="tag trip">${esc(tripName(t._trip))}</span>` : ''}${t._oneoff ? '<span class="tag">one-off</span>' : ''}${t._recurring ? `<span class="tag">${t._recurring.toLowerCase()}</span>` : ''}${t._src === 'rule-cond' || t._flag === 'guess' ? '<span class="tag warn">check</span>' : ''}${t.note ? '<span class="tag">📝</span>' : ''}<div style="margin-top:3px">${chip(t._cat)}</div></td>
-      <td class="n${t.cents > 0 ? ' in' : ''}">${share ? '•••' : (t.cents > 0 ? '+' : '') + money(Math.abs(t.cents), 2)}</td></tr>`).join('')}
+  <div class="card" style="padding:4px 12px"><table class="txlist${SEL.on ? ' selmode' : ''}"><tbody>
+    ${(SEL.shown = list.slice(0, TF.limit).map(t => t.id), list.slice(0, TF.limit)).map(txRow).join('')}
   </tbody></table>
   ${list.length > TF.limit ? `<div class="more"><button class="iconbtn" data-act="more">Show more (${list.length - TF.limit} left)</button></div>` : ''}</div>
   ${SEL.on ? bulkBar('tx', selInfo()) : ''}`;
 }
-
 function openTx(id) {
   const t = S.txns.find(x => x.id === id);
   if (!t || !CFG) return;
@@ -609,7 +950,7 @@ function openTx(id) {
       <div>Category</div><div>${chip(t._cat)}<div class="muted small">${esc(SRC[t._src] || '')}</div></div>
       <div>Payee key</div><div>${esc(t._d.mkey)}</div>
     </div>
-    <label class="fl">Category ${catSelect(t._cat, 'id="tx-cat"')}</label>
+    <div class="fieldlbl">Category</div><input type="hidden" id="tx-cat" value="${esc(t._cat)}"><div style="margin-top:4px"><button class="catbtn" id="tx-catbtn" data-act="tx-pickcat" style="--c:var(${catColor(t._cat)})">${gIcon(cat(t._cat)?.group)}${esc(catName(t._cat))}</button></div>
     <label class="fl chk"><input type="checkbox" id="tx-always"> Always use this category for “${esc(t._d.mkey)}”</label>
     <label class="fl">Trip <select id="tx-trip"><option value="__auto"${autoTrip ? ' selected' : ''}>Automatic${autoTrip ? ` (${t._trip ? esc(tripName(t._trip)) : 'none'})` : ''}</option>
       <option value=""${!autoTrip && !t.trip ? ' selected' : ''}>Not on a trip</option>
@@ -896,11 +1237,13 @@ function vSettings() {
     <div class="rules"><table><tbody>${ov.map(([k, o]) => `<tr><td>${esc(k)}${o.sign === 'i' ? ' <span class="tag">money in</span>' : ''}</td><td>${CFG ? chip(o.cat) : esc(o.cat)}</td><td class="n"><button class="iconbtn" data-act="del-ov" data-key="${esc(k)}" aria-label="Remove">✕</button></td></tr>`).join('') || '<tr><td class="muted">None yet.</td></tr>'}</tbody></table></div>
   </div>
   <div class="card"><h2>Security</h2>
-    <div class="setrow"><div>Face ID / Touch ID unlock<div class="d">Uses a passkey saved on this device. Your passphrase always works too.</div></div>
+    <div class="setrow"><div>Open without passphrase on this device<div class="d">${lockOff ? 'On: the app opens straight in, and your device lock screen protects it. Data is still stored encrypted; backups still need your passphrase. Anyone using this device while it is unlocked can open the app.' : 'Off: the passphrase (or Face ID / Touch ID) is asked for each time, and the app locks when idle.'}</div></div>
+      <button class="switch" role="switch" aria-checked="${lockOff}" data-act="lock-toggle" aria-label="Open without passphrase"></button></div>
+    ${lockOff ? '' : `<div class="setrow"><div>Face ID / Touch ID unlock<div class="d">Uses a passkey saved on this device. Your passphrase always works too.</div></div>
       <span id="bio-slot"><button class="iconbtn" data-act="bio-on">Set up</button></span></div>
     <div class="setrow"><div>Auto-lock<div class="d">Locks and clears the key from memory when idle</div></div>
-      <select data-set="autoLock">${[1, 5, 15, 30].map(n => `<option value="${n}"${S.settings.autoLock === n ? ' selected' : ''}>After ${n} minute${n > 1 ? 's' : ''}</option>`).join('')}</select></div>
-    <div class="setrow"><div>Change passphrase</div><button class="iconbtn" data-act="change-pass">Change</button></div>
+      <select data-set="autoLock">${[1, 5, 15, 30, 60, 240].map(n => `<option value="${n}"${S.settings.autoLock === n ? ' selected' : ''}>After ${n < 60 ? `${n} minute${n > 1 ? 's' : ''}` : `${n / 60} hour${n > 60 ? 's' : ''}`}</option>`).join('')}</select></div>`}
+    <div class="setrow"><div>Change passphrase<div class="d">Used for backups and to turn the lock back on</div></div><button class="iconbtn" data-act="change-pass">Change</button></div>
   </div>
   <div class="card"><h2>Data</h2>
     <div class="setrow"><div>Export encrypted backup<div class="d">${S.settings.lastBackup ? `Last backup ${localDate(S.settings.lastBackup)}` : 'No backup yet'}. Includes your categories file, spreadsheet and choices. Needs a passphrase to open.</div></div><button class="iconbtn" data-act="backup">Export</button></div>
@@ -969,7 +1312,7 @@ function toast(html, ms = 2600) {
 function hideToast() { $('#toast').classList.add('hidden'); }
 function openSheet(html) { $('#sheet-card').innerHTML = html; $('#sheet').classList.remove('hidden'); }
 function closeSheet() { $('#sheet').classList.add('hidden'); $('#sheet-card').innerHTML = ''; }
-function ask({ title, label, type = 'password', confirm = false, note = '', value = '' }) {
+function ask({ title, label, type = 'password', confirm = false, note = '', value = '', allowEmpty = false }) {
   return new Promise(res => {
     openSheet(`<h3>${esc(title)}</h3>${note ? `<p class="small muted">${note}</p>` : ''}
       <input type="${type}" id="ask1" placeholder="${esc(label)}" value="${esc(value)}" autocomplete="off">
@@ -981,7 +1324,7 @@ function ask({ title, label, type = 'password', confirm = false, note = '', valu
     $('#ask-cancel').onclick = () => done(null);
     const ok = () => {
       const v = i1.value.trim();
-      if (!v) return;
+      if (!v && !allowEmpty) return;
       if (confirm) {
         if (v.length < 8) { $('#askerr').textContent = 'Use at least 8 characters.'; return; }
         if ($('#ask2').value.trim() !== v) { $('#askerr').textContent = 'The two entries do not match.'; return; }
@@ -1059,10 +1402,16 @@ function afterRender() {
 document.addEventListener('click', async e => {
   const goEl = e.target.closest('[data-go]');
   if (goEl && S) { closeSheet(); go(goEl.dataset.go); return; }
+  const pv = e.target.closest('[data-pickv]');
+  if (pv && PK) { closePicker(pv.dataset.pickv); return; }
   if (e.target.closest('select, input, textarea, label')) return;
+  const opn = e.target.closest('[data-open]');
+  if (opn) { if (view !== 'cat') CP.back = view; openCat(opn.dataset.open, opn.dataset.id); return; }
+  const fs = e.target.closest('[data-fset]');
+  if (fs) { if (fs.dataset.v === 'custom' && !F.from) { const [f0, t0] = rangeBounds(); F.from = f0; F.to = t0; } F[fs.dataset.fset] = fs.dataset.v; render(); return; }
+  const ts = e.target.closest('[data-tset]');
+  if (ts) { TF[ts.dataset.tset] = ts.dataset.v; TF.limit = 150; render(); return; }
   if (e.target.closest('summary') && !e.target.closest('[data-act]')) return;
-  const grpRow = e.target.closest('[data-group]');
-  if (grpRow && !e.target.closest('[data-act]')) { const g = grpRow.dataset.group; open.has(g) ? open.delete(g) : open.add(g); render(); return; }
   const catRow = e.target.closest('[data-cat]');
   if (catRow) { TF.cat = catRow.dataset.cat; TF.q = ''; TF.trip = ''; TF.oneoff = false; TF.limit = 150; go('tx'); return; }
   const txRow = e.target.closest('[data-tx]');
@@ -1094,7 +1443,10 @@ document.addEventListener('click', async e => {
         if (p1 !== p2) { $('#gerr').textContent = 'The two passphrases do not match.'; return; }
         el.disabled = true; el.innerHTML = '<span class="spinner"></span>Creating…';
         await store.create(p1);
+        const askEach = $('#p-lock')?.checked;
+        if (!askEach) { await store.enableDevice(); lockOff = true; }
         await enterApp();
+        S.settings.lockChoice = askEach ? 'on' : 'off'; await persist(); updateLockUI();
         return;
       }
       case 'unlock': {
@@ -1125,10 +1477,64 @@ document.addEventListener('click', async e => {
       case 'rsel': { const k = el.closest('.q').dataset.key; RSEL.has(k) ? RSEL.delete(k) : RSEL.add(k); render(); return; }
       case 'rsel-clear': RSEL.clear(); render(); return;
       case 'bulk-apply': {
-        const id = $('#bulk-cat').value;
-        if (!id) { toast('Choose a category first.'); return; }
-        return el.dataset.mode === 'tx' ? bulkApplyTx(id, $('#bulk-default').checked) : bulkApplyReview(id);
+        const mode = el.dataset.mode, makeDefault = $('#bulk-default')?.checked;
+        const id = await pickCategory({ title: mode === 'tx' ? `Category for ${plural(SEL.ids.size, 'transaction')}` : `Category for ${plural(RSEL.size, 'payee')}` });
+        if (!id) return;
+        return mode === 'tx' ? bulkApplyTx(id, makeDefault) : bulkApplyReview(id);
       }
+      case 'pick-cancel': closePicker(null); return;
+      case 'pick-all': PK.all = true; drawPicker(); return;
+      case 'pick-more': {
+        const q = el.closest('.q'); const grp = A.unknown[+q.dataset.q];
+        const id = await pickCategory({ title: grp.display, suggest: quick(grp.txns.some(t => t._trip)) });
+        if (id) return assignGroup(grp, id, q.querySelector('.always').checked);
+        return;
+      }
+      case 'guess-change': {
+        const grp = A.guesses[+el.closest('[data-g]').dataset.g];
+        const id = await pickCategory({ title: grp.display, current: grp.txns[0]._cat });
+        if (!id) return;
+        S.overrides[grp.key] = { cat: id, sign: 'o', created: new Date().toISOString() };
+        await persist(); refresh(); toast(`${esc(grp.display)} → ${esc(catName(id))}`); return;
+      }
+      case 'tx-cat': {
+        const groups = [...new Set([...CFG.cats.values()].filter(c => c.cls === 'living').map(c => c.group))];
+        const v = await pickCategory({ title: 'Show transactions in', current: TF.cat, extra: [['all', 'All categories', 'overview'], ['flag', 'Needs review', 'review'], ...groups.map(g => [`g:${g}`, `${g} (all)`, groupIcon(g)])] });
+        if (v) { TF.cat = v; TF.limit = 150; render(); }
+        return;
+      }
+      case 'tx-pickcat': {
+        const v = await pickCategory({ title: 'Category', current: $('#tx-cat').value });
+        if (v) { $('#tx-cat').value = v; el.style.setProperty('--c', `var(${catColor(v)})`); el.innerHTML = `${gIcon(cat(v).group)}${esc(catName(v))}`; }
+        return;
+      }
+      case 'cp-gran': CP.gran = el.dataset.v; render(); return;
+      case 'cat-back': go(CP.back && CP.back !== 'cat' ? CP.back : 'overview'); return;
+      case 'cat-alltx': TF.cat = CP.kind === 'group' ? 'g:' + CP.id : CP.id; TF.q = ''; TF.trip = ''; TF.oneoff = false; TF.limit = 150; go('tx'); return;
+      case 'menu':
+        openSheet(`<div class="grab"></div><h3>More</h3><div class="menu-list">${[['recurring', 'Recurring payments'], ['statements', 'Statements'], ['settings', 'Settings']].map(([v, l]) => `<button data-go="${v}">${icon(v)}${l}</button>`).join('')}</div>`);
+        return;
+      case 'bud-save':
+        S.budget = { ...(S.budget || {}), target: budgetPlan(budgetTarget).sum, saved: new Date().toISOString() };
+        budgetTarget = null; await persist(); render(); toast('Budget saved. Tracking is on.'); return;
+      case 'bud-reset':
+        if (S.budget?.set && Object.keys(S.budget.set).length && !(await confirmBox('Reset budget?', 'Removes your own amounts and sets the target back to your average.', 'Reset'))) return;
+        S.budget = S.budget?.saved ? { saved: S.budget.saved, set: {}, target: null } : null; budgetTarget = null; await persist(); render(); return;
+      case 'bud-month': budgetMonth = el.dataset.v; render(); return;
+      case 'bud-line': {
+        const id = el.dataset.id;
+        const cur = S.budget?.set?.[id];
+        const v = await ask({ title: lineName(id), label: 'Amount per month in dollars (blank = automatic)', type: 'text', value: cur != null ? String(cur / 100) : '', note: 'Your own amount stays fixed when you move the slider. Leave it blank to let the slider set it.', allowEmpty: true });
+        if (v === null) return;
+        S.budget ||= {}; S.budget.set ||= {};
+        const n = parseFloat(String(v).replace(/[$,\s]/g, ''));
+        if (v === '' || isNaN(n)) delete S.budget.set[id]; else S.budget.set[id] = Math.round(n * 100);
+        await persist(); render(); return;
+      }
+      case 'lock-toggle':
+        if (lockOff) { await store.disableDevice(); lockOff = false; S.settings.lockChoice = 'on'; toast('The app will now ask for your passphrase when it opens.', 5000); }
+        else { await store.enableDevice(); lockOff = true; S.settings.lockChoice = 'off'; toast('The app now opens without a passphrase on this device.', 5000); }
+        await persist(); updateLockUI(); render(); return;
       case 'close-sheet': closeSheet(); return;
       case 'tx-save': return saveTx(el.dataset.id);
       case 'tx-reset': { const t = S.txns.find(x => x.id === el.dataset.id); for (const k of ['cat', 'trip', 'oneoff']) delete t[k]; await persist(); closeSheet(); refresh(); return; }
@@ -1273,7 +1679,7 @@ document.addEventListener('keydown', e => {
     else $('#p2')?.focus();
   }
   if (e.key === 'Enter' && e.target.id === 'p2') document.querySelector('[data-act="create"]')?.click();
-  if (e.key === 'Escape') closeSheet();
+  if (e.key === 'Escape') { if (PK) closePicker(null); else closeSheet(); }
 });
 
 document.addEventListener('change', async e => {
@@ -1283,15 +1689,9 @@ document.addEventListener('change', async e => {
   if (tf && tf !== 'q') { TF[tf] = e.target.value; TF.limit = 150; render(); return; }
   const tfc = e.target.dataset?.tfc;
   if (tfc) { TF[tfc] = e.target.checked; TF.limit = 150; render(); return; }
-  if (e.target.classList.contains('pick-sel') && e.target.value) {
-    const q = e.target.closest('.q');
-    return assignGroup(A.unknown[+q.dataset.q], e.target.value, q.querySelector('.always').checked);
-  }
-  if (e.target.classList.contains('guess-sel') && e.target.value) {
-    const grp = A.guesses[+e.target.closest('[data-g]').dataset.g];
-    S.overrides[grp.key] = { cat: e.target.value, sign: 'o', created: new Date().toISOString() };
-    await persist(); refresh(); toast(`${esc(grp.display)} → ${esc(catName(e.target.value))}`); return;
-  }
+  const fdk = e.target.dataset?.fd;
+  if (fdk) { const [f0, t0] = rangeBounds(); F.from = f0; F.to = t0; F[fdk] = e.target.value; if (F.from > F.to) [F.from, F.to] = [F.to, F.from]; render(); return; }
+  if (e.target.id === 'bud-slider') { budgetTarget = +e.target.value; render(); return; }
   const set = e.target.dataset?.set;
   if (set === 'autoLock') { S.settings.autoLock = +e.target.value; await persist(); return; }
   if (e.target.id === 'file') { const files = [...e.target.files]; e.target.value = ''; importFiles(files); return; }
@@ -1310,6 +1710,12 @@ document.addEventListener('change', async e => {
 });
 let searchTimer = null;
 document.addEventListener('input', e => {
+  if (e.target.id === 'bud-slider') {
+    budgetTarget = +e.target.value;
+    const P = budgetPlan(budgetTarget);
+    $('#bud-head').innerHTML = budHead(P); $('#bud-lines').innerHTML = budLines(P);
+    return;
+  }
   if (e.target.dataset?.tf === 'q') {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
@@ -1351,4 +1757,5 @@ addEventListener('unhandledrejection', e => toast('Unexpected error: ' + esc(e.r
 
 // ---------------------------------------------------------------- boot
 document.querySelectorAll('.ver').forEach(el => (el.textContent = 'v' + VERSION));
+document.querySelectorAll('[data-icon]').forEach(el => (el.innerHTML = icon(el.dataset.icon)));
 showGate();

@@ -19,6 +19,9 @@ On iPhone or iPad, open the link in Safari, then choose Share → **Add to Home 
 - Optional "ask Claude" helper: copy the unknown payees to a Claude chat yourself and paste the answers back. The app itself sends nothing.
 - Share mode (eye button) hides all dollar amounts and shows percentages.
 - Excludes transfers between your own accounts from spending. Detects recurring payments and keeps a log of statements, with gap warnings.
+- Tap any group or category to drill down: trend chart by week, month, quarter or financial year (with average line and trip shading), totals for any period, a financial-year × quarter table, top payees and transactions.
+- Budget tab: start from your 12-month average (one-offs excluded), slide to a monthly spending target. Essentials stay at their average; discretionary categories shrink first. Lock any line to your own amount. Once saved, tracks each month and the financial year to date against the budget.
+- Categories are chosen from tiles: suggestions and your most used first, the rest behind "All categories", with search.
 
 ## Categories file
 
@@ -33,7 +36,8 @@ CSV with the columns `date, account, amount, description, category_id, trip_id`.
 - All processing happens on your device. No data is uploaded anywhere, and the app makes no network requests apart from loading itself.
 - PDFs are read and then discarded. Only the extracted transactions are kept.
 - Stored data is encrypted with AES-256-GCM (Web Crypto). The key is protected by your passphrase (PBKDF2, 600,000 iterations), and optionally by Face ID or Touch ID. Backup files are encrypted too.
-- This protects your data against someone who gets the stored files or a backup but not the passphrase. It does not protect against malware or a keylogger on an unlocked device.
+- By default the app opens without the passphrase on the device it was set up on ("lock off"). The data key is then also wrapped by a non-extractable device key kept in the browser's storage, so the device lock screen is the protection. Anyone who can use the unlocked device can open the app. Turn the passphrase lock back on in Settings → Security (with optional auto-lock).
+- Encryption at rest protects stored files and backups taken off the device without the passphrase. It does not protect against malware or a keylogger on an unlocked device.
 - If you forget your passphrase, the data cannot be recovered. Export encrypted backups from Settings.
 
 ## Disclaimer
