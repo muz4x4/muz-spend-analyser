@@ -11,7 +11,7 @@ import { HELP } from './help.js';
 import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
 import { makeGuesser } from './guess.js';
 
-export const VERSION = '0.11.0';
+export const VERSION = '0.11.1';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -84,7 +84,7 @@ function blank() {
   return {
     schema: SCHEMA, appVersion: VERSION, accounts: {}, statements: [], txns: [],
     config: null, labels: [], labelsInfo: null, overrides: {}, matches: [], guesses: {}, trips: [],
-    settings: { autoLock: 5, notTrips: [], nicknames: {}, lastBackup: null, setup: { done: false }, features: { trips: false, accountant: false }, home: null, usual: [], trip: { km: 100, days: 2, near: 30 } },
+    settings: { autoLock: 5, notTrips: [], nicknames: {}, lastBackup: null, setup: { done: false }, features: { trips: false, accountant: false, business: false }, home: null, usual: [], trip: { km: 100, days: 2, near: 30 } },
   };
 }
 // Upgrades data saved by older versions. Add a step here whenever the schema changes.
@@ -108,7 +108,7 @@ function migrate(s) {
   // v0.7: people already using the app skip the guided setup.
   if (!hadSetup) s.settings.setup = { done: !!(s.config || s.txns.length) };
   // v0.11: features you use stay on. New people choose in setup (all off until then).
-  if (!hadFeatures && (s.config || s.txns.length)) s.settings.features = { trips: s.trips.length > 0, accountant: true };
+  if (!hadFeatures && (s.config || s.txns.length)) s.settings.features = { trips: s.trips.length > 0, accountant: true, business: false };
   s.settings.features = { ...b.settings.features, ...s.settings.features };
   if (s.config === undefined) s.config = null;
   s.schema = SCHEMA;
@@ -144,7 +144,7 @@ function tripSuggestions() {
 function refresh() {
   const run = () => {
     const geo = placesReady() && homes().length;
-    return analyse(S, CFG, { locate: geo ? txns => locate(txns, homes()) : null, trip: geo ? { far: S.settings.trip.km, near: S.settings.trip.near } : null, regular: regularPayees, guess: guesser(), trips: FEAT('trips') });
+    return analyse(S, CFG, { locate: geo ? txns => locate(txns, homes()) : null, trip: geo ? { far: S.settings.trip.km, near: S.settings.trip.near } : null, regular: regularPayees, guess: guesser(), trips: FEAT('trips'), biz: bizSet() });
   };
   let res = run();
   if (placesReady() && !S.settings.home && S.txns.length) {
@@ -153,6 +153,7 @@ function refresh() {
     const h = guessHome(S.txns);
     if (h) { S.settings.home = { ...h, guessed: true }; persist(); res = run(); }
   }
+  for (const t of S.txns) t._class0 = t._class;
   const recurring = CFG ? findRecurring(S) : [];
   const unknown = CFG ? reviewQueue(S, 'unknown').filter(g => !skipped.has(g.key)) : [];
   const guesses = CFG ? reviewQueue(S, 'guess').map(g => ({ ...g, cat: g.txns[0]._cat, conf: g.txns[0]._conf || 'medium', why: g.txns[0]._why })) : [];
@@ -309,6 +310,11 @@ function vHelp() {
 function render() {
   if (!S) return;
   document.body.classList.toggle('no-trips', !FEAT('trips'));
+  // Household and business are kept apart: the other side's money counts as neither spending nor income here.
+  // Budget and tracking are always household.
+  const book = BIZON() ? (['overview', 'cat', 'tx'].includes(view) ? BOOK : 'home') : null;
+  for (const t of S.txns) t._class = !book || t._book === book ? t._class0 ?? t._class : 'other';
+  document.body.classList.toggle('book-biz', book === 'biz');
   if (!FEAT('trips')) F.trips = 'incl', TF.trip = '';
   const tab = view === 'cat' ? 'overview' : view;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === tab || (b.dataset.act === 'menu' && ['recurring', 'statements', 'settings', 'help', 'setup', 'ai'].includes(tab))));
@@ -390,7 +396,9 @@ function prevPeriod(from, to) {
 const acctLabel = a => `${a.nick || a.product} ${maskAcct(a.num)}`;
 
 function periodChips(withAcct = true) {
-  const accts = Object.values(S.accounts);
+  const bk = BIZON() && ['overview', 'cat'].includes(view);
+  const accts = Object.values(S.accounts).filter(a => !bk || bizSet().has(a.num) === (BOOK === 'biz'));
+  if (bk && F.acct !== 'all' && !accts.some(a => a.num === F.acct)) F.acct = 'all';
   const years = [...new Set(S.txns.map(t => t.date.slice(0, 4)))].sort().reverse();
   const fys = [...new Set(S.txns.map(t => (+t.date.slice(5, 7) >= 7 ? +t.date.slice(0, 4) + 1 : +t.date.slice(0, 4))))].sort().reverse();
   const opts = [['month', 'This month'], ['lmonth', 'Last month'], ['q', 'This quarter'], ['lq', 'Last quarter'], ['3m', '3 months'], ['6m', '6 months'], ['12m', '12 months'],
@@ -399,7 +407,7 @@ function periodChips(withAcct = true) {
   return `<div class="bar-ctl">
     <div class="chips" role="group" aria-label="Period">${opts.map(([v, l]) => `<button class="chipbtn${F.range === v ? ' on' : ''}" data-fset="range" data-v="${v}">${l}</button>`).join('')}</div>
     ${F.range === 'custom' ? `<div class="custom-dates"><label class="small muted">From <input type="date" data-fd="from" value="${from}" min="${A.first}" max="${A.last}"></label><label class="small muted">To <input type="date" data-fd="to" value="${to}" min="${A.first}" max="${A.last}"></label></div>` : ''}
-    <div class="range-line">${withAcct && accts.length > 1 ? `<div class="seg" role="group" aria-label="Account"><button class="${F.acct === 'all' ? 'on' : ''}" data-fset="acct" data-v="all">All accounts</button>${accts.map(a => `<button class="${F.acct === a.num ? 'on' : ''}" data-fset="acct" data-v="${esc(a.num)}">${esc(a.nick || a.product)}</button>`).join('')}</div>` : ''}
+    <div class="range-line">${bk ? bookSeg() : ''}${withAcct && accts.length > 1 ? `<div class="seg" role="group" aria-label="Account"><button class="${F.acct === 'all' ? 'on' : ''}" data-fset="acct" data-v="all">All accounts</button>${accts.map(a => `<button class="${F.acct === a.num ? 'on' : ''}" data-fset="acct" data-v="${esc(a.num)}">${esc(a.nick || a.product)}</button>`).join('')}</div>` : ''}
       ${FEAT('trips') ? `<div class="seg" role="group" aria-label="Trips">${[['incl', 'With trips'], ['excl', 'No trips'], ['only', 'Trips only']].map(([v, l]) => `<button class="${F.trips === v ? 'on' : ''}" data-fset="trips" data-v="${v}">${l}</button>`).join('')}</div>` : ''}
       <span>${fdy(from)} – ${fdy(to)}${share ? ' · <b>Share mode</b>: percentages only' : ''}</span></div>
   </div>`;
@@ -451,10 +459,14 @@ function vOverview() {
   const prev = prevPeriod(from, to);
   const prevTotal = prev ? S.txns.filter(t => t._class === 'living' && !t._oneoff && inScope(t, prev[0], prev[1])).reduce((s, t) => s + spendOf(t), 0) : null;
   const change = prevTotal ? (regularTotal - prevTotal) / prevTotal : null;
-  return `${SU().done ? '' : setupCardSmall()}${filtersBar()}
+  const own = BIZON() ? S.txns.filter(t => t._owner && t._book === BOOK && t.date >= from && t.date <= to && (F.acct === 'all' || t.acct === F.acct)) : [];
+  const ownCard = own.length ? `<div class="card"><h2>Between business and household</h2><div class="sub">Transfers between the business's accounts and yours. Not spending or income.</div>
+    <div class="setrow"><div>Owner drawings<div class="d">Business to you</div></div><b>${money(own.filter(t => t._owner === 'draw').reduce((a, t) => a + Math.abs(t.cents), 0), 0)}</b></div>
+    <div class="setrow"><div>Owner funds in<div class="d">You to the business</div></div><b>${money(own.filter(t => t._owner === 'in').reduce((a, t) => a + Math.abs(t.cents), 0), 0)}</b></div></div>` : '';
+  return `${SU().done ? '' : setupCardSmall()}${filtersBar()}${ownCard}
   ${unknown.length && !share ? `<div class="note"><span>${plural(unknown.length, 'transaction')} (${money(unknown.reduce((s, t) => s - t.cents, 0))}) in this period still need a category.</span><button class="linkbtn" data-go="review">Review now</button></div>` : ''}
   <div class="hero">
-    <div class="lbl">Living spending${oneoffTotal ? ' (without one-offs)' : ''}</div>
+    <div class="lbl">${BIZON() && BOOK === 'biz' ? 'Business spending' : 'Living spending'}${oneoffTotal ? ' (without one-offs)' : ''}</div>
     <div class="big">${share ? '100%' : money(regularTotal, 0)}</div>
     <div class="row">
       <div><b>${money(regularTotal / months, 0)}</b><span>per month</span></div>
@@ -463,7 +475,7 @@ function vOverview() {
     </div>
   </div>
   <div class="grid g3">
-    <div class="card tile" style="--c:var(--trip)"><div class="lbl"><span class="dot"></span>On trips</div><div class="val">${share ? pct(tripTotal, total) : money(tripTotal, 0)}</div><div class="delta">${plural(tripIds.size, 'trip')}${share ? '' : ` · ${pct(tripTotal, total)} of spending`}</div></div>
+    <div class="card tile trip-only" style="--c:var(--trip)"><div class="lbl"><span class="dot"></span>On trips</div><div class="val">${share ? pct(tripTotal, total) : money(tripTotal, 0)}</div><div class="delta">${plural(tripIds.size, 'trip')}${share ? '' : ` · ${pct(tripTotal, total)} of spending`}</div></div>
     <div class="card tile" style="--c:var(--s4)"><div class="lbl"><span class="dot"></span>One-offs</div><div class="val">${share ? pct(oneoffTotal, total) : money(oneoffTotal, 0)}</div><div class="delta">${plural(oneoffs.length, 'item')} · not in averages</div></div>
     <div class="card tile" style="--c:var(--s3)"><div class="lbl"><span class="dot"></span>Total incl. one-offs</div><div class="val">${share ? '' : money(total, 0)}</div><div class="delta">Excludes transfers, super, tax & capital</div></div>
   </div>
@@ -479,7 +491,7 @@ function vOverview() {
     </div>
   </div>
   <div class="grid g2">
-    <div class="card"><h2>Rollups</h2><div class="sub">A transaction can count in several rollups${share ? '' : ' · average per month'}</div>
+    <div class="card home-only"><h2>Rollups</h2><div class="sub">A transaction can count in several rollups${share ? '' : ' · average per month'}</div>
       <table><tbody>${CFG.rollups.filter(r => r.id !== 'rollup.living_spend').map(r => {
         const v = living.filter(t => inRollup(CFG, r.id, t)).reduce((s, t) => s + spendOf(t), 0);
         return `<tr><td>${esc(r.name)}</td><td class="n">${share ? pct(v, total) : `${money(v, 0)}<div class="muted small">${money(v / months, 0)}/mth · ${pct(v, total)}</div>`}</td></tr>`;
@@ -666,7 +678,7 @@ function vCat() {
       <div class="card tile" style="--c:var(${gColor(group)})"><div class="lbl"><span class="dot"></span>Total</div><div class="val">${share ? pct(total, livingAll) : money(total, 0)}</div><div class="delta">${share ? 'of all spending' : `${pct(total, livingAll)} of all spending`}</div></div>
       <div class="card tile"><div class="lbl">Per month</div><div class="val">${money(regTotal / months, 0)}</div><div class="delta">${change != null && !share ? `<span class="${change > 0 ? 'up' : 'down'}">${change > 0 ? '▲' : '▼'} ${Math.abs(Math.round(change * 100))}%</span> vs previous` : 'without one-offs'}</div></div>
       <div class="card tile"><div class="lbl">Transactions</div><div class="val">${reg.length.toLocaleString('en-AU')}</div><div class="delta">${reg.length && !share ? `avg ${money(regTotal / reg.length)} each` : ''}</div></div>
-      <div class="card tile" style="--c:var(--trip)"><div class="lbl"><span class="dot"></span>On trips</div><div class="val">${share ? pct(tripPart, regTotal) : money(tripPart, 0)}</div><div class="delta">${pct(tripPart, regTotal)} of this</div></div>
+      <div class="card tile trip-only" style="--c:var(--trip)"><div class="lbl"><span class="dot"></span>On trips</div><div class="val">${share ? pct(tripPart, regTotal) : money(tripPart, 0)}</div><div class="delta">${pct(tripPart, regTotal)} of this</div></div>
     </div>
     <div class="card"><div class="hrow"><div><h2>Trend</h2><div class="sub">${total !== regTotal ? 'Without one-offs · ' : ''}dashed line = average per ${gran === 'year' ? 'year' : gran}</div></div>
       <div class="seg">${[['week', 'Week'], ['month', 'Month'], ['quarter', 'Quarter'], ['year', 'FY']].map(([v, l]) => `<button class="${gran === v ? 'on' : ''}" data-act="cp-gran" data-v="${v}">${l}</button>`).join('')}</div></div>
@@ -686,16 +698,17 @@ function vCat() {
       <table class="txlist"><tbody>${recent.map(txRow).join('')}</tbody></table></div>`;
 }
 const txRow = t => `<tr class="click${SEL.on && SEL.ids.has(t.id) ? ' sel' : ''}" data-tx="${esc(t.id)}"><td>${SEL.on ? `<span class="tick" aria-hidden="true">${icon('check')}</span>` : ''}${fd(t.pdate)}<div class="small">${t.pdate.slice(0, 4)}</div></td>
-  <td>${esc(t._d.display)}${t._trip ? `<span class="tag trip">${esc(tripName(t._trip))}</span>` : ''}${t._oneoff ? '<span class="tag">one-off</span>' : ''}${t._recurring ? `<span class="tag">${t._recurring.toLowerCase()}</span>` : ''}${t._src === 'rule-cond' || t._flag === 'guess' ? '<span class="tag warn">check</span>' : ''}${t.note ? '<span class="tag">note</span>' : ''}<div style="margin-top:4px">${chip(t._cat)}</div></td>
+  <td>${esc(t._d.display)}${t._trip ? `<span class="tag trip">${esc(tripName(t._trip))}</span>` : ''}${t._owner ? `<span class="tag">${OWNER[t._owner]}</span>` : ''}${t._oneoff ? '<span class="tag">one-off</span>' : ''}${t._recurring ? `<span class="tag">${t._recurring.toLowerCase()}</span>` : ''}${t._src === 'rule-cond' || t._flag === 'guess' ? '<span class="tag warn">check</span>' : ''}${t.note ? '<span class="tag">note</span>' : ''}<div style="margin-top:4px">${chip(t._cat)}</div></td>
   <td class="n${t.cents > 0 ? ' in' : ''}">${share ? '•••' : (t.cents > 0 ? '+' : '') + money(Math.abs(t.cents), 2)}</td></tr>`;
 
 // ---------------------------------------------------------------- category picker (tiles)
-function mostUsed(n = 9) {
+function mostUsed(n = 9, biz = false) {
   const cnt = new Map();
   const since = A.last ? isoFromDay(dayNum(A.last) - 365) : '';
-  for (const t of S.txns) if (t._class === 'living' && t.date >= since && t._cat !== UNCAT && t._cat !== TRIP_OTHER) cnt.set(t._cat, (cnt.get(t._cat) || 0) + 1);
+  if (BIZON()) for (const c of CFG.cats.values()) if (c.cls === 'living' && isBizCat(c.id) === biz) cnt.set(c.id, 0);
+  for (const t of S.txns) if ((t._class0 ?? t._class) === 'living' && (!BIZON() || isBizCat(t._cat) === biz) && t.date >= since && t._cat !== UNCAT && t._cat !== TRIP_OTHER) cnt.set(t._cat, (cnt.get(t._cat) || 0) + 1);
   for (const [id, k] of Object.entries(S.settings.picks || {})) if (CFG.cats.has(id)) cnt.set(id, (cnt.get(id) || 0) + k * 3);
-  return [...cnt.entries()].filter(([id]) => CFG.cats.has(id)).sort((a, b) => b[1] - a[1]).slice(0, n).map(([id]) => id);
+  return [...cnt.entries()].filter(([id]) => CFG.cats.has(id) && (!BIZON() || isBizCat(id) === biz)).sort((a, b) => b[1] - a[1]).slice(0, n).map(([id]) => id);
 }
 const ctile = (id, cls = '') => {
   const c = cat(id); if (!c) return '';
@@ -1052,10 +1065,10 @@ async function bulkApplyTx(id, makeDefault) {
   const sel = S.txns.filter(t => SEL.ids.has(t.id));
   if (!sel.length) { toast('Select some transactions first.'); return; }
   const byKey = new Map();
-  for (const t of sel) { if (!byKey.has(t._d.mkey)) byKey.set(t._d.mkey, []); byKey.get(t._d.mkey).push(t); }
+  for (const t of sel) { if (!byKey.has(t._okey)) byKey.set(t._okey, []); byKey.get(t._okey).push(t); }
   const defs = new Map(); // key -> sign
   if (makeDefault && id !== UNCAT) for (const [k, a] of byKey) if (a.length >= 2) defs.set(k, a.filter(t => t.cents < 0).length * 2 >= a.length ? 'o' : 'i');
-  const others = S.txns.filter(t => defs.has(t._d.mkey) && !SEL.ids.has(t.id) && !t.cat && t._cat !== id && defs.get(t._d.mkey) === (t.cents < 0 ? 'o' : 'i'));
+  const others = S.txns.filter(t => defs.has(t._okey) && !SEL.ids.has(t.id) && !t.cat && t._cat !== id && defs.get(t._okey) === (t.cents < 0 ? 'o' : 'i'));
   if (others.length) {
     const ex = new Map();
     for (const t of others) { const k = `${t._d.display}: ${catName(t._cat)}`; ex.set(k, (ex.get(k) || 0) + 1); }
@@ -1064,7 +1077,7 @@ async function bulkApplyTx(id, makeDefault) {
   }
   const now = new Date().toISOString();
   for (const [k, sign] of defs) S.overrides[k] = { cat: id, sign, created: now, via: 'bulk' };
-  for (const t of sel) { if (defs.has(t._d.mkey)) delete t.cat; else t.cat = id; }
+  for (const t of sel) { if (defs.has(t._okey)) delete t.cat; else t.cat = id; }
   SEL.ids.clear(); SEL.on = false;
   await persist();
   refresh();
@@ -1089,7 +1102,8 @@ async function bulkApplyReview(id) {
 }
 
 // ---------------------------------------------------------------- review
-function quick(onTrip) {
+function quick(onTrip, biz = false) {
+  if (biz) return mostUsed(6, true);
   const base = [...(onTrip ? [TRIP_OTHER] : []), 'food.dining', 'food.groceries'].filter(id => CFG.cats.has(id));
   return [...base, ...mostUsed(8).filter(id => !base.includes(id))].slice(0, onTrip ? 7 : 6);
 }
@@ -1108,9 +1122,9 @@ function vReview() {
   ${shown.map((grp, i) => {
     const onTrip = grp.txns.some(t => t._trip);
     return `<div class="q${RSEL.has(grp.key) ? ' sel' : ''}" data-q="${i}" data-key="${esc(grp.key)}">
-    <div class="top"><button class="tick" data-act="rsel" aria-label="Select ${esc(grp.display)}" aria-pressed="${RSEL.has(grp.key)}">${icon('check')}</button><div style="flex:1;min-width:0"><div class="merch">${esc(grp.display)}</div><div>${isPersonPay(grp.txns[0]) ? '' : webLink(grp.display, grp.txns[0]._d.town, 'sm')}</div><div class="muted small">${esc(grp.txns[0].type || (grp.kind === 'payment' ? 'Payment' : 'Purchase'))} · ${plural(grp.txns.length, 'transaction')} · ${grp.txns.length > 1 ? `${fdy(grp.txns[grp.txns.length - 1].date)} – ` : ''}${fdy(grp.txns[0].date)}${onTrip ? ` · on trip: ${esc(tripName(grp.txns.find(t => t._trip)._trip))}` : ''}</div></div><div class="amt">${money(grp.total)}</div></div>
+    <div class="top"><button class="tick" data-act="rsel" aria-label="Select ${esc(grp.display)}" aria-pressed="${RSEL.has(grp.key)}">${icon('check')}</button><div style="flex:1;min-width:0"><div class="merch">${esc(grp.display)}${bookOf(grp.key) === 'biz' ? ' <span class="tag biz">Business</span>' : ''}</div><div>${isPersonPay(grp.txns[0]) ? '' : webLink(grp.display, grp.txns[0]._d.town, 'sm')}</div><div class="muted small">${esc(grp.txns[0].type || (grp.kind === 'payment' ? 'Payment' : 'Purchase'))} · ${plural(grp.txns.length, 'transaction')} · ${grp.txns.length > 1 ? `${fdy(grp.txns[grp.txns.length - 1].date)} – ` : ''}${fdy(grp.txns[0].date)}${onTrip ? ` · on trip: ${esc(tripName(grp.txns.find(t => t._trip)._trip))}` : ''}</div></div><div class="amt">${money(grp.total)}</div></div>
     ${rvTxList(grp)}
-    <div class="ctiles">${quick(onTrip).map(id => ctile(id).replace('data-pickv', 'data-pick')).join('')}<button class="ctile more" data-act="pick-more">${icon('more')}<span>More…</span></button><button class="ctile more" data-act="rv-new">${icon('plus')}<span>New category</span></button></div>
+    <div class="ctiles">${quick(onTrip, bookOf(grp.key) === 'biz').map(id => ctile(id).replace('data-pickv', 'data-pick')).join('')}<button class="ctile more" data-act="pick-more">${icon('more')}<span>More…</span></button><button class="ctile more" data-act="rv-new">${icon('plus')}<span>New category</span></button></div>
     <div class="rule">${alwLine(grp.key, 'o')} · <button class="linkbtn" data-act="skip">Skip for now</button> · <button class="linkbtn" data-pick="${UNCAT}">Leave uncategorised</button></div>
   </div>`;
   }).join('')}
@@ -1125,7 +1139,7 @@ function guessCard(g) {
   return `<div class="card" id="guesses"><h2>Check these guesses (${g.length})</h2><div class="sub">Best guesses from the payee's name${g.some(x => x.why === 'ai') ? ' or from the AI' : ''}. They count in your totals now. Tap <b>Keep</b> when right, or <b>Change</b>.</div>
     ${hi.length ? `<button class="primary sm" data-act="guess-hi">Keep all high-confidence (${hi.length})</button>` : ''}
     <table style="margin-top:8px"><tbody>${g.slice(0, 80).map((grp, i) => `<tr data-g="${i}"><td>${esc(grp.display)}<div style="margin-top:3px">${chip(grp.cat)} <span class="conf ${grp.conf}">${CONF[grp.conf] || 'Maybe'}${grp.why === 'ai' ? ' · AI' : ''}</span></div><div class="muted small">${plural(grp.txns.length, 'transaction')} · ${fdy(grp.txns[0].date)}${isPersonPay(grp.txns[0]) ? '' : ` · ${webLink(grp.display, grp.txns[0]._d.town, 'sm')}`}</div>
-      <div class="gbtns"><button class="iconbtn" data-act="guess-ok">${icon('check')}Keep</button><button class="iconbtn" data-act="guess-change">Change</button></div></td><td class="n">${money(grp.total)}</td></tr>`).join('')}</tbody></table>
+      <div class="gbtns"><button class="iconbtn" data-act="guess-ok">${icon('check')}Keep</button><button class="iconbtn" data-act="guess-change">Change</button></div></td><td class="n">${grp.total < 0 ? '+' : ''}${money(Math.abs(grp.total))}</td></tr>`).join('')}</tbody></table>
     ${g.length > 80 ? `<p class="muted small">${g.length - 80} more after these.</p>` : ''}</div>`;
 }
 async function assignGroup(grp, id, always) {
@@ -1158,29 +1172,30 @@ function rvTxList(grp) {
     ${rows}${n > 40 ? `<div class="muted small">${n - 40} older transactions not shown.</div>` : ''}</details>`;
 }
 /** Transactions and payees a piece of "Always for" text would cover. */
-function matchInfo(text, sign) {
+function matchInfo(text, sign, book) {
   const T = norm(text);
   if (T.length < 3) return { T, short: true, n: 0, payees: [] };
   const pay = new Map();
   let n = 0;
   for (const t of S.txns) {
     if ((t.cents < 0 ? 'o' : 'i') !== sign || !(t._P.includes(T) || t._F.includes(T))) continue;
+    if (book && BIZON() && t._book !== book) continue; // household and business choices are kept apart
     n++;
-    const k = t._d.mkey;
+    const k = t._okey;
     if (!pay.has(k)) pay.set(k, { key: k, display: t._d.display, n: 0, mine: false, cat: t._cat });
     const x = pay.get(k); x.n++;
     if (['manual', 'override', 'history', 'confirmed'].includes(t._src)) x.mine = true;
   }
   return { T, n, payees: [...pay.values()].sort((a, b) => b.n - a.n) };
 }
-function alwText(key, sign) { return ALW.get(key + '|' + sign)?.text || key; }
+function alwText(key, sign) { return ALW.get(key + '|' + sign)?.text || key.replace(/^biz:/, ''); }
 function alwLine(key, sign) {
   const a = ALW.get(key + '|' + sign);
-  const m = a ? matchInfo(a.text, sign) : null;
+  const m = a ? matchInfo(a.text, sign, bookOf(key)) : null;
   return `<label><input type="checkbox" class="always" checked> Always for</label> <button class="linkbtn alwbtn" data-act="alw-edit" data-k="${esc(key)}" data-s="${sign}" title="Change the text">“${esc(alwText(key, sign))}” ${icon('edit')}</button>${m ? `<span class="tag">${plural(m.payees.length, 'payee')}</span>` : ''}`;
 }
 function alwInfoHtml(text, sign, key) {
-  const m = matchInfo(text, sign);
+  const m = matchInfo(text, sign, bookOf(key));
   if (m.short) return '<p class="small" style="color:var(--bad)">Enter at least 3 letters.</p>';
   const self = m.payees.some(p => p.key === key);
   const mine = m.payees.filter(p => p.mine);
@@ -1201,18 +1216,18 @@ function alwSheet(key, sign) {
 }
 /** Save an "Always for" text and give everything it matches a category. */
 async function applyMatch(text, sign, cat, also) {
-  const m = matchInfo(text, sign);
+  const m = matchInfo(text, sign, bookOfCat(cat));
   S.matches = (S.matches || []).filter(x => !(norm(x.text) === m.T && (x.sign || 'o') === sign));
   S.matches.push({ text: text.trim().toUpperCase(), cat, sign, created: new Date().toISOString() });
   let changed = 0;
   if (also) {
     const keys = new Set(m.payees.filter(p => p.mine).map(p => p.key));
     for (const k of keys) { S.overrides[k] = { cat, sign, created: new Date().toISOString(), via: 'match' }; changed++; }
-    for (const t of S.txns) if (keys.has(t._d.mkey) && (t.cents < 0 ? 'o' : 'i') === sign) delete t.cat;
+    for (const t of S.txns) if (keys.has(t._okey) && (t.cents < 0 ? 'o' : 'i') === sign) delete t.cat;
   }
   await persist();
   refresh();
-  const after = matchInfo(text, sign);
+  const after = matchInfo(text, sign, bookOfCat(cat));
   const kept = after.payees.filter(p => p.cat !== cat).length;
   toast(`“${esc(text.trim().toUpperCase())}” → ${esc(catName(cat))}: ${plural(after.n - after.payees.filter(p => p.cat !== cat).reduce((s, p) => s + p.n, 0), 'transaction')} from ${plural(after.payees.length - kept, 'payee')}${kept ? `. ${plural(kept, 'payee')} you chose before kept.` : '.'}`, 7000);
 }
@@ -1262,7 +1277,9 @@ function vTx() {
   const q = TF.q.trim().toLowerCase();
   const catOK = t => TF.cat === 'all' || (TF.cat === 'flag' ? !!t._flag : TF.cat.startsWith('g:') ? t._group === TF.cat.slice(2) : t._cat === TF.cat);
   const [tf, tt] = txBounds();
-  let list = S.txns.filter(t => t.pdate >= tf && t.pdate <= tt && (TF.acct === 'all' || t.acct === TF.acct) && catOK(t) &&
+  const bk = BIZON();
+  if (bk && TF.acct !== 'all' && (S.txns.find(t => t.acct === TF.acct)?._book || 'home') !== BOOK) TF.acct = 'all';
+  let list = S.txns.filter(t => t.pdate >= tf && t.pdate <= tt && (!bk || t._book === BOOK) && (TF.acct === 'all' || t.acct === TF.acct) && catOK(t) &&
     (TF.fees || TF.cat === 'fees.bank_fx' || t._cat !== 'fees.bank_fx') &&
     (!TF.trip || t._trip === TF.trip) && (!TF.oneoff || t._oneoff) &&
     (!q || (t._d.display + ' ' + (t.lines || []).join(' ') + ' ' + (t.cents / 100).toFixed(2) + ' ' + catName(t._cat) + ' ' + (t.note || '')).toLowerCase().includes(q)));
@@ -1271,8 +1288,8 @@ function vTx() {
   const sum = list.reduce((s, t) => s + t.cents, 0);
   const catLabel = TF.cat === 'all' ? 'All categories' : TF.cat === 'flag' ? 'Needs review' : TF.cat.startsWith('g:') ? TF.cat.slice(2) + ' (all)' : catName(TF.cat);
   const catCol = TF.cat.startsWith('g:') ? gColor(TF.cat.slice(2)) : CFG.cats.has(TF.cat) ? catColor(TF.cat) : '--accent';
-  const accts = Object.values(S.accounts);
-  return `<div class="filters">
+  const accts = Object.values(S.accounts).filter(a => !bk || bizSet().has(a.num) === (BOOK === 'biz'));
+  return `${bk ? `<div class="range-line" style="margin-bottom:8px">${bookSeg()}</div>` : ''}<div class="filters">
     <div class="searchbox">${icon('search')}<input type="search" data-tf="q" placeholder="Search payee, amount, note…" value="${esc(TF.q)}"></div>
     <button class="catbtn" data-act="tx-cat" style="--c:var(${catCol})">${CFG.cats.has(TF.cat) ? gIcon(cat(TF.cat).group) : TF.cat.startsWith('g:') ? gIcon(TF.cat.slice(2)) : icon('overview')}${esc(catLabel)}</button>
     ${S.trips.length && FEAT('trips') ? `<select data-tf="trip" aria-label="Trip"><option value="">Any trip or none</option>${S.trips.map(t => `<option value="${esc(t.id)}"${TF.trip === t.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}
@@ -1311,8 +1328,8 @@ function openTx(id) {
     </div>
     <div class="fieldlbl">Category</div><input type="hidden" id="tx-cat" value="${esc(t._cat)}"><div style="margin-top:4px"><button class="catbtn" id="tx-catbtn" data-act="tx-pickcat" style="--c:var(${catColor(t._cat)})">${gIcon(cat(t._cat)?.group)}${esc(catName(t._cat))}</button></div>
     <label class="fl chk"><input type="checkbox" id="tx-always"> Always use this category for this payee</label>
-    <div id="tx-alwbox" class="alwbox hidden"><label class="fl">Text to match (shorten it to cover more payees)<input type="text" id="tx-alwtext" value="${esc(t._d.mkey)}" autocomplete="off" maxlength="60" data-k="${esc(t._d.mkey)}" data-s="${t.cents < 0 ? 'o' : 'i'}"></label>
-      <div id="tx-alwinfo">${alwInfoHtml(t._d.mkey, t.cents < 0 ? 'o' : 'i', t._d.mkey)}</div>
+    <div id="tx-alwbox" class="alwbox hidden"><label class="fl">Text to match (shorten it to cover more payees)<input type="text" id="tx-alwtext" value="${esc(t._d.mkey)}" autocomplete="off" maxlength="60" data-k="${esc(t._okey)}" data-s="${t.cents < 0 ? 'o' : 'i'}"></label>
+      <div id="tx-alwinfo">${alwInfoHtml(t._d.mkey, t.cents < 0 ? 'o' : 'i', t._okey)}</div>
       <label class="fl chk"><input type="checkbox" id="tx-alwalso"> Also change ones I chose before</label></div>
     <label class="fl trip-only">Trip <select id="tx-trip"><option value="__auto"${autoTrip ? ' selected' : ''}>Automatic${autoTrip ? ` (${t._trip ? esc(tripName(t._trip)) : 'none'})` : ''}</option>
       <option value=""${!autoTrip && !t.trip ? ' selected' : ''}>Not on a trip</option>
@@ -1329,14 +1346,14 @@ async function saveTx(id) {
   const text = always ? $('#tx-alwtext').value.trim() : '';
   let match = false;
   if (always && newCat && norm(text) !== norm(t._d.mkey)) {
-    const m = matchInfo(text, sign);
-    if (m.short || !m.payees.some(p => p.key === t._d.mkey)) { $('#tx-alwinfo').innerHTML = alwInfoHtml(text, sign, t._d.mkey); $('#tx-alwtext').focus(); return; }
+    const m = matchInfo(text, sign, t._book);
+    if (m.short || !m.payees.some(p => p.key === t._okey)) { $('#tx-alwinfo').innerHTML = alwInfoHtml(text, sign, t._okey); $('#tx-alwtext').focus(); return; }
     match = true;
     delete t.cat;
   } else if (newCat && (newCat !== t._cat || always)) {
     if (always) {
-      S.overrides[t._d.mkey] = { cat: newCat, sign: t.cents < 0 ? 'o' : 'i', created: new Date().toISOString() };
-      for (const x of S.txns) if (x._d.mkey === t._d.mkey && x.cat && x.cat !== newCat) delete x.cat;
+      S.overrides[t._okey] = { cat: newCat, sign: t.cents < 0 ? 'o' : 'i', created: new Date().toISOString() };
+      for (const x of S.txns) if (x._okey === t._okey && x.cat && x.cat !== newCat) delete x.cat;
       delete t.cat;
     } else t.cat = newCat;
   }
@@ -1700,10 +1717,10 @@ function aiPayees(mode) {
   const unk = new Set(A.unknown.map(g => g.key));
   const g = new Map();
   for (const t of S.txns) {
-    const k = t._d.mkey;
-    if (!k || t._class === 'transfer' || t._d.kind === 'internal' || PERSON.test(k)) continue;
-    if (t.cents > 0 && !spentAt.has(k) && looksLikePerson(k)) continue;
-    if (t.cents < 0 && t._d.kind === 'payment' && looksLikePerson(k)) continue;
+    const m = t._d.mkey, k = t._okey; // business payees are sent as "biz:NAME"
+    if (!m || (t._class0 ?? t._class) === 'transfer' || t._d.kind === 'internal' || PERSON.test(m)) continue;
+    if (t.cents > 0 && !spentAt.has(m) && looksLikePerson(m)) continue;
+    if (t.cents < 0 && t._d.kind === 'payment' && looksLikePerson(m)) continue;
     if (mode === 'merge' && !(unk.has(k) || (t._src === 'guess' && !S.overrides[k]) || (t.cents > 0 && t._cat === OTHER_IN && t._src === 'none'))) continue;
     if (!g.has(k)) g.set(k, { key: k, n: 0, out: 0, inn: 0, ex: ((t.lines || []).join(' ') || t._d.display).replace(/\d[\d ]{3,}\d/g, '#') });
     const x = g.get(k); x.n++; if (t.cents < 0) x.out -= t.cents; else x.inn += t.cents;
@@ -1722,7 +1739,8 @@ About me: ${su.desc?.trim() || '(not given)'}
 Rules:
 - Two levels: Group and Category${mode === 'replace' ? '. Aim for 8–15 groups and 25–45 categories; fewer is better. Use plain names.' : '.'}
 - Each category is one of: essential (needed spending), discretionary (optional spending), income, capital (savings, investments, super, tax, loan principal; not spending).
-- Keep any business categories in groups whose names start with "Business".
+- Keep any business categories in groups whose names start with "Business".${BIZON() ? `
+- Payees whose key starts with "biz:" are from my business accounts: put them only in groups starting with "Business". Put all other payees only in groups that don't.` : ''}
 - A refund from a shop goes to that shop's spending category.
 - Give your best guess for every payee. If you don't recognise one, search the web for its name and town (from the example text) to find out what kind of business it is.
 - After each payee, say how sure you are: high (you know or found it), medium (a good guess), or low (a rough guess). Leave a payee out only if you have no idea at all.
@@ -1763,7 +1781,7 @@ function aiParse(text) {
     if (/^\W*payees\W*$/i.test(line)) { sec = 'p'; continue; }
     const m = /^(.+?)\s*(?:=>|->|→)\s*(.+)$/.exec(line);
     if (m && sec !== 'c') {
-      const key = clean2(m[1]).toUpperCase();
+      const key = clean2(m[1]).toUpperCase().replace(/^BIZ:\s*/, 'biz:');
       const [g, n, cf] = m[2].split(/\s*[|›>]\s*/);
       if (!req[key]) { bad++; continue; }
       conf[key] = /^\W*h/i.test(cf || '') ? 'high' : /^\W*l/i.test(cf || '') ? 'low' : 'medium';
@@ -1781,7 +1799,7 @@ function aiParse(text) {
   }
   return { cats, unplaced: [...unplaced], bad, placed, mode: aiMode(), conf };
 }
-function aiTxCount(keys) { const s = new Set(keys); return S.txns.filter(t => s.has(t._d.mkey)).length; }
+function aiTxCount(keys) { const s = new Set(keys); return S.txns.filter(t => s.has(t._okey)).length; }
 function vAI() {
   const su = SU(), P = su.preview, mode = aiMode();
   const num = (n, t) => `<div class="ainum">${n}</div><div class="aibody"><h3>${t}</h3>`;
@@ -1880,10 +1898,43 @@ function aiMoveSheet(key) {
 const FEATURES = [
   ['trips', 'Trips', 'Finds trips from where you spent and tags their spending, so you can see what holidays cost. Off: the Trips tab and trip tags are hidden; your trips are kept.'],
   ['accountant', 'Spreadsheet for your accountant', 'An Excel file of every transaction with its category, by financial year (Settings → Data).'],
+  ['business', 'Business accounts', 'Keeps a business’s accounts apart: their own Business categories, left out of household spending, Budget and tracking. Choose the accounts below.'],
 ];
+/** Account numbers marked as business (only when Business accounts is on). */
+const bizSet = () => new Set(FEAT('business') ? Object.values(S.accounts).filter(a => a.business).map(a => a.num) : []);
+const BIZON = () => bizSet().size > 0;
+const bookOf = k => (String(k).startsWith('biz:') ? 'biz' : 'home');
+const isBizCat = id => /^business/i.test(cat(id)?.group || '');
+const bookOfCat = id => (isBizCat(id) ? 'biz' : 'home');
+const hasBizCats = () => !!CFG && [...CFG.cats.values()].some(c => /^business/i.test(c.group));
+const OWNER = { draw: 'Owner drawings', in: 'Owner funds in' };
+let BOOK = 'home'; // which side Overview and Transactions show when there are business accounts
+function bookSeg() {
+  if (!BIZON()) return '';
+  return `<div class="seg" role="group" aria-label="Household or business">${[['home', 'Household'], ['biz', 'Business']].map(([v, l]) => `<button class="${BOOK === v ? 'on' : ''}" data-act="book" data-v="${v}">${l}</button>`).join('')}</div>`;
+}
+function bizAccountsHtml() {
+  if (!FEAT('business')) return '';
+  const accts = Object.values(S.accounts);
+  return `<div class="bizaccts"><div class="small"><b>Which accounts are the business's?</b></div>
+    ${accts.length ? accts.map(a => `<div class="setrow"><div>${esc(acctLabel(a))}</div><button class="switch" role="switch" aria-checked="${!!a.business}" data-act="acct-biz" data-n="${esc(a.num)}" aria-label="${esc(acctLabel(a))} is a business account"></button></div>`).join('') : '<p class="small muted">Load statements first; the accounts will show here.</p>'}
+    ${CFG && !hasBizCats() ? `<div class="setrow"><div>Business categories<div class="d">None yet. Add a standard set (sales, supplies, vehicle, phone, fees…) or make your own in a group starting with “Business”.</div></div><button class="iconbtn" data-act="biz-cats">Add</button></div>` : ''}</div>`;
+}
+/** A standard set of business categories, for a sole trader or small business. */
+function addBizCats() {
+  const c = (id, name) => ({ id: 'business.' + id, name, notes: '' });
+  const cfg = S.config;
+  cfg.taxonomy.income ||= {}; cfg.taxonomy.living ||= {};
+  cfg.taxonomy.income['Business income'] ||= [c('sales', 'Sales & fees'), c('other_income', 'Other business income')];
+  cfg.taxonomy.living['Business expenses'] ||= [c('stock', 'Stock & materials'), c('equipment', 'Equipment & tools'), c('vehicle', 'Vehicle & fuel'), c('phone', 'Phone & internet'),
+    c('software', 'Software & subscriptions'), c('premises', 'Rent & premises'), c('insurance', 'Business insurance'), c('accounting', 'Accounting & legal'), c('advertising', 'Advertising'),
+    c('wages', 'Wages & contractors'), c('travel', 'Business travel & meals'), c('fees', 'Bank & merchant fees'), c('office', 'Office supplies & postage'), c('other', 'Other business expenses')];
+  loadConfig();
+}
 function featuresCard(inSetup) {
   return `<div class="card">${inSetup ? '' : '<h2>Features</h2>'}<div class="sub">${inSetup ? 'Turn on the parts you want. You can change these any time in Settings → Features.' : 'Turn parts of the app on or off. Turning one off hides it; nothing is deleted.'}</div>
-    ${FEATURES.map(([k, t, d]) => `<div class="setrow"><div>${esc(t)}<div class="d">${esc(d)}</div></div><button class="switch" role="switch" aria-checked="${FEAT(k)}" data-act="feat" data-k="${k}" aria-label="${esc(t)}"></button></div>`).join('')}</div>`;
+    ${FEATURES.map(([k, t, d]) => `<div class="setrow"><div>${esc(t)}<div class="d">${esc(d)}</div></div><button class="switch" role="switch" aria-checked="${FEAT(k)}" data-act="feat" data-k="${k}" aria-label="${esc(t)}"></button></div>`).join('')}
+    ${bizAccountsHtml()}</div>`;
 }
 function vSettings() {
   const ov = Object.entries(S.overrides).sort((a, b) => a[0].localeCompare(b[0]));
@@ -1899,7 +1950,7 @@ function vSettings() {
     <div class="cats">${[...byGroup.entries()].map(([g, list]) => `<details><summary><b>${esc(g)}</b> <span class="muted small">${esc(list[0].cls)} · ${list.length}</span> <button class="linkbtn small" data-act="group-rename" data-group="${esc(g)}">rename</button></summary>
       ${list.map(c => `<div class="catline"><span>${esc(c.name)} <span class="muted small">${esc(c.id)}</span></span><span><button class="linkbtn small" data-act="cat-rename" data-id="${esc(c.id)}">rename</button>${!used.has(c.id) && !c.added ? ` · <button class="linkbtn small" data-act="cat-del" data-id="${esc(c.id)}">delete</button>` : ''}</span></div>`).join('')}</details>`).join('')}</div>` : ''}
     ${S.matches.length ? `<div class="setrow"><div>Your “Always for” texts (${S.matches.length})<div class="d">Each covers every payee whose statement text contains it. Your own payee choices and your spreadsheet come first. Tap ✕ to remove one.</div></div></div>
-    <div class="rules"><table><tbody>${S.matches.map((m, i) => `<tr><td>contains “${esc(m.text)}”${m.sign === 'i' ? ' <span class="tag">money in</span>' : ''}<div class="muted small">${plural(matchInfo(m.text, m.sign || 'o').payees.length, 'payee')}</div></td><td>${CFG ? chip(m.cat) : esc(m.cat)}</td><td class="n"><button class="iconbtn" data-act="del-match" data-i="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div class="rules"><table><tbody>${S.matches.map((m, i) => `<tr><td>contains “${esc(m.text)}”${m.sign === 'i' ? ' <span class="tag">money in</span>' : ''}<div class="muted small">${plural(matchInfo(m.text, m.sign || 'o', bookOfCat(m.cat)).payees.length, 'payee')}</div></td><td>${CFG ? chip(m.cat) : esc(m.cat)}</td><td class="n"><button class="iconbtn" data-act="del-match" data-i="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}</tbody></table></div>` : ''}
     <div class="setrow"><div>Your payee choices (${ov.length})<div class="d">Made with “Always”. They come before the rules in your file. Tap ✕ to remove one.</div></div></div>
     <div class="rules"><table><tbody>${ov.map(([k, o]) => `<tr><td>${esc(k)}${o.sign === 'i' ? ' <span class="tag">money in</span>' : ''}</td><td>${CFG ? chip(o.cat) : esc(o.cat)}</td><td class="n"><button class="iconbtn" data-act="del-ov" data-key="${esc(k)}" aria-label="Remove">✕</button></td></tr>`).join('') || '<tr><td class="muted">None yet.</td></tr>'}</tbody></table></div>
   </div>
@@ -2070,7 +2121,7 @@ function xpBounds() {
 }
 function xpDefaults() {
   const accts = Object.values(S.accounts);
-  if (!XP.acct || (XP.acct !== 'all' && !S.accounts[XP.acct])) XP.acct = accts.length === 1 ? accts[0].num : (accts.find(a => /business/i.test(`${a.nick} ${a.product}`))?.num || accts[0]?.num || 'all');
+  if (!XP.acct || (XP.acct !== 'all' && !S.accounts[XP.acct])) XP.acct = accts.length === 1 ? accts[0].num : (accts.find(a => a.business && FEAT('business'))?.num || accts.find(a => /business/i.test(`${a.nick} ${a.product}`))?.num || accts[0]?.num || 'all');
   if (!XP.range) {
     const fys = xpFys();
     const [y, m] = A.last.split('-').map(Number);
@@ -2122,7 +2173,7 @@ function xpBuild() {
     const v = t.cents / 100;
     rows.push([{ date: t.date }, acctLabel(S.accounts[t.acct] || { num: t.acct, product: 'Account' }), t._d.display, t._full || (t.lines || []).join(' '),
       v > 0 ? { v, s: 'money' } : null, v < 0 ? { v: -v, s: 'money' } : null, { v, s: 'money' }, t.balance != null ? { v: t.balance / 100, s: 'money' } : null,
-      CLASS_LABEL[t._class] || t._class || '', c?.group || '', c?.name || catName(t._cat), t._trip ? tripName(t._trip) : '', t._oneoff ? 'Yes' : '', t.note || '']);
+      CLASS_LABEL[(t._class0 ?? t._class)] || (t._class0 ?? t._class) || '', c?.group || '', t._owner ? OWNER[t._owner] : c?.name || catName(t._cat), t._trip ? tripName(t._trip) : '', t._oneoff ? 'Yes' : '', t.note || '']);
   }
   const txSheet = { name: 'Transactions', rows, widths: [11, 22, 30, 60, 12, 12, 12, 13, 14, 16, 30, 22, 8, 30], freeze: 1, filter: `A1:N${N}` };
   // Summary: one line per category, formulas over the Transactions sheet (cached values included)
@@ -2138,7 +2189,7 @@ function xpBuild() {
   for (const cls of CLASS_ORDER) {
     const lines = new Map();
     for (const t of tx) {
-      if (t._class !== cls) continue;
+      if ((t._class0 ?? t._class) !== cls) continue;
       const c = cat(t._cat);
       const k = `${c?.group || ''}|${c?.name || catName(t._cat)}`;
       if (!lines.has(k)) lines.set(k, { g: c?.group || '', n: c?.name || catName(t._cat), cnt: 0, inn: 0, out: 0 });
@@ -2355,7 +2406,7 @@ document.addEventListener('click', async e => {
       case 'alw-reset': ALW.delete(el.dataset.k + '|' + el.dataset.s); closeSheet(); render(); return;
       case 'alw-save': {
         const text = $('#alw-text').value.trim(), k = el.dataset.k, sg = el.dataset.s;
-        const m = matchInfo(text, sg);
+        const m = matchInfo(text, sg, bookOf(k));
         if (m.short || !m.payees.some(p => p.key === k)) { $('#alw-info').innerHTML = alwInfoHtml(text, sg, k); return; }
         if (norm(text) === norm(k)) ALW.delete(k + '|' + sg); else ALW.set(k + '|' + sg, { text, also: $('#alw-also').checked });
         closeSheet(); render(); return;
@@ -2364,7 +2415,7 @@ document.addEventListener('click', async e => {
       case 'pick-all': PK.all = true; drawPicker(); return;
       case 'pick-more': {
         const q = el.closest('.q'); const grp = A.unknown[+q.dataset.q];
-        const id = await pickCategory({ title: grp.display, suggest: quick(grp.txns.some(t => t._trip)) });
+        const id = await pickCategory({ title: grp.display, suggest: quick(grp.txns.some(t => t._trip), bookOf(grp.key) === 'biz') });
         if (id) return assignGroup(grp, id, q.querySelector('.always').checked);
         return;
       }
@@ -2412,6 +2463,15 @@ document.addEventListener('click', async e => {
         if (v === '' || isNaN(n)) delete S.budget.set[id]; else S.budget.set[id] = Math.round(n * 100);
         await persist(); render(); return;
       }
+      case 'book': BOOK = el.dataset.v; SEL.on = false; SEL.ids.clear(); render(); return;
+      case 'acct-biz': {
+        const a = S.accounts[el.dataset.n];
+        a.business = !a.business;
+        if (a.business && !hasBizCats()) addBizCats();
+        await persist(); refresh();
+        toast(`${esc(acctLabel(a))}: ${a.business ? 'business account. Its spending is kept apart from household.' : 'household account.'}`, 5000); return;
+      }
+      case 'biz-cats': addBizCats(); await persist(); refresh(); toast('Business categories added. Rename or add more in Settings → Your categories.', 5000); return;
       case 'feat': {
         const k = el.dataset.k;
         S.settings.features[k] = !FEAT(k);
