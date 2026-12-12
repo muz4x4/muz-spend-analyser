@@ -37,12 +37,14 @@ CSV with the columns `date, account, amount, description, category_id, trip_id`.
 
 ## Privacy and security model
 
-- All processing happens on your device. No data is uploaded anywhere, and the app makes no network requests apart from loading itself.
+- All processing happens on your device. There is no server or account. No data is uploaded anywhere; the only network use is the app loading and updating its own code from GitHub Pages. A Content Security Policy (`connect-src 'self'`) blocks requests to any other site.
+- Works offline once installed (service worker cache).
 - PDFs are read and then discarded. Only the extracted transactions are kept.
 - Stored data is encrypted with AES-256-GCM (Web Crypto). The key is protected by your passphrase (PBKDF2, 600,000 iterations), and optionally by Face ID or Touch ID. Backup files are encrypted too.
 - By default the app opens without the passphrase on the device it was set up on ("lock off"). The data key is then also wrapped by a non-extractable device key kept in the browser's storage, so the device lock screen is the protection. Anyone who can use the unlocked device can open the app. Turn the passphrase lock back on in Settings → Security (with optional auto-lock).
 - Encryption at rest protects stored files and backups taken off the device without the passphrase. It does not protect against malware or a keylogger on an unlocked device.
 - If you forget your passphrase, the data cannot be recovered. Export encrypted backups from Settings.
+- Not encrypted: the accountant spreadsheet and the exported categories file. "Search the web" sends a payee name to Google; "Sort with AI" copies payee names (no amounts, dates or account numbers) to the clipboard for you to paste.
 
 ## Disclaimer
 
