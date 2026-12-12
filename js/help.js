@@ -86,6 +86,7 @@ export const HELP = [
 <ul>
 <li><b>Skip for now</b> hides a payee until next time. <b>Leave uncategorised</b> stops asking.</li>
 <li>Untick <b>Always for …</b> to change only these transactions, not the payee.</li>
+<li><b>Check these guesses:</b> not sure what a payee is? Tap <b>Show transactions</b> under it to see each date, amount, the full statement text and the account (the full text often names the business or town). Tap a transaction for all its details, or <b>Search the web</b>.</li>
 </ul>
 <p><b>Check these guesses.</b> When a payee isn't known, the app makes a best guess from its name (a word like <i>Bakery</i>, <i>Tyres</i> or <i>Caltex</i>), or uses the AI's answer. Guesses count in your totals straight away, marked <b>Likely</b>, <b>Maybe</b> or <b>Unsure</b> (and <b>AI</b> if the AI made it).</p>
 <ul>
@@ -103,7 +104,7 @@ export const HELP = [
 <figure><img src="help/ai-copy.png" alt="The describe box and the Copy request button, highlighted" loading="lazy" width="585" height="747"></figure>
 <ol start="3">
 <li>Copy the AI's whole reply, paste it into the app and tap <b>Check suggestions</b>.</li>
-<li>Check the list. Nothing changes until you tap <b>Apply</b>.</li>
+<li>Check the list. Open a category to see its payees; tap <b>Show transactions</b> under a payee to see its dates, amounts and full statement text, and tap one for all its details. Nothing changes until you tap <b>Apply</b>.</li>
 <li>The AI's answers become <b>best guesses</b>: they count straight away and wait in <b>Review → Check these guesses</b> for you to keep or change. Tap <b>Keep all high-confidence</b> for the ones the AI was sure of.</li>
 </ol>
 <figure><img src="help/ai-preview.png" alt="Suggested categories with a type label and a Move link highlighted" loading="lazy" width="585" height="870"><figcaption>× deletes a category; its payees go to Review.</figcaption></figure>
