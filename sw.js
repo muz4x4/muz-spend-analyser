@@ -1,11 +1,12 @@
 // Service worker: caches the app so it opens offline. Never sees your data.
 // Bump VERSION with every release so devices pick up the new files.
-const VERSION = '0.6.1';
+const VERSION = '0.7.0';
 const CACHE = 'muz-spend-' + VERSION;
 const ASSETS = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/store.js', 'js/parser.js', 'js/engine.js', 'js/merchants.js', 'js/icons.js', 'js/xlsx.js', 'js/help.js',
   'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
+  'help/setup-steps.png', 'help/ai-copy.png', 'help/ai-preview.png',
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(a => new Request(a, { cache: 'reload' })))));
