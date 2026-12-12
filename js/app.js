@@ -11,7 +11,7 @@ import { HELP } from './help.js';
 import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
 import { makeGuesser } from './guess.js';
 
-export const VERSION = '0.11.4';
+export const VERSION = '0.11.5';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -85,7 +85,7 @@ function blank() {
   return {
     schema: SCHEMA, appVersion: VERSION, accounts: {}, statements: [], txns: [],
     config: null, labels: [], labelsInfo: null, overrides: {}, matches: [], guesses: {}, trips: [],
-    settings: { autoLock: 5, notTrips: [], nicknames: {}, lastBackup: null, setup: { done: false }, features: { trips: false, accountant: false, business: false }, home: null, usual: [], trip: { km: 100, days: 2, near: 30 } },
+    settings: { autoLock: 5, notTrips: [], nicknames: {}, lastBackup: null, setup: { done: false }, features: { trips: false, accountant: false, business: false }, home: null, usual: [], trip: { km: 100, days: 2, near: 30, gap: 5 }, inPerson: {} },
   };
 }
 // Upgrades data saved by older versions. Add a step here whenever the schema changes.
@@ -133,12 +133,34 @@ function guesser() {
   if (GUESS.cfg !== CFG) GUESS = { cfg: CFG, fn: CFG ? makeGuesser(CFG.cats, CFG.tripTag.never) : null };
   return GUESS.fn;
 }
+// In person: spending in these categories near home shows you were home, so it ends a trip.
+// Bills, subscriptions and online shopping never do. Starting values come from the category's name.
+const IN_PERSON = /fuel|petrol|grocer|supermarket|dining|cafe|coffee|takeaway|restaurant|alcohol|liquor|bottle|pharmac|chemist|medical|doctor|hardware|haircut|barber|hairdress/i;
+const canInPerson = id => cat(id)?.cls === 'living';
+const inPersonDefault = id => { const c = cat(id); return !!c && IN_PERSON.test(`${c.name} ${c.id}`); };
+const inPerson = id => canInPerson(id) && (S.settings.inPerson?.[id] ?? inPersonDefault(id));
+const ipTag = id => `<button class="kind ip${inPerson(id) ? ' on' : ''}" data-act="inperson" data-id="${esc(id)}" aria-label="${esc(catName(id))}: ${inPerson(id) ? 'in person' : 'not in person'}. Tap to change.">${inPerson(id) ? 'in person' : 'not in person'}</button>`;
+const tripOpts = () => { const T = S.settings.trip; return { far: T.km, minDays: T.days, near: T.near, maxGap: T.gap || 5, isHome: t => t._d?.kind === 'card' && inPerson(t._cat) }; };
+/** Saved trips that look like one trip now: found as one stretch away that overlaps two or more of them. */
+function tripJoins() {
+  if (!CFG || !FEAT('trips') || !placesReady() || !S.settings.home) return [];
+  const no = new Set(S.settings.notJoins || []), out = [], seen = new Set();
+  for (const f of findTrips(S.txns, tripOpts())) {
+    const ov = S.trips.filter(tr => tr.start && tr.end && tr.start <= f.end && tr.end >= f.start).sort((a, b) => (a.start < b.start ? -1 : 1));
+    if (ov.length < 2) continue;
+    const key = ov.map(t => t.id).join('+');
+    if (no.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ key, ids: ov.map(t => t.id), names: ov.map(t => t.name), start: ov[0].start, end: ov.reduce((m, t) => (t.end > m ? t.end : m), ov[0].end) });
+  }
+  return out;
+}
 /** Trips found from where you spent, not yet a trip and not turned down. */
 function tripSuggestions() {
   if (!CFG || !FEAT('trips')) return [];
   if (!placesReady() || !S.settings.home) return suggestTrips(S, CFG);
-  const T = S.settings.trip, no = new Set(S.settings.notTrips || []);
-  return findTrips(S.txns, { far: T.km, minDays: T.days, near: T.near })
+  const no = new Set(S.settings.notTrips || []);
+  return findTrips(S.txns, tripOpts())
     .filter(s => !no.has(s.start) && !S.trips.some(tr => tr.start && tr.start <= s.end && tr.end >= s.start))
     .map(s => ({ ...s, name: `${s.name} ${MON[+s.start.slice(5, 7) - 1]} ${s.start.slice(0, 4)}` }));
 }
@@ -166,7 +188,7 @@ function refresh() {
   const liv = [...gTot.entries()].sort((a, b) => b[1] - a[1]).map(([g]) => g);
   if (CFG) for (const c of CFG.cats.values()) if (c.cls === 'living' && !liv.includes(c.group)) liv.push(c.group);
   const gColor = new Map(liv.map((g, i) => [g, `--s${(i % 8) + 1}`]));
-  A = { matched: res.matched, recurring, unknown, guesses, gColor, first: dates[0], last: dates[dates.length - 1], suggestions: tripSuggestions() };
+  A = { matched: res.matched, recurring, unknown, guesses, gColor, first: dates[0], last: dates[dates.length - 1], suggestions: tripSuggestions(), joins: tripJoins() };
   const n = unknown.length + guesses.length;
   const b = $('#badge');
   b.textContent = n;
@@ -680,6 +702,7 @@ function vCat() {
   return `<div class="pagehead" style="--c:var(${gColor(group)})"><button class="back" data-act="cat-back" aria-label="Back">${icon('back')}</button><span class="gi">${gIcon(group)}</span>
       <div><div class="crumb">${isG ? 'Group' : `<button class="linkbtn" data-open="group" data-id="${esc(group)}">${esc(group)}</button>`}</div><h1>${esc(name)}</h1></div></div>
     ${!isG && hasFlex(CP.id) ? `<div class="countsas">Counts as <b>${FLEXWORD[flexState(CP.id)]}</b> · <button class="linkbtn" data-act="flex" data-id="${esc(CP.id)}">change</button>${S.budget?.saved && isFlexible(CP.id) ? `<br>${bcHidden().has(CP.id) ? `Hidden from Budget check · <button class="linkbtn" data-act="bc-show" data-id="${esc(CP.id)}">show</button>` : `Shown in Budget check · <button class="linkbtn" data-act="bc-hide" data-id="${esc(CP.id)}">hide</button>`}` : ''}</div>` : ''}
+    ${!isG && FEAT('trips') && canInPerson(CP.id) ? `<div class="countsas">In person: <b>${inPerson(CP.id) ? 'yes' : 'no'}</b> · <button class="linkbtn" data-act="inperson" data-id="${esc(CP.id)}">change</button><br><span class="small">${inPerson(CP.id) ? 'Spending here near home ends a trip.' : 'Spending here never ends a trip.'}</span></div>` : ''}
     ${periodChips()}
     <div class="grid g4">
       <div class="card tile" style="--c:var(${gColor(group)})"><div class="lbl"><span class="dot"></span>Total</div><div class="val">${share ? pct(total, livingAll) : money(total, 0)}</div><div class="delta">${share ? 'of all spending' : `${pct(total, livingAll)} of all spending`}</div></div>
@@ -1398,7 +1421,7 @@ function vTx() {
   return `${bk ? `<div class="range-line" style="margin-bottom:8px">${bookSeg()}</div>` : ''}<div class="filters">
     <div class="searchbox">${icon('search')}<input type="search" data-tf="q" placeholder="Search payee, amount, note…" value="${esc(TF.q)}"></div>
     <button class="catbtn" data-act="tx-cat" style="--c:var(${catCol})">${CFG.cats.has(TF.cat) ? gIcon(cat(TF.cat).group) : TF.cat.startsWith('g:') ? gIcon(TF.cat.slice(2)) : icon('overview')}${esc(catLabel)}</button>
-    ${S.trips.length && FEAT('trips') ? `<select data-tf="trip" aria-label="Trip"><option value="">Any trip or none</option>${S.trips.map(t => `<option value="${esc(t.id)}"${TF.trip === t.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}
+    ${S.trips.length && FEAT('trips') ? `<span class="selx${TF.trip ? ' has' : ''}"><select data-tf="trip" aria-label="Trip"><option value="">Any trip or none</option>${S.trips.map(t => `<option value="${esc(t.id)}"${TF.trip === t.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>${TF.trip ? '<button class="clrx" data-act="tf-trip-clear" aria-label="Clear trip">×</button>' : ''}</span>` : ''}
   </div>
   <div class="chips" role="group" aria-label="Period" style="margin-bottom:8px">${[['tm', 'This month'], ['lm', 'Last month'], ['1m', '1 month'], ['3m', '3 months'], ['6m', '6 months'], ['12m', '12 months'], ['all', 'All'], ['custom', 'Dates…']].map(([v, l]) => `<button class="chipbtn${TF.range === v ? ' on' : ''}" data-tset="range" data-v="${v}">${l}</button>`).join('')}</div>
   ${TF.range === 'custom' ? `<div class="custom-dates" style="margin-bottom:8px"><label class="small muted">From <input type="date" data-tfd="from" value="${tf}" min="${A.first}" max="${A.last}"></label><label class="small muted">To <input type="date" data-tfd="to" value="${tt}" min="${A.first}" max="${A.last}"></label></div>` : ''}
@@ -1510,13 +1533,20 @@ function homeCard(inSetup) {
     <div class="setrow"><div><b>${h ? esc(placeName(h)) : 'Not set'}</b><div class="d">${h?.guessed ? 'Guessed from where you spend most often. Check it.' : h ? 'Your home' : 'Load statements, or choose it yourself.'}</div></div>
       <span>${h?.guessed ? '<button class="primary sm" data-act="home-ok">That’s right</button> ' : ''}<button class="iconbtn" data-act="home-change">Change</button></span></div>
     ${us.map((u, i) => `<div class="setrow"><div><b>${esc(placeName(u))}</b><div class="d">Another usual place (not a trip)</div></div><button class="iconbtn" data-act="usual-del" data-i="${i}">Remove</button></div>`).join('')}
-    <div class="setrow"><div><b>A trip is</b><div class="d">Spending ${T.km} km or more from home on ${T.days} or more days</div></div><button class="iconbtn" data-act="trip-rules">Change</button></div>
+    <div class="setrow"><div><b>A trip is</b><div class="d">Spending ${T.km} km or more from home (or overseas) on ${T.days} or more days. It ends when you spend near home in an in-person category, or after ${T.gap || 5} days with no spending away.</div></div><button class="iconbtn" data-act="trip-rules">Change</button></div>
     <p class="small"><button class="linkbtn" data-act="usual-add">+ Add another usual place</button> <span class="muted">such as a holiday house or a town you work in</span></p></div>`;
+}
+function tripJoinCard() {
+  const J = A.joins || [];
+  if (!J.length) return '';
+  return `<div class="card"><h2>Join these trips? (${J.length})</h2><div class="sub">You didn't come home in between (no in-person spending near home, and fewer than ${S.settings.trip.gap || 5} days without spending away), so these look like one trip.</div>
+    ${J.map((j, i) => `<div class="setrow" data-jn="${i}"><div><b>${j.names.map(esc).join(' + ')}</b><div class="d">As one trip: ${fdy(j.start)} – ${fdy(j.end)} · ${plural(dayNum(j.end) - dayNum(j.start) + 1, 'day')}. Keeps the name “${esc(j.names[0])}”; change it with Edit.</div></div>
+      <span><button class="primary sm" data-act="join-ok">Join</button> <button class="iconbtn" data-act="join-no">Keep separate</button></span></div>`).join('')}</div>`;
 }
 function tripSuggestCard() {
   const sg = A.suggestions;
-  if (!sg.length) return '';
-  return `<div class="card"><h2>Possible trips (${sg.length})</h2><div class="sub">Days of card spending ${placesReady() && S.settings.home ? `${S.settings.trip.km} km or more from home` : 'away from your usual places'}. Nothing is tagged until you say OK.</div>
+  if (!sg.length) return tripJoinCard();
+  return `${tripJoinCard()}<div class="card"><h2>Possible trips (${sg.length})</h2><div class="sub">Days of card spending ${placesReady() && S.settings.home ? `${S.settings.trip.km} km or more from home` : 'away from your usual places'}. Nothing is tagged until you say OK.</div>
     ${sg.map((x, i) => `<div class="setrow" data-sg="${i}"><div><b>${esc(x.name)}</b><div class="d">${fdy(x.start)} – ${fdy(x.end)} · ${plural(x.days || dayNum(x.end) - dayNum(x.start) + 1, 'day')}${x.spend ? ` · ${money(x.spend, 0)} away` : ''}${x.towns?.length > 2 ? ` · ${esc(x.towns.slice(2, 6).join(', '))}` : ''}</div></div>
       <span><button class="primary sm" data-act="sg-ok">OK</button> <button class="iconbtn" data-act="sg-change">Change</button> <button class="iconbtn" data-act="sg-no">Not a trip</button></span></div>`).join('')}</div>`;
 }
@@ -1541,7 +1571,9 @@ function tripRulesSheet() {
     <label class="fl">At least this far from home (km) <input type="number" id="tr-km" min="20" max="2000" step="10" value="${T.km}"></label>
     <label class="fl">On at least this many days <input type="number" id="tr-days" min="1" max="14" value="${T.days}"></label>
     <label class="fl">First and last day: at least (km) <input type="number" id="tr-near" min="5" max="500" step="5" value="${T.near}"></label>
+    <label class="fl">A trip ends after this many days with no spending away <input type="number" id="tr-gap" min="1" max="30" value="${T.gap || 5}"></label>
     <p class="small muted">The first and last day count the drive there and back, such as fuel and lunch on the way. Phone, internet and other regular bills are never part of a trip.</p>
+    <p class="small muted">A trip also ends when you spend near home (within ${T.near} km) in an <b>in-person</b> category, such as fuel or groceries. Bills, subscriptions and online shopping never end a trip. Choose which categories are in person in Settings → Your categories. Spending overseas always counts as away.</p>
     <div class="btns"><button class="iconbtn" data-act="close-sheet">Cancel</button><button class="primary" data-act="trip-rules-save">Save</button></div>`);
 }
 function tripForm(tr = {}) {
@@ -1663,6 +1695,33 @@ async function readPdf(file, stage) {
     task.destroy().catch(() => {});
   }
 }
+
+/** Things other than transactions that use a category (payee choices, texts, rules, budget). */
+function catRefs(id) {
+  const c = S.config || {};
+  return Object.values(S.overrides).some(o => o.cat === id) || (S.matches || []).some(m => m.cat === id) || Object.values(S.guesses || {}).some(g => g.cat === id) ||
+    (c.rules || []).some(r => r.category_id === id) || S.labels.some(l => l.cat === id) || S.budget?.set?.[id] != null;
+}
+/** Move everything that uses category `from` to category `to`, so `from` can be deleted. */
+function moveCat(from, to) {
+  for (const o of Object.values(S.overrides)) if (o.cat === from) o.cat = to;
+  for (const m of S.matches || []) if (m.cat === from) m.cat = to;
+  for (const g of Object.values(S.guesses || {})) if (g.cat === from) g.cat = to;
+  for (const t of S.txns) if (t.cat === from) t.cat = to;
+  for (const l of S.labels) if (l.cat === from) l.cat = to;
+  const c = S.config;
+  for (const r of [...(c.rules || []), ...(c.fallback_rules || []), ...(c.oneoff_rules || [])]) { if (r.category_id === from) r.category_id = to; if (r.cat === from) r.cat = to; }
+  const tt = c.trip_tagging;
+  if (tt?.never_tag_categories) tt.never_tag_categories = [...new Set(tt.never_tag_categories.map(x => (x === from ? to : x)))];
+  for (const r of c.rollups || []) for (const k of ['includes', 'excludes']) if (r[k]) r[k] = [...new Set(r[k].map(x => (x === from ? to : x)))];
+  const set = S.budget?.set;
+  if (set && set[from] != null) { if (cat(to)?.cls === 'living') set[to] = (set[to] || 0) + set[from]; delete set[from]; } // only spending has a budget
+  if (S.settings.bcHide) S.settings.bcHide = S.settings.bcHide.filter(x => x !== from);
+  if (S.settings.inPerson) delete S.settings.inPerson[from];
+}
+/** Categories whose names say investment or trading but aren't Capital, so they count as spending or income. */
+const CAP_RE = /invest|\btrad(e|es|ing)\b|\bshares?\b|\bstocks?\b|crypto|bitcoin|\betfs?\b|\bsuper\b|superannuation|brokerage/i;
+const capWrong = () => (CFG ? [...CFG.cats.values()].filter(c => c.cls !== 'capital' && c.cls !== 'transfer' && CAP_RE.test(`${c.name} ${c.id} ${c.group}`)) : []);
 
 // Search boxes that filter a list in place (Settings → payee choices and "Always for" texts).
 const LQ = {};
@@ -2149,6 +2208,14 @@ function addBizCats() {
     c('wages', 'Wages & contractors'), c('travel', 'Business travel & meals'), c('fees', 'Bank & merchant fees'), c('office', 'Office supplies & postage'), c('other', 'Other business expenses')];
   loadConfig();
 }
+function tripSettingsCard() {
+  if (!FEAT('trips') || !CFG) return '';
+  const T = S.settings.trip;
+  const ip = [...CFG.cats.values()].filter(c => inPerson(c.id));
+  return `<div class="card"><h2>Trips</h2>
+    <div class="setrow"><div>What counts as a trip<div class="d">${T.km} km or more from home (or overseas) on ${T.days} or more days. Ends after ${T.gap || 5} days with no spending away, or when you spend near home (within ${T.near} km) in an in-person category.</div></div><button class="iconbtn" data-act="trip-rules">Change</button></div>
+    <div class="setrow"><div>In-person categories (${ip.length})<div class="d">${ip.length ? ip.map(c => esc(c.name)).join(', ') : 'None'}. Change them below in Your categories (tap <b>in person</b> / <b>not in person</b>).</div></div></div></div>`;
+}
 function featuresCard(inSetup) {
   return `<div class="card">${inSetup ? '' : '<h2>Features</h2>'}<div class="sub">${inSetup ? 'Turn on the parts you want. You can change these any time in Settings → Features.' : 'Turn parts of the app on or off. Turning one off hides it; nothing is deleted.'}</div>
     ${FEATURES.map(([k, t, d]) => `<div class="setrow"><div>${esc(t)}<div class="d">${esc(d)}</div></div><button class="switch" role="switch" aria-checked="${FEAT(k)}" data-act="feat" data-k="${k}" aria-label="${esc(t)}"></button></div>`).join('')}
@@ -2159,15 +2226,17 @@ function vSettings() {
   const byGroup = new Map();
   if (CFG) for (const c of CFG.cats.values()) { if (!byGroup.has(c.group)) byGroup.set(c.group, []); byGroup.get(c.group).push(c); }
   const used = new Set(S.txns.map(t => t._cat));
-  return `${featuresCard()}<div class="card"><h2>Categories</h2>
+  const cw = capWrong();
+  return `${featuresCard()}${tripSettingsCard()}<div class="card"><h2>Categories</h2>
+    ${cw.length ? `<div class="note"><span>⚠️ ${cw.length === 1 ? 'This looks' : 'These look'} like investments or trading but ${cw.length === 1 ? "isn't" : "aren't"} Capital, so ${cw.length === 1 ? 'it counts' : 'they count'} as ${[...new Set(cw.map(c => (c.cls === 'living' ? 'spending' : c.cls)))].join(' or ')}: <b>${cw.map(c => esc(c.name)).join(', ')}</b>. To fix: tap <b>+ Add category</b> and add one as <b>Capital</b>, then delete ${cw.length === 1 ? 'this one' : 'these'} and move ${cw.length === 1 ? 'its' : 'their'} transactions to it.</span></div>` : ''}
     ${CFG ? `<div class="setrow"><div>Categories file<div class="d">Version ${esc(S.config.version || '—')} · ${CFG.cats.size} categories · ${CFG.rules.length} rules · ${S.trips.length} trips</div></div>
       <span><button class="iconbtn" data-act="import-config">Replace</button> <button class="iconbtn" data-act="export-config">Export</button></span></div>` : `<div class="setrow"><div>Categories file<div class="d">None yet</div></div><span><button class="primary sm" data-act="import-config">Import</button> <button class="iconbtn" data-act="basic-config">Use basic set</button></span></div>`}
     <div class="setrow"><div>Transaction spreadsheet<div class="d">${S.labels.length ? `${plural(S.labels.length, 'row')} · ${A.matched.toLocaleString('en-AU')} matched` : 'None'}. Sets past transactions to the categories and trips you agreed.</div></div>
       <span><button class="iconbtn" data-act="import-labels">${S.labels.length ? 'Replace' : 'Import'}</button>${S.labels.length ? ' <button class="iconbtn" data-act="del-labels">Remove</button>' : ''}</span></div>
-    ${CFG ? `<div class="setrow"><div>Your categories<div class="d">Groups and categories. Rename, or add new ones. A category in use cannot be deleted. Tap <b>essential</b> or <b>discretionary</b> to change how a spending category counts.</div></div><span class="sbtns" style="margin:0"><button class="iconbtn" data-go="ai">Sort with AI</button><button class="iconbtn" data-act="cat-add">+ Add category</button></span></div>
+    ${CFG ? `<div class="setrow"><div>Your categories<div class="d">Groups and categories. Rename, add or delete (a category in use asks where its transactions should go). A category's type (spending, income, capital) is set when you add it. Tap <b>essential</b> or <b>discretionary</b> to change how a spending category counts.</div></div><span class="sbtns" style="margin:0"><button class="iconbtn" data-go="ai">Sort with AI</button><button class="iconbtn" data-act="cat-add">+ Add category</button></span></div>
     <div class="cats">${[...byGroup.entries()].map(([g, list]) => `<details><summary><b>${esc(g)}</b> <span class="muted small">${esc(list[0].cls)} · ${list.length}</span> <button class="linkbtn small" data-act="group-rename" data-group="${esc(g)}">rename</button></summary>
       ${list.some(c => hasFlex(c.id)) ? `<div class="catline muted small"><span>Make all in this group</span><span><button class="linkbtn small" data-act="flex-group" data-group="${esc(g)}" data-v="e">essential</button> · <button class="linkbtn small" data-act="flex-group" data-group="${esc(g)}" data-v="d">discretionary</button></span></div>` : ''}
-      ${list.map(c => `<div class="catline"><span>${esc(c.name)} <span class="muted small">${esc(c.id)}</span>${hasFlex(c.id) ? ' ' + flexTag(c.id) : ''}</span><span><button class="linkbtn small" data-act="cat-rename" data-id="${esc(c.id)}">rename</button>${!used.has(c.id) && !c.added ? ` · <button class="linkbtn small" data-act="cat-del" data-id="${esc(c.id)}">delete</button>` : ''}</span></div>`).join('')}</details>`).join('')}</div>` : ''}
+      ${list.map(c => `<div class="catline"><span>${esc(c.name)} <span class="muted small">${esc(c.id)}</span>${hasFlex(c.id) ? ' ' + flexTag(c.id) : ''}${FEAT('trips') && canInPerson(c.id) ? ' ' + ipTag(c.id) : ''}</span><span><button class="linkbtn small" data-act="cat-rename" data-id="${esc(c.id)}">rename</button>${!c.added ? ` · <button class="linkbtn small" data-act="cat-del" data-id="${esc(c.id)}">delete</button>` : ''}</span></div>`).join('')}</details>`).join('')}</div>` : ''}
     ${S.matches.length ? `<div class="setrow"><div>Your “Always for” texts (${S.matches.length})<div class="d">Each covers every payee whose statement text contains it. Your own payee choices and your spreadsheet come first. Tap ✕ to remove one.</div></div></div>
     ${listSearch('mlist', 'Search texts or categories', S.matches.length)}
     <div class="rules"><table><tbody id="mlist">${S.matches.map((m, i) => `<tr data-s="${esc((m.text + ' ' + (CFG ? catName(m.cat) : m.cat)).toLowerCase())}"${lqHide('mlist', m.text + ' ' + (CFG ? catName(m.cat) : m.cat))}><td>contains “${esc(m.text)}”${m.sign === 'i' ? ' <span class="tag">money in</span>' : ''}<div class="muted small">${plural(matchInfo(m.text, m.sign || 'o', bookOfCat(m.cat)).payees.length, 'payee')}</div></td><td>${CFG ? chip(m.cat) : esc(m.cat)}</td><td class="n"><button class="iconbtn" data-act="del-match" data-i="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}</tbody></table></div>` : ''}
@@ -2286,15 +2355,20 @@ function confirmBox(title, text, okLabel = 'OK', danger = false) {
 }
 function addCategoryForm(cb = null, name = '') {
   NC_CB = cb;
-  const groups = [...new Set([...CFG.cats.values()].filter(c => c.cls === 'living').map(c => c.group))];
+  // Groups hold one type only, so the list shows the groups of the type chosen below.
+  const groupsOf = cls => [...new Set([...CFG.cats.values()].filter(c => c.cls === cls).map(c => c.group))];
+  const opts = cls => `${groupsOf(cls).map(g => `<option>${esc(g)}</option>`).join('')}<option value="__new">New group…</option>`;
   openSheet(`<h3>Add a category</h3>
-    <label class="fl">Group <select id="nc-group">${groups.map(g => `<option>${esc(g)}</option>`).join('')}<option value="__new">New group…</option></select></label>
+    <label class="fl">Group <select id="nc-group">${opts('living')}</select></label>
     <label class="fl hidden" id="nc-newg-l">New group name <input type="text" id="nc-newg" maxlength="30"></label>
     <label class="fl">Category name <input type="text" id="nc-name" maxlength="40" placeholder="e.g. Pets" value="${esc(name)}"></label>
     <label class="fl">Counts as <select id="nc-cls"><option value="living">Spending: essential</option><option value="living-d">Spending: optional (discretionary)</option><option value="capital">Capital (not spending)</option><option value="income">Income</option></select></label>
     <div class="err small" id="nc-err" style="color:var(--bad)"></div>
     <div class="btns"><button class="iconbtn" data-act="close-sheet">Cancel</button><button class="primary" data-act="cat-add-save">Add</button></div>`);
-  $('#nc-group').onchange = e => $('#nc-newg-l').classList.toggle('hidden', e.target.value !== '__new');
+  const syncNew = () => $('#nc-newg-l').classList.toggle('hidden', $('#nc-group').value !== '__new');
+  $('#nc-group').onchange = syncNew;
+  $('#nc-cls').onchange = e => { const c = e.target.value === 'living-d' ? 'living' : e.target.value; $('#nc-group').innerHTML = opts(c); syncNew(); };
+  syncNew();
 }
 async function addCategory() {
   let group = $('#nc-group').value;
@@ -2307,6 +2381,7 @@ async function addCategory() {
   while (CFG.cats.has(id)) id += '_2';
   const tax = S.config.taxonomy;
   const existingCls = Object.keys(tax).find(k => tax[k][group]);
+  if (existingCls && existingCls !== cls) { $('#nc-err').textContent = `${group} holds ${existingCls === 'living' ? 'spending' : existingCls} categories. Choose a ${cls === 'living' ? 'spending' : cls} group, or New group…`; return; }
   const useCls = existingCls || cls;
   tax[useCls] ||= {};
   (tax[useCls][group] ||= []).push({ id, name, notes: 'Added in the app' });
@@ -2836,7 +2911,7 @@ document.addEventListener('click', async e => {
       case 'trip-rules-save': {
         const v = (id, lo, hi, d) => { const n = Math.round(+$(id).value); return n >= lo && n <= hi ? n : d; };
         const T = S.settings.trip;
-        S.settings.trip = { km: v('#tr-km', 20, 2000, T.km), days: v('#tr-days', 1, 14, T.days), near: v('#tr-near', 5, 500, T.near) };
+        S.settings.trip = { km: v('#tr-km', 20, 2000, T.km), days: v('#tr-days', 1, 14, T.days), near: v('#tr-near', 5, 500, T.near), gap: v('#tr-gap', 1, 30, T.gap || 5) };
         closeSheet(); await persist(); refresh(); return;
       }
       case 'del-stmt': {
@@ -2930,6 +3005,27 @@ document.addEventListener('click', async e => {
         toast(`Removed ${gone.size === 1 ? '1 copy' : gone.size + ' copies'}.`, 4000);
         return;
       }
+      case 'inperson': {
+        const id = el.dataset.id;
+        if (!canInPerson(id)) return;
+        (S.settings.inPerson ||= {})[id] = !inPerson(id);
+        await persist(); refresh();
+        toast(`${esc(catName(id))}: ${inPerson(id) ? 'in person. Spending here near home now ends a trip.' : 'not in person. Spending here no longer ends a trip.'}`, 4000);
+        return;
+      }
+      case 'join-ok': {
+        const j = A.joins[+el.closest('[data-jn]').dataset.jn];
+        const list = j.ids.map(id => S.trips.find(t => t.id === id)).filter(Boolean);
+        const keep = list[0], gone = new Set(list.slice(1).map(t => t.id));
+        keep.start = j.start; keep.end = j.end;
+        const extra = [...new Set(list.flatMap(t => t.extra_payees || []))];
+        if (extra.length) keep.extra_payees = extra;
+        if (keep.method === 'payee_match' || !keep.method) keep.method = 'date_window';
+        S.trips = S.trips.filter(t => !gone.has(t.id));
+        for (const t of S.txns) if (gone.has(t.trip)) t.trip = keep.id;
+        await persist(); refresh(); toast(`Joined into one trip: ${esc(keep.name)}, ${fdy(keep.start)} – ${fdy(keep.end)}.`, 5000); return;
+      }
+      case 'join-no': (S.settings.notJoins ||= []).push(A.joins[+el.closest('[data-jn]').dataset.jn].key); await persist(); refresh(); return;
       case 'cat-rename': {
         const f = findCat(el.dataset.id);
         if (!f) { toast('Built-in category: rename it in your categories file.'); return; }
@@ -2939,11 +3035,22 @@ document.addEventListener('click', async e => {
       }
       case 'cat-del': {
         const f = findCat(el.dataset.id);
-        if (!f) return;
-        if (S.config.rules.some(r => r.category_id === f.c.id)) { toast('Rules in your file use this category, so it cannot be deleted here.', 5000); return; }
+        if (!f) { toast('Built-in category: it cannot be deleted.'); return; }
+        const id = f.c.id;
+        const n = S.txns.filter(t => t._cat === id).length;
+        let to = null;
+        if (n || catRefs(id)) {
+          if (!(await confirmBox(`Delete “${f.c.name}”?`, `${n ? `${plural(n, 'transaction')} use it. ` : ''}Choose the category they, and your payee choices, rules and budget amount for it, should move to.`, 'Choose category'))) return;
+          to = await pickCategory({ title: `Move “${f.c.name}” to…` });
+          if (!to || to === id) return;
+        } else if (!(await confirmBox(`Delete “${f.c.name}”?`, 'It isn\'t used by any transaction.', 'Delete', true))) return;
+        if (to) moveCat(id, to);
         f.list.splice(f.list.indexOf(f.c), 1);
-        loadConfig(); await persist(); refresh(); return;
+        loadConfig(); await persist(); refresh();
+        toast(to ? `Deleted ${esc(f.c.name)}; moved to ${esc(cat(to)?.group || '')} › ${esc(catName(to))}.` : `Deleted ${esc(f.c.name)}.`, 4000);
+        return;
       }
+      case 'tf-trip-clear': TF.trip = ''; TF.limit = 150; render(); return;
       case 'group-rename': {
         e.preventDefault();
         const old = el.dataset.group;

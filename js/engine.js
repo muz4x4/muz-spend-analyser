@@ -466,6 +466,8 @@ export function analyse(state, cfg, opts = {}) {
         if (tr.method === 'foreign_currency_plus_payees' && !/foreign|intl/i.test(t._F)) continue;
         if (!acctOK(t) || TT.never.has(t._cat)) continue;
         if (geoOn) {
+          // International transaction fees (and their rebates) on the trip dates belong to the trip.
+          if (/INTL TRANSACTION FEE|INTERNATIONAL TRANSACTION FEE/.test(t._F)) { hit = tr; break; }
           // Bills, BPAY and transfers are never part of a trip, even on trip dates.
           if (t._d.kind !== 'card' || (c && c.cls !== 'living')) continue;
           if (regular(t) && !TRAVEL.test(`${c?.group} ${c?.name}`)) continue;
