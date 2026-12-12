@@ -485,3 +485,21 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 .placeb:hover { border-color: var(--accent); }
 .sbody .card { margin: 10px 0; box-shadow: none; border: 1px solid var(--border); }
 .gbtns { display: flex; gap: 8px; margin-top: 6px; }
+/* v0.11: Trips turned off */
+body.no-trips #tabs [data-go="trips"], body.no-trips .rtx-bar, body.no-trips .rtx .tick, body.no-trips .trip-only { display: none !important; }
+/* v0.11: app name on small phones, welcome and passphrase screens */
+.brand .name { white-space: nowrap; }
+@media (max-width: 379px) { .brand .name { font-size: 15px; letter-spacing: -.03em; } .brand { gap: 7px; } .brand .mark { width: 28px; height: 28px; font-size: 14px; } }
+.welcome { text-align: left; }
+.welcome ul { list-style: none; padding: 0; margin: 12px 0 6px; display: grid; gap: 10px; }
+.welcome li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+.welcome li svg { flex: none; width: 20px; height: 20px; color: var(--accent); margin-top: 1px; }
+.gate .stepno { font-size: 12px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .06em; }
+.gate .gate-h2 { font-size: 19px; margin: 4px 0 8px; }
+.gate-note { text-align: left; margin: 6px 0; }
+.gate-note summary { cursor: pointer; color: var(--accent); }
+.done-tick { width: 52px; height: 52px; border-radius: 50%; margin: 0 auto 6px; background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); display: flex; align-items: center; justify-content: center; }
+.done-tick svg { width: 28px; height: 28px; }
+.gate-body .primary:disabled { opacity: .45; }
+.gate-body input[type="checkbox"] { width: auto; margin: 0; flex: none; }
+.nolig { font-feature-settings: "calt" 0, "liga" 0; font-variant-ligatures: none; }
