@@ -8,7 +8,7 @@ import { DEFAULT_CONFIG } from './merchants.js';
 import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
 
-export const VERSION = '0.4.1';
+export const VERSION = '0.4.2';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -24,6 +24,12 @@ const TF = { q: '', cat: 'all', acct: 'all', trip: '', sort: 'new', limit: 150, 
 function txBounds() {
   if (!A.last) return [null, null];
   if (TF.range === 'custom') return [TF.from || A.first, TF.to || A.last];
+  if (TF.range === 'tm') return [A.last.slice(0, 8) + '01', A.last];
+  if (TF.range === 'lm') {
+    const [ly, lm] = A.last.split('-').map(Number);
+    const ps = new Date(Date.UTC(ly, lm - 2, 1)), pe = new Date(Date.UTC(ly, lm - 1, 0));
+    return [ps.toISOString().slice(0, 10), pe.toISOString().slice(0, 10)].map(d => (d < A.first ? A.first : d));
+  }
   const n = { '1m': 1, '3m': 3, '6m': 6, '12m': 12 }[TF.range];
   if (!n) return [A.first, A.last];
   const [y, m, d] = A.last.split('-').map(Number);
@@ -1094,7 +1100,7 @@ function vTx() {
     <button class="catbtn" data-act="tx-cat" style="--c:var(${catCol})">${CFG.cats.has(TF.cat) ? gIcon(cat(TF.cat).group) : TF.cat.startsWith('g:') ? gIcon(TF.cat.slice(2)) : icon('overview')}${esc(catLabel)}</button>
     ${S.trips.length ? `<select data-tf="trip" aria-label="Trip"><option value="">Any trip or none</option>${S.trips.map(t => `<option value="${esc(t.id)}"${TF.trip === t.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}
   </div>
-  <div class="chips" role="group" aria-label="Period" style="margin-bottom:8px">${[['1m', '1 month'], ['3m', '3 months'], ['6m', '6 months'], ['12m', '12 months'], ['all', 'All'], ['custom', 'Dates…']].map(([v, l]) => `<button class="chipbtn${TF.range === v ? ' on' : ''}" data-tset="range" data-v="${v}">${l}</button>`).join('')}</div>
+  <div class="chips" role="group" aria-label="Period" style="margin-bottom:8px">${[['tm', 'This month'], ['lm', 'Last month'], ['1m', '1 month'], ['3m', '3 months'], ['6m', '6 months'], ['12m', '12 months'], ['all', 'All'], ['custom', 'Dates…']].map(([v, l]) => `<button class="chipbtn${TF.range === v ? ' on' : ''}" data-tset="range" data-v="${v}">${l}</button>`).join('')}</div>
   ${TF.range === 'custom' ? `<div class="custom-dates" style="margin-bottom:8px"><label class="small muted">From <input type="date" data-tfd="from" value="${tf}" min="${A.first}" max="${A.last}"></label><label class="small muted">To <input type="date" data-tfd="to" value="${tt}" min="${A.first}" max="${A.last}"></label></div>` : ''}
   <div class="range-line" style="margin-bottom:10px">
     ${accts.length > 1 ? `<div class="seg"><button class="${TF.acct === 'all' ? 'on' : ''}" data-tset="acct" data-v="all">All</button>${accts.map(a => `<button class="${TF.acct === a.num ? 'on' : ''}" data-tset="acct" data-v="${esc(a.num)}">${esc(a.nick || a.product)}</button>`).join('')}</div>` : ''}
