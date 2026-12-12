@@ -63,10 +63,12 @@ export const HELP = [
 <p>Review lists payees the app doesn't know yet, biggest first. The red number on the tab is how many are left.</p>
 <ol>
 <li>Tap a category tile. Every transaction from that payee gets it, now and in future statements.</li>
-<li>Not there? Tap <b>More…</b> to see all categories, with a search box.</li>
+<li>Not there? Tap <b>More…</b> to see all categories, with a search box. Need a new one? Tap <b>New category</b>: name it, pick the group, and it's used straight away.</li>
 <li>Not sure what the business is? Tap <b>Search the web</b> under its name.</li>
 <li>To do several at once, tick them (✓) and choose one category for all.</li>
 </ol>
+<p><b>The transactions</b> are listed on each card. Tap one to see everything about it: full statement text, account, <b>Search the web</b>, and to add a <b>note</b>, a <b>trip</b> or mark it a <b>one-off</b>. To put several on a trip, tick them (or <b>Select all</b>) and tap <b>Trip for … ticked</b>.</p>
+<p><b>Cover more with one choice:</b> tap the text after <b>Always for</b> (the ✎) and shorten it, e.g. <b>AMPOL</b> instead of <b>AMPOL TARINGA</b>. You'll see how many transactions and payees it matches before you save. Payees you sorted yourself are kept unless you tick <b>Also change ones I chose before</b>. The same box is in a transaction's details when you tick <b>Always</b>.</p>
 <p>Lots left? <b>Sort with AI</b> at the top sends the unsorted payees to an AI chat (see <b>Categories with an AI</b>).</p>
 <ul>
 <li><b>Skip for now</b> hides a payee until next time. <b>Leave uncategorised</b> stops asking.</li>
@@ -167,7 +169,8 @@ export const HELP = [
 <li><b>Categories file</b>: your categories and payee rules. <b>Replace</b> loads a new version; <b>Export</b> saves the current one (keep it private).</li>
 <li><b>Transaction spreadsheet</b>: your past transactions with agreed categories, matched by account, amount and date.</li>
 <li><b>Your payee choices</b>: payees you set with "Always" or with an AI. Tap × to remove one.</li>
-<li>Which wins: your edit to one transaction, then payee choices, then the spreadsheet, then the file's rules.</li>
+<li><b>Your "Always for" texts</b>: shortened texts that cover every payee containing them, like "AMPOL". Tap × to remove one; its payees go back to how they were.</li>
+<li>Which wins: your edit to one transaction, then payee choices, then the spreadsheet, then "Always for" texts (the longest, most specific first), then the file's rules.</li>
 </ul>`],
 
   ['backup', 'Backups', `

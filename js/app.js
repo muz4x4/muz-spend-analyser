@@ -2,14 +2,14 @@ import * as store from './store.js';
 import { parseStatement } from './parser.js';
 import {
   analyse, prepareConfig, labelsFromCSV, reviewQueue, findRecurring, suggestTrips, inRollup, spendOf,
-  dayNum, isoFromDay, UNCAT, TRIP_OTHER, OTHER_IN,
+  dayNum, isoFromDay, UNCAT, TRIP_OTHER, OTHER_IN, norm,
 } from './engine.js';
 import { DEFAULT_CONFIG } from './merchants.js';
 import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
 import { HELP } from './help.js';
 
-export const VERSION = '0.7.1';
+export const VERSION = '0.8.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -41,6 +41,8 @@ function txBounds() {
   return [from < A.first ? A.first : from, A.last];
 }
 /** A link that searches the web for a payee. It opens in the browser; the app itself still sends nothing. */
+// Payments to or from a person: no web search, so their name doesn't go to Google.
+const isPersonPay = t => ((t._d.kind === 'payment' || t._d.kind === 'deposit') && looksLikePerson(t._d.mkey)) || PERSON.test(t._d.mkey) || /bsb account/i.test(t._full || '');
 function webLink(name, town, cls = '') {
   // Drop store numbers, single letters and repeated words ("Ampol Wyong P N 28593f Wyong" -> "Ampol Wyong")
   const words = `${name} ${town && !name.toLowerCase().includes(town.toLowerCase()) ? town : ''}`.split(/\s+/).filter(w => w.length > 1 && !/\d/.test(w))
@@ -52,6 +54,10 @@ const open = new Set(); // expanded groups on Overview
 const skipped = new Set();
 const SEL = { on: false, ids: new Set(), shown: [] }; // multi-select in Transactions
 const RSEL = new Set(); // payee keys selected in Review
+const ROPEN = new Set(); // Review cards with the transaction list opened or closed by you
+const TSEL = new Set(); // transaction ids ticked in Review (for trips)
+const ALW = new Map(); // edited "Always for" text per payee: key|sign -> { text, also }
+let NC_CB = null; // what to do with a category made with "New category"
 let lastImport = null;
 
 const $ = s => document.querySelector(s);
@@ -75,7 +81,7 @@ const plural = (n, w) => `${n.toLocaleString('en-AU')} ${w}${n === 1 ? '' : 's'}
 function blank() {
   return {
     schema: SCHEMA, appVersion: VERSION, accounts: {}, statements: [], txns: [],
-    config: null, labels: [], labelsInfo: null, overrides: {}, trips: [],
+    config: null, labels: [], labelsInfo: null, overrides: {}, matches: [], trips: [],
     settings: { autoLock: 5, notTrips: [], nicknames: {}, lastBackup: null, setup: { done: false } },
   };
 }
@@ -92,7 +98,7 @@ function migrate(s) {
   }
   const hadSetup = !!s.settings?.setup;
   s.settings = { ...b.settings, ...(s.settings || {}) };
-  for (const k of ['accounts', 'statements', 'txns', 'labels', 'overrides', 'trips']) s[k] ||= b[k];
+  for (const k of ['accounts', 'statements', 'txns', 'labels', 'overrides', 'matches', 'trips']) s[k] ||= b[k];
   // v0.7: people already using the app skip the guided setup.
   if (!hadSetup) s.settings.setup = { done: !!(s.config || s.txns.length) };
   if (s.config === undefined) s.config = null;
@@ -253,7 +259,7 @@ const tripName = id => S.trips.find(t => t.id === id)?.name || id;
 const SRC = {
   manual: 'set by you', history: 'from your spreadsheet', override: 'your choice for this payee', confirmed: 'you chose to leave it uncategorised',
   rule: 'from your rules', 'rule-cond': 'from a rule that depends on amount or month: check it', learned: 'what this payee usually was in your spreadsheet',
-  guess: 'a guess from the name: check it', trip: 'unknown payee on a trip', none: 'no rule matched',
+  guess: 'a guess from the name: check it', match: 'your “Always for” text', trip: 'unknown payee on a trip', none: 'no rule matched',
 };
 
 function catSelect(current, attrs = '') {
@@ -646,10 +652,10 @@ function drawPicker() {
   $('#picker-card').innerHTML = `<div class="grab"></div><button class="x" data-act="pick-cancel" aria-label="Close">${icon('close')}</button>
     <h3>${esc(title)}</h3>
     <div class="searchbox">${icon('search')}<input type="search" id="pk-q" placeholder="Search categories" value="${esc(q)}" autocomplete="off"></div>
-    ${ql ? `<div class="ctiles">${found.map(c => ctile(c.id, c.id === current ? 'on' : '')).join('') || '<p class="muted small">No category matches.</p>'}</div>` : `
+    ${ql ? `<div class="ctiles">${found.map(c => ctile(c.id, c.id === current ? 'on' : '')).join('')}<button class="ctile more" data-act="pick-new">${icon('plus')}<span>New category “${esc(q.trim())}”</span></button></div>` : `
     ${extra.length ? `<div class="ctiles">${extra.map(([v, l, ic]) => `<button class="ctile${v === current ? ' on' : ''}" data-pickv="${esc(v)}" style="--c:var(--accent)">${icon(ic || 'other')}<span>${esc(l)}</span></button>`).join('')}</div>` : ''}
     ${suggest.length ? `<h4>Suggested</h4><div class="ctiles">${suggest.map(id => ctile(id, (id === current ? 'on ' : '') + 'sug')).join('')}</div>` : ''}
-    <h4>Most used</h4><div class="ctiles">${used.map(id => ctile(id, id === current ? 'on' : '')).join('')}${all ? '' : `<button class="ctile more" data-act="pick-all">${icon('more')}<span>All categories</span></button>`}</div>
+    <h4>Most used</h4><div class="ctiles">${used.map(id => ctile(id, id === current ? 'on' : '')).join('')}${all ? '' : `<button class="ctile more" data-act="pick-all">${icon('more')}<span>All categories</span></button>`}<button class="ctile more" data-act="pick-new">${icon('plus')}<span>New category</span></button></div>
     ${all ? [...byG.entries()].map(([g, list]) => `<h4 class="gh">${esc(g)}${list[0].cls !== 'living' ? ` · ${esc(list[0].cls)}, not spending` : ''}</h4><div class="ctiles">${list.map(c => ctile(c.id, c.id === current ? 'on' : '')).join('')}</div>`).join('') : ''}`}`;
   const inp = $('#pk-q');
   inp.oninput = () => { PK.q = inp.value; const pos = inp.selectionStart; drawPicker(); const i2 = $('#pk-q'); i2.focus(); i2.setSelectionRange(pos, pos); };
@@ -1033,10 +1039,10 @@ function vReview() {
   ${shown.map((grp, i) => {
     const onTrip = grp.txns.some(t => t._trip);
     return `<div class="q${RSEL.has(grp.key) ? ' sel' : ''}" data-q="${i}" data-key="${esc(grp.key)}">
-    <div class="top"><button class="tick" data-act="rsel" aria-label="Select ${esc(grp.display)}" aria-pressed="${RSEL.has(grp.key)}">${icon('check')}</button><div style="flex:1;min-width:0"><div class="merch">${esc(grp.display)}</div><div>${webLink(grp.display, grp.txns[0]._d.town, 'sm')}</div><div class="muted small">${esc(grp.txns[0].type || (grp.kind === 'payment' ? 'Payment' : 'Purchase'))} · ${plural(grp.txns.length, 'transaction')} · ${grp.txns.length > 1 ? `${fdy(grp.txns[grp.txns.length - 1].date)} – ` : ''}${fdy(grp.txns[0].date)}${onTrip ? ` · on trip: ${esc(tripName(grp.txns.find(t => t._trip)._trip))}` : ''}</div></div><div class="amt">${money(grp.total)}</div></div>
-    <details><summary>Statement text</summary>${grp.txns.slice(0, 6).map(t => `<div>${fdy(t.date)} · ${money(-t.cents)} · ${esc((t.lines || []).join(' / '))} · ${esc(S.accounts[t.acct]?.nick || maskAcct(t.acct))}</div>`).join('')}</details>
-    <div class="ctiles">${quick(onTrip).map(id => ctile(id).replace('data-pickv', 'data-pick')).join('')}<button class="ctile more" data-act="pick-more">${icon('more')}<span>More…</span></button></div>
-    <div class="rule"><label><input type="checkbox" class="always" checked> Always for “${esc(grp.key)}”</label> · <button class="linkbtn" data-act="skip">Skip for now</button> · <button class="linkbtn" data-pick="${UNCAT}">Leave uncategorised</button></div>
+    <div class="top"><button class="tick" data-act="rsel" aria-label="Select ${esc(grp.display)}" aria-pressed="${RSEL.has(grp.key)}">${icon('check')}</button><div style="flex:1;min-width:0"><div class="merch">${esc(grp.display)}</div><div>${isPersonPay(grp.txns[0]) ? '' : webLink(grp.display, grp.txns[0]._d.town, 'sm')}</div><div class="muted small">${esc(grp.txns[0].type || (grp.kind === 'payment' ? 'Payment' : 'Purchase'))} · ${plural(grp.txns.length, 'transaction')} · ${grp.txns.length > 1 ? `${fdy(grp.txns[grp.txns.length - 1].date)} – ` : ''}${fdy(grp.txns[0].date)}${onTrip ? ` · on trip: ${esc(tripName(grp.txns.find(t => t._trip)._trip))}` : ''}</div></div><div class="amt">${money(grp.total)}</div></div>
+    ${rvTxList(grp)}
+    <div class="ctiles">${quick(onTrip).map(id => ctile(id).replace('data-pickv', 'data-pick')).join('')}<button class="ctile more" data-act="pick-more">${icon('more')}<span>More…</span></button><button class="ctile more" data-act="rv-new">${icon('plus')}<span>New category</span></button></div>
+    <div class="rule">${alwLine(grp.key, 'o')} · <button class="linkbtn" data-act="skip">Skip for now</button> · <button class="linkbtn" data-pick="${UNCAT}">Leave uncategorised</button></div>
   </div>`;
   }).join('')}
   ${q.length > shown.length ? `<p class="muted small" style="text-align:center">${q.length - shown.length} more payees after these.</p>` : ''}
@@ -1048,6 +1054,12 @@ function vReview() {
 }
 
 async function assignGroup(grp, id, always) {
+  const a = ALW.get(grp.key + '|o');
+  if (always && a && id !== UNCAT && norm(a.text) !== norm(grp.key)) {
+    for (const t of grp.txns) delete t.cat;
+    ALW.delete(grp.key + '|o');
+    return applyMatch(a.text, 'o', id, a.also);
+  }
   if (always) {
     S.overrides[grp.key] = { cat: id, sign: 'o', created: new Date().toISOString() };
     for (const t of grp.txns) delete t.cat;
@@ -1055,6 +1067,88 @@ async function assignGroup(grp, id, always) {
   await persist();
   toast(`${esc(grp.display)} → ${esc(catName(id))}${always ? ' (remembered)' : ''}`);
   refresh();
+}
+
+// ---------------------------------------------------------------- review: transactions, trips, "Always for" text (v0.8)
+function rvTxList(grp) {
+  const n = grp.txns.length;
+  const open = ROPEN.has(grp.key) ? true : ROPEN.has('-' + grp.key) ? false : n <= 3;
+  const sel = grp.txns.filter(t => TSEL.has(t.id)).length;
+  const rows = grp.txns.slice(0, 40).map(t => `<div class="rtx${TSEL.has(t.id) ? ' sel' : ''}"><button class="tick" data-act="rt-sel" data-id="${esc(t.id)}" aria-label="Tick" aria-pressed="${TSEL.has(t.id)}">${icon('check')}</button>
+    <div class="rtx-b" data-tx="${esc(t.id)}"><div class="rtx-1"><span>${fdy(t.pdate || t.date)}</span><b>${share ? '•••' : money(Math.abs(t.cents), 2)}</b></div>
+    <div class="rtx-2">${esc((t.lines || []).join(' / ') || t._d.display)}</div>
+    <div class="rtx-3">${esc(S.accounts[t.acct]?.nick || maskAcct(t.acct))}${t._trip ? ` <span class="tag trip">${esc(tripName(t._trip))}</span>` : ''}${t.note ? ` · ${esc(t.note)}` : ''}</div></div>${icon('chev', 'chev')}</div>`).join('');
+  return `<details class="rtxs"${open ? ' open' : ''}><summary data-act="rtx-toggle">${plural(n, 'transaction')}: tap one for details, note or trip</summary>
+    <div class="rtx-bar"><button class="linkbtn small" data-act="rt-all">${sel === Math.min(n, 40) ? 'Clear ticks' : 'Select all'}</button>${sel ? `<button class="primary sm" data-act="rt-trip">${icon('trips')}Trip for ${sel} ticked…</button>` : '<span class="muted small">Tick to set a trip for several</span>'}</div>
+    ${rows}${n > 40 ? `<div class="muted small">${n - 40} older transactions not shown.</div>` : ''}</details>`;
+}
+/** Transactions and payees a piece of "Always for" text would cover. */
+function matchInfo(text, sign) {
+  const T = norm(text);
+  if (T.length < 3) return { T, short: true, n: 0, payees: [] };
+  const pay = new Map();
+  let n = 0;
+  for (const t of S.txns) {
+    if ((t.cents < 0 ? 'o' : 'i') !== sign || !(t._P.includes(T) || t._F.includes(T))) continue;
+    n++;
+    const k = t._d.mkey;
+    if (!pay.has(k)) pay.set(k, { key: k, display: t._d.display, n: 0, mine: false, cat: t._cat });
+    const x = pay.get(k); x.n++;
+    if (['manual', 'override', 'history', 'confirmed'].includes(t._src)) x.mine = true;
+  }
+  return { T, n, payees: [...pay.values()].sort((a, b) => b.n - a.n) };
+}
+function alwText(key, sign) { return ALW.get(key + '|' + sign)?.text || key; }
+function alwLine(key, sign) {
+  const a = ALW.get(key + '|' + sign);
+  const m = a ? matchInfo(a.text, sign) : null;
+  return `<label><input type="checkbox" class="always" checked> Always for</label> <button class="linkbtn alwbtn" data-act="alw-edit" data-k="${esc(key)}" data-s="${sign}" title="Change the text">“${esc(alwText(key, sign))}” ${icon('edit')}</button>${m ? `<span class="tag">${plural(m.payees.length, 'payee')}</span>` : ''}`;
+}
+function alwInfoHtml(text, sign, key) {
+  const m = matchInfo(text, sign);
+  if (m.short) return '<p class="small" style="color:var(--bad)">Enter at least 3 letters.</p>';
+  const self = m.payees.some(p => p.key === key);
+  const mine = m.payees.filter(p => p.mine);
+  return `<p class="small"><b>Matches ${plural(m.n, 'transaction')} from ${plural(m.payees.length, 'payee')}</b> (money ${sign === 'o' ? 'out' : 'in'} only).</p>
+    ${self ? '' : '<p class="small" style="color:var(--bad)">This text doesn’t match this payee’s statement text. Use part of the name shown on the statement.</p>'}
+    <div class="alw-list">${m.payees.slice(0, 12).map(p => `<div><span>${esc(p.display)}</span><span class="muted small">${p.n} · ${p.mine ? `your choice: ${esc(catName(p.cat))}` : p.cat === UNCAT ? 'unsorted' : esc(catName(p.cat))}</span></div>`).join('')}${m.payees.length > 12 ? `<div class="muted small">and ${m.payees.length - 12} more</div>` : ''}</div>
+    ${mine.length ? `<p class="small muted">${plural(mine.length, 'payee')} you chose before ${mine.length === 1 ? 'is' : 'are'} kept unless you tick below.</p>` : ''}`;
+}
+function alwSheet(key, sign) {
+  const a = ALW.get(key + '|' + sign) || { text: key, also: false };
+  openSheet(`<h3>Which transactions does “Always” cover?</h3>
+    <p class="small muted">Shorten the text to cover more, for example <b>AMPOL</b> instead of <b>AMPOL TARINGA</b> to include every Ampol. It matches anywhere in the statement text, ignoring capitals.</p>
+    <input type="text" id="alw-text" value="${esc(a.text)}" autocomplete="off" autocapitalize="characters" maxlength="60" data-k="${esc(key)}" data-s="${sign}">
+    <div id="alw-info">${alwInfoHtml(a.text, sign, key)}</div>
+    <label class="fl chk"><input type="checkbox" id="alw-also"${a.also ? ' checked' : ''}> Also change ones I chose before</label>
+    <div class="btns"><button class="iconbtn" data-act="alw-reset" data-k="${esc(key)}" data-s="${sign}">Just this payee</button><button class="primary" data-act="alw-save" data-k="${esc(key)}" data-s="${sign}">Use this text</button></div>
+    <p class="small muted">Then choose the category on the card.</p>`);
+}
+/** Save an "Always for" text and give everything it matches a category. */
+async function applyMatch(text, sign, cat, also) {
+  const m = matchInfo(text, sign);
+  S.matches = (S.matches || []).filter(x => !(norm(x.text) === m.T && (x.sign || 'o') === sign));
+  S.matches.push({ text: text.trim().toUpperCase(), cat, sign, created: new Date().toISOString() });
+  let changed = 0;
+  if (also) {
+    const keys = new Set(m.payees.filter(p => p.mine).map(p => p.key));
+    for (const k of keys) { S.overrides[k] = { cat, sign, created: new Date().toISOString(), via: 'match' }; changed++; }
+    for (const t of S.txns) if (keys.has(t._d.mkey) && (t.cents < 0 ? 'o' : 'i') === sign) delete t.cat;
+  }
+  await persist();
+  refresh();
+  const after = matchInfo(text, sign);
+  const kept = after.payees.filter(p => p.cat !== cat).length;
+  toast(`“${esc(text.trim().toUpperCase())}” → ${esc(catName(cat))}: ${plural(after.n - after.payees.filter(p => p.cat !== cat).reduce((s, p) => s + p.n, 0), 'transaction')} from ${plural(after.payees.length - kept, 'payee')}${kept ? `. ${plural(kept, 'payee')} you chose before kept.` : '.'}`, 7000);
+}
+function tripSheet() {
+  const trips = [...S.trips].sort((a, b) => ((b.start || '') > (a.start || '') ? 1 : -1));
+  openSheet(`<h3>Trip for ${plural(TSEL.size, 'transaction')}</h3>
+    <div class="menu-list">${trips.map(tr => `<button data-act="rt-tripset" data-v="${esc(tr.id)}">${icon('trips')}${esc(tr.name)}${tr.start ? ` <span class="muted small">${fdy(tr.start)}</span>` : ''}</button>`).join('')}
+    <button data-act="rt-tripset" data-v="">${icon('home')}Not on a trip</button>
+    <button data-act="rt-tripset" data-v="__auto">${icon('spark')}Automatic (by trip dates)</button></div>
+    ${trips.length ? '' : '<p class="small muted">No trips yet. Add one on the Trips tab.</p>'}
+    <div class="btns"><button class="iconbtn" data-act="close-sheet">Cancel</button></div>`);
 }
 
 const PERSON = /BSB ACCOUNT|^(MR|MRS|MS|MISS|DR) |TRANSFER/;
@@ -1118,7 +1212,7 @@ function openTx(id) {
   const autoTrip = t.trip === undefined;
   openSheet(`<h3>${esc(t._d.display)}</h3>
     <div class="bigamt${t.cents > 0 ? ' in' : ''}">${share ? '•••' : (t.cents > 0 ? '+' : '') + money(Math.abs(t.cents), 2)}</div>
-    ${t._class === 'transfer' || /^(pay anyone|transfer|internal transfer|osko)/i.test(t._full || '') ? '' : `<div style="margin:4px 0 10px">${webLink(t._d.display, t._d.town)}</div>`}
+    ${t._class === 'transfer' || isPersonPay(t) || /^(pay anyone|transfer|internal transfer|osko)/i.test(t._full || '') ? '' : `<div style="margin:4px 0 10px">${webLink(t._d.display, t._d.town)}</div>`}
     <div class="kv">
       <div>Date</div><div>${fdy(t.pdate)}${t.pdate !== t.date ? ` (posted ${fdy(t.date)})` : ''}</div>
       <div>Account</div><div>${esc(acct ? acctLabel(acct) : maskAcct(t.acct))}${t.src === 'interim' ? ' · interim statement' : ''}</div>
@@ -1128,7 +1222,10 @@ function openTx(id) {
       <div>Payee key</div><div>${esc(t._d.mkey)}</div>
     </div>
     <div class="fieldlbl">Category</div><input type="hidden" id="tx-cat" value="${esc(t._cat)}"><div style="margin-top:4px"><button class="catbtn" id="tx-catbtn" data-act="tx-pickcat" style="--c:var(${catColor(t._cat)})">${gIcon(cat(t._cat)?.group)}${esc(catName(t._cat))}</button></div>
-    <label class="fl chk"><input type="checkbox" id="tx-always"> Always use this category for “${esc(t._d.mkey)}”</label>
+    <label class="fl chk"><input type="checkbox" id="tx-always"> Always use this category for this payee</label>
+    <div id="tx-alwbox" class="alwbox hidden"><label class="fl">Text to match (shorten it to cover more payees)<input type="text" id="tx-alwtext" value="${esc(t._d.mkey)}" autocomplete="off" maxlength="60" data-k="${esc(t._d.mkey)}" data-s="${t.cents < 0 ? 'o' : 'i'}"></label>
+      <div id="tx-alwinfo">${alwInfoHtml(t._d.mkey, t.cents < 0 ? 'o' : 'i', t._d.mkey)}</div>
+      <label class="fl chk"><input type="checkbox" id="tx-alwalso"> Also change ones I chose before</label></div>
     <label class="fl">Trip <select id="tx-trip"><option value="__auto"${autoTrip ? ' selected' : ''}>Automatic${autoTrip ? ` (${t._trip ? esc(tripName(t._trip)) : 'none'})` : ''}</option>
       <option value=""${!autoTrip && !t.trip ? ' selected' : ''}>Not on a trip</option>
       ${S.trips.map(tr => `<option value="${esc(tr.id)}"${!autoTrip && t.trip === tr.id ? ' selected' : ''}>${esc(tr.name)}</option>`).join('')}</select></label>
@@ -1140,7 +1237,15 @@ async function saveTx(id) {
   const t = S.txns.find(x => x.id === id);
   const newCat = $('#tx-cat').value;
   const always = $('#tx-always').checked;
-  if (newCat && (newCat !== t._cat || always)) {
+  const sign = t.cents < 0 ? 'o' : 'i';
+  const text = always ? $('#tx-alwtext').value.trim() : '';
+  let match = false;
+  if (always && newCat && norm(text) !== norm(t._d.mkey)) {
+    const m = matchInfo(text, sign);
+    if (m.short || !m.payees.some(p => p.key === t._d.mkey)) { $('#tx-alwinfo').innerHTML = alwInfoHtml(text, sign, t._d.mkey); $('#tx-alwtext').focus(); return; }
+    match = true;
+    delete t.cat;
+  } else if (newCat && (newCat !== t._cat || always)) {
     if (always) {
       S.overrides[t._d.mkey] = { cat: newCat, sign: t.cents < 0 ? 'o' : 'i', created: new Date().toISOString() };
       for (const x of S.txns) if (x._d.mkey === t._d.mkey && x.cat && x.cat !== newCat) delete x.cat;
@@ -1153,6 +1258,7 @@ async function saveTx(id) {
   if (oneoff !== t._oneoff) t.oneoff = oneoff;
   const note = $('#tx-note').value.trim();
   if (note) t.note = note; else delete t.note;
+  if (match) { closeSheet(); return applyMatch(text, sign, newCat, $('#tx-alwalso').checked); }
   await persist();
   closeSheet();
   toast('Saved.');
@@ -1637,6 +1743,8 @@ function vSettings() {
     ${CFG ? `<div class="setrow"><div>Your categories<div class="d">Groups and categories. Rename, or add new ones. A category in use cannot be deleted.</div></div><span class="sbtns" style="margin:0"><button class="iconbtn" data-go="ai">Sort with AI</button><button class="iconbtn" data-act="cat-add">+ Add category</button></span></div>
     <div class="cats">${[...byGroup.entries()].map(([g, list]) => `<details><summary><b>${esc(g)}</b> <span class="muted small">${esc(list[0].cls)} · ${list.length}</span> <button class="linkbtn small" data-act="group-rename" data-group="${esc(g)}">rename</button></summary>
       ${list.map(c => `<div class="catline"><span>${esc(c.name)} <span class="muted small">${esc(c.id)}</span></span><span><button class="linkbtn small" data-act="cat-rename" data-id="${esc(c.id)}">rename</button>${!used.has(c.id) && !c.added ? ` · <button class="linkbtn small" data-act="cat-del" data-id="${esc(c.id)}">delete</button>` : ''}</span></div>`).join('')}</details>`).join('')}</div>` : ''}
+    ${S.matches.length ? `<div class="setrow"><div>Your “Always for” texts (${S.matches.length})<div class="d">Each covers every payee whose statement text contains it. Your own payee choices and your spreadsheet come first. Tap ✕ to remove one.</div></div></div>
+    <div class="rules"><table><tbody>${S.matches.map((m, i) => `<tr><td>contains “${esc(m.text)}”${m.sign === 'i' ? ' <span class="tag">money in</span>' : ''}<div class="muted small">${plural(matchInfo(m.text, m.sign || 'o').payees.length, 'payee')}</div></td><td>${CFG ? chip(m.cat) : esc(m.cat)}</td><td class="n"><button class="iconbtn" data-act="del-match" data-i="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}</tbody></table></div>` : ''}
     <div class="setrow"><div>Your payee choices (${ov.length})<div class="d">Made with “Always”. They come before the rules in your file. Tap ✕ to remove one.</div></div></div>
     <div class="rules"><table><tbody>${ov.map(([k, o]) => `<tr><td>${esc(k)}${o.sign === 'i' ? ' <span class="tag">money in</span>' : ''}</td><td>${CFG ? chip(o.cat) : esc(o.cat)}</td><td class="n"><button class="iconbtn" data-act="del-ov" data-key="${esc(k)}" aria-label="Remove">✕</button></td></tr>`).join('') || '<tr><td class="muted">None yet.</td></tr>'}</tbody></table></div>
   </div>
@@ -1683,6 +1791,7 @@ async function useConfig(raw, label) {
   const mine = S.trips.filter(t => t.user && !(raw.trips || []).some(x => x.id === t.id));
   S.trips = [...(raw.trips || []).map(t => ({ ...t })), ...mine];
   for (const o of raw.payee_overrides || []) if (o.payee_key && o.category_id) S.overrides[o.payee_key] ||= { cat: o.category_id, sign: o.sign || 'o', created: new Date().toISOString() };
+  for (const m of raw.payee_matches || []) if (m.contains && m.category_id && !S.matches.some(x => norm(x.text) === norm(m.contains) && x.sign === (m.sign || 'o'))) S.matches.push({ text: m.contains, cat: m.category_id, sign: m.sign || 'o', created: new Date().toISOString() });
   loadConfig();
   await persist();
   refresh();
@@ -1692,6 +1801,7 @@ function exportConfig() {
   const out = JSON.parse(JSON.stringify(S.config));
   out.trips = S.trips.map(({ user, ...t }) => t);
   out.payee_overrides = Object.entries(S.overrides).map(([payee_key, o]) => ({ payee_key, category_id: o.cat, sign: o.sign }));
+  out.payee_matches = (S.matches || []).map(m => ({ contains: m.text, category_id: m.cat, sign: m.sign }));
   out.exported = new Date().toISOString();
   return JSON.stringify(out, null, 2);
 }
@@ -1747,13 +1857,14 @@ function confirmBox(title, text, okLabel = 'OK', danger = false) {
     $('#c-yes').onclick = () => { closeSheet(); res(true); };
   });
 }
-function addCategoryForm() {
+function addCategoryForm(cb = null, name = '') {
+  NC_CB = cb;
   const groups = [...new Set([...CFG.cats.values()].filter(c => c.cls === 'living').map(c => c.group))];
   openSheet(`<h3>Add a category</h3>
     <label class="fl">Group <select id="nc-group">${groups.map(g => `<option>${esc(g)}</option>`).join('')}<option value="__new">New group…</option></select></label>
     <label class="fl hidden" id="nc-newg-l">New group name <input type="text" id="nc-newg" maxlength="30"></label>
-    <label class="fl">Category name <input type="text" id="nc-name" maxlength="40" placeholder="e.g. Pets"></label>
-    <label class="fl">Counts as <select id="nc-cls"><option value="living">Living spending</option><option value="capital">Capital (not spending)</option><option value="income">Income</option></select></label>
+    <label class="fl">Category name <input type="text" id="nc-name" maxlength="40" placeholder="e.g. Pets" value="${esc(name)}"></label>
+    <label class="fl">Counts as <select id="nc-cls"><option value="living">Spending: essential</option><option value="living-d">Spending: optional (discretionary)</option><option value="capital">Capital (not spending)</option><option value="income">Income</option></select></label>
     <div class="err small" id="nc-err" style="color:var(--bad)"></div>
     <div class="btns"><button class="iconbtn" data-act="close-sheet">Cancel</button><button class="primary" data-act="cat-add-save">Add</button></div>`);
   $('#nc-group').onchange = e => $('#nc-newg-l').classList.toggle('hidden', e.target.value !== '__new');
@@ -1762,7 +1873,7 @@ async function addCategory() {
   let group = $('#nc-group').value;
   if (group === '__new') group = $('#nc-newg').value.trim();
   const name = $('#nc-name').value.trim();
-  const cls = $('#nc-cls').value;
+  const clsv = $('#nc-cls').value, cls = clsv === 'living-d' ? 'living' : clsv;
   if (!group || !name) { $('#nc-err').textContent = 'Enter a group and a name.'; return; }
   const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 24) || 'x';
   let id = `${slug(group)}.${slug(name)}`;
@@ -1772,7 +1883,14 @@ async function addCategory() {
   const useCls = existingCls || cls;
   tax[useCls] ||= {};
   (tax[useCls][group] ||= []).push({ id, name, notes: 'Added in the app' });
-  loadConfig(); await persist(); closeSheet(); refresh();
+  if (useCls === 'living') {
+    const r = (S.config.rollups || []).find(x => x.id === (clsv === 'living-d' ? 'rollup.discretionary' : 'rollup.essentials'));
+    if (r && !r.includes.includes(id)) r.includes.push(id);
+  }
+  const cb = NC_CB; NC_CB = null;
+  loadConfig(); await persist(); closeSheet();
+  if (cb) { refresh(); return cb(id); }
+  refresh();
   toast(`Added ${esc(group)} › ${esc(name)}.`);
 }
 function findCat(id) {
@@ -2034,6 +2152,50 @@ document.addEventListener('click', async e => {
         return mode === 'tx' ? bulkApplyTx(id, makeDefault) : bulkApplyReview(id);
       }
       case 'pick-cancel': closePicker(null); return;
+      case 'pick-new': {
+        const p = PK; PK = null; $('#picker').classList.add('hidden');
+        addCategoryForm(id => p.res(id), p.q.trim());
+        return;
+      }
+      case 'rv-new': {
+        const q = el.closest('.q'); const grp = A.unknown[+q.dataset.q]; const always = q.querySelector('.always').checked;
+        addCategoryForm(id => assignGroup(grp, id, always));
+        return;
+      }
+      case 'rtx-toggle': {
+        const k = el.closest('.q').dataset.key, d = el.closest('details');
+        ROPEN.delete(k); ROPEN.delete('-' + k); ROPEN.add(d.open ? '-' + k : k);
+        return; // the browser opens or closes it
+      }
+      case 'rt-sel': { const id = el.dataset.id; TSEL.has(id) ? TSEL.delete(id) : TSEL.add(id); render(); return; }
+      case 'rt-all': {
+        const grp = A.unknown[+el.closest('.q').dataset.q]; const ids = grp.txns.slice(0, 40).map(t => t.id);
+        const all = ids.every(id => TSEL.has(id));
+        for (const id of ids) all ? TSEL.delete(id) : TSEL.add(id);
+        render(); return;
+      }
+      case 'rt-trip': {
+        const grp = A.unknown[+el.closest('.q').dataset.q]; const mine = new Set(grp.txns.map(t => t.id));
+        for (const id of [...TSEL]) if (!mine.has(id)) TSEL.delete(id); // one card at a time
+        tripSheet(); return;
+      }
+      case 'rt-tripset': {
+        const v = el.dataset.v; let n = 0;
+        for (const t of S.txns) if (TSEL.has(t.id)) { if (v === '__auto') delete t.trip; else t.trip = v; n++; }
+        TSEL.clear(); closeSheet(); await persist(); refresh();
+        toast(`${plural(n, 'transaction')}: ${v === '__auto' ? 'trip set automatically' : v ? esc(tripName(v)) : 'not on a trip'}.`, 4000);
+        return;
+      }
+      case 'alw-edit': alwSheet(el.dataset.k, el.dataset.s); return;
+      case 'alw-reset': ALW.delete(el.dataset.k + '|' + el.dataset.s); closeSheet(); render(); return;
+      case 'alw-save': {
+        const text = $('#alw-text').value.trim(), k = el.dataset.k, sg = el.dataset.s;
+        const m = matchInfo(text, sg);
+        if (m.short || !m.payees.some(p => p.key === k)) { $('#alw-info').innerHTML = alwInfoHtml(text, sg, k); return; }
+        if (norm(text) === norm(k)) ALW.delete(k + '|' + sg); else ALW.set(k + '|' + sg, { text, also: $('#alw-also').checked });
+        closeSheet(); render(); return;
+      }
+      case 'del-match': S.matches = S.matches.filter((x, i) => i !== +el.dataset.i); await persist(); refresh(); return;
       case 'pick-all': PK.all = true; drawPicker(); return;
       case 'pick-more': {
         const q = el.closest('.q'); const grp = A.unknown[+q.dataset.q];
@@ -2345,6 +2507,7 @@ document.addEventListener('change', async e => {
   if (fdk) { const [f0, t0] = rangeBounds(); F.from = f0; F.to = t0; F[fdk] = e.target.value; if (F.from > F.to) [F.from, F.to] = [F.to, F.from]; render(); return; }
   if (e.target.id === 'bud-slider') { budgetTarget = +e.target.value; render(); return; }
   const set = e.target.dataset?.set;
+  if (e.target.id === 'tx-always') { $('#tx-alwbox')?.classList.toggle('hidden', !e.target.checked); return; }
   if (e.target.id === 'ai-sizes') { SU().sizes = e.target.checked; await persist(); return; }
   if (set === 'autoLock') { S.settings.autoLock = +e.target.value; await persist(); return; }
   if (e.target.id === 'file') { const files = [...e.target.files]; e.target.value = ''; importFiles(files); return; }
@@ -2363,6 +2526,8 @@ document.addEventListener('change', async e => {
 });
 let searchTimer = null, aiTimer = null;
 document.addEventListener('input', e => {
+  if (e.target.id === 'alw-text') { const i = e.target; $('#alw-info').innerHTML = alwInfoHtml(i.value, i.dataset.s, i.dataset.k); return; }
+  if (e.target.id === 'tx-alwtext') { const i = e.target; $('#tx-alwinfo').innerHTML = alwInfoHtml(i.value, i.dataset.s, i.dataset.k); return; }
   if (S && ['ai-desc', 'ai-reply'].includes(e.target.id)) { SU()[e.target.id === 'ai-desc' ? 'desc' : 'reply'] = e.target.value; clearTimeout(aiTimer); aiTimer = setTimeout(persist, 800); return; }
   if (e.target.id === 'help-q') {
     const q = e.target.value.trim().toLowerCase();
