@@ -6,8 +6,9 @@ import {
 } from './engine.js';
 import { DEFAULT_CONFIG } from './merchants.js';
 import { icon, groupIcon } from './icons.js';
+import { buildXlsx } from './xlsx.js';
 
-export const VERSION = '0.4.2';
+export const VERSION = '0.5.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -1427,6 +1428,7 @@ function vSettings() {
     <div class="setrow"><div>Change passphrase<div class="d">Used for backups and to turn the lock back on</div></div><button class="iconbtn" data-act="change-pass">Change</button></div>
   </div>
   <div class="card"><h2>Data</h2>
+    <div class="setrow"><div>Spreadsheet for your accountant<div class="d">Excel file for one account and financial year: every transaction with its category, and totals by category.</div></div><button class="iconbtn" data-act="xp-open">Create</button></div>
     <div class="setrow"><div>Export encrypted backup<div class="d">${S.settings.lastBackup ? `Last backup ${localDate(S.settings.lastBackup)}` : 'No backup yet'}. Includes your categories file, spreadsheet and choices. Needs a passphrase to open.</div></div><button class="iconbtn" data-act="backup">Export</button></div>
     <div class="setrow"><div>Restore from backup<div class="d">Replaces all data on this device with the backup.</div></div><button class="iconbtn" data-act="restore">Import</button></div>
     <div class="setrow"><div>Storage<div class="d" id="storage">${plural(S.txns.length, 'transaction')} · ${plural(S.statements.length, 'statement')} · ${plural(Object.keys(S.overrides).length, 'payee choice')}</div></div></div>
@@ -1554,6 +1556,143 @@ async function addCategory() {
 function findCat(id) {
   for (const gs of Object.values(S.config.taxonomy)) for (const list of Object.values(gs)) { const c = list.find(x => x.id === id); if (c) return { c, list }; }
   return null;
+}
+
+// ---------------------------------------------------------------- spreadsheet for the accountant
+const XP = { acct: '', range: '', from: '', to: '' };
+const CLASS_LABEL = { income: 'Income', living: 'Expense', capital: 'Capital & tax', transfer: 'Transfer between own accounts' };
+const CLASS_ORDER = ['income', 'living', 'capital', 'transfer'];
+const fyLong = e => `FY ${e - 1}–${String(e).slice(2)}`;
+function xpFys() {
+  const fys = [...new Set(S.txns.map(t => (+t.date.slice(5, 7) >= 7 ? +t.date.slice(0, 4) + 1 : +t.date.slice(0, 4))))].sort().reverse();
+  return fys;
+}
+function xpBounds() {
+  if (XP.range === 'custom') return [XP.from || A.first, XP.to || A.last];
+  const e = +XP.range.slice(2);
+  return [`${e - 1}-07-01`, `${e}-06-30`];
+}
+function xpDefaults() {
+  const accts = Object.values(S.accounts);
+  if (!XP.acct || (XP.acct !== 'all' && !S.accounts[XP.acct])) XP.acct = accts.length === 1 ? accts[0].num : (accts.find(a => /business/i.test(`${a.nick} ${a.product}`))?.num || accts[0]?.num || 'all');
+  if (!XP.range) {
+    const fys = xpFys();
+    const [y, m] = A.last.split('-').map(Number);
+    const cur = m >= 7 ? y + 1 : y;
+    XP.range = `FY${fys.find(f => f < cur) || fys[0]}`;
+  }
+}
+/** Days in [from, to] not covered by a loaded statement for this account. */
+function xpGaps(acct, from, to) {
+  const sts = S.statements.filter(s => s.acct === acct).map(s => [dayNum(s.from), dayNum(s.to)]).sort((a, b) => a[0] - b[0]);
+  const gaps = [];
+  let cur = dayNum(from); const end = Math.min(dayNum(to), dayNum(A.last));
+  for (const [f, t] of sts) { if (t < cur) continue; if (f > cur) gaps.push([cur, Math.min(f - 1, end)]); cur = Math.max(cur, t + 1); if (cur > end) break; }
+  if (cur <= end) gaps.push([cur, end]);
+  return gaps.filter(([a, b]) => b >= a).map(([a, b]) => [isoFromDay(a), isoFromDay(b)]);
+}
+function xpSheet() {
+  xpDefaults();
+  const accts = Object.values(S.accounts);
+  const [from, to] = xpBounds();
+  const ids = XP.acct === 'all' ? accts.map(a => a.num) : [XP.acct];
+  const n = S.txns.filter(t => ids.includes(t.acct) && t.date >= from && t.date <= to).length;
+  const gaps = ids.flatMap(a => xpGaps(a, from, to).map(g => [a, ...g]));
+  return `<h3>Spreadsheet for your accountant</h3>
+    <div class="sub" style="margin:0 0 12px">An Excel file of one account: every transaction with its category, and totals by category (income, expenses, capital, transfers). Made on this device. No GST.</div>
+    <div class="lbl small muted" style="margin-bottom:6px">Account</div>
+    <div class="chips" style="margin-bottom:12px">${accts.map(a => `<button class="chipbtn${XP.acct === a.num ? ' on' : ''}" data-act="xp-set" data-k="acct" data-v="${esc(a.num)}">${esc(acctLabel(a))}</button>`).join('')}${accts.length > 1 ? `<button class="chipbtn${XP.acct === 'all' ? ' on' : ''}" data-act="xp-set" data-k="acct" data-v="all">All accounts</button>` : ''}</div>
+    <div class="lbl small muted" style="margin-bottom:6px">Period</div>
+    <div class="chips" style="margin-bottom:8px">${xpFys().map(e => `<button class="chipbtn${XP.range === 'FY' + e ? ' on' : ''}" data-act="xp-set" data-k="range" data-v="FY${e}">${fyLong(e)}</button>`).join('')}<button class="chipbtn${XP.range === 'custom' ? ' on' : ''}" data-act="xp-set" data-k="range" data-v="custom">Dates…</button></div>
+    ${XP.range === 'custom' ? `<div class="custom-dates" style="margin-bottom:8px"><label class="small muted">From <input type="date" data-xpd="from" value="${from}"></label><label class="small muted">To <input type="date" data-xpd="to" value="${to}"></label></div>` : ''}
+    <div class="small muted" style="margin-bottom:10px">${fdy(from)} – ${fdy(to)} · ${plural(n, 'transaction')}</div>
+    ${gaps.length ? `<div class="note" style="margin:0 0 12px"><span><b>Missing statements:</b> ${gaps.slice(0, 6).map(([a, f, t]) => `${esc(acctLabel(S.accounts[a]))} ${fdy(f)} – ${fdy(t)}`).join('; ')}${gaps.length > 6 ? ' …' : ''}. Load them first or the totals will be short. The gaps are also listed in the file.</span></div>` : ''}
+    ${S.txns.some(t => ids.includes(t.acct) && t.date >= from && t.date <= to && (t._cat === UNCAT || t._flag)) ? '<div class="note" style="margin:0 0 12px"><span>Some transactions in this period are uncategorised or need checking (Review tab). They are included as they are.</span></div>' : ''}
+    <div class="btns"><button class="iconbtn" data-act="close-sheet">Cancel</button><button class="primary" data-act="xp-go"${n ? '' : ' disabled'}>Download Excel file</button></div>`;
+}
+function xpBuild() {
+  const [from, to] = xpBounds();
+  const accts = Object.values(S.accounts);
+  const ids = XP.acct === 'all' ? accts.map(a => a.num) : [XP.acct];
+  const tx = S.txns.filter(t => ids.includes(t.acct) && t.date >= from && t.date <= to)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.acct < b.acct ? -1 : a.acct > b.acct ? 1 : a.seq - b.seq));
+  const who = XP.acct === 'all' ? 'All accounts' : acctLabel(S.accounts[XP.acct]);
+  const period = XP.range === 'custom' ? `${fdy(from)} – ${fdy(to)}` : `${fyLong(+XP.range.slice(2))} (${fdy(from)} – ${fdy(to)})`;
+  const N = tx.length + 1; // last data row on the Transactions sheet
+  const H = ['Date', 'Account', 'Payee', 'Statement text', 'Money in', 'Money out', 'Amount', 'Balance after', 'Type', 'Group', 'Category', 'Trip', 'One-off', 'Note'];
+  const rows = [H.map(h => ({ v: h, s: 'head' }))];
+  for (const t of tx) {
+    const c = cat(t._cat);
+    const v = t.cents / 100;
+    rows.push([{ date: t.date }, acctLabel(S.accounts[t.acct] || { num: t.acct, product: 'Account' }), t._d.display, t._full || (t.lines || []).join(' '),
+      v > 0 ? { v, s: 'money' } : null, v < 0 ? { v: -v, s: 'money' } : null, { v, s: 'money' }, t.balance != null ? { v: t.balance / 100, s: 'money' } : null,
+      CLASS_LABEL[t._class] || t._class || '', c?.group || '', c?.name || catName(t._cat), t._trip ? tripName(t._trip) : '', t._oneoff ? 'Yes' : '', t.note || '']);
+  }
+  const txSheet = { name: 'Transactions', rows, widths: [11, 22, 30, 60, 12, 12, 12, 13, 14, 16, 30, 22, 8, 30], freeze: 1, filter: `A1:N${N}` };
+  // Summary: one line per category, formulas over the Transactions sheet (cached values included)
+  const R = col => `Transactions!$${col}$2:$${col}$${N}`;
+  const sm = [
+    [{ v: `Income and expenses – ${who}`, s: 'title' }],
+    [{ v: period, s: 'bold' }],
+    [{ v: `From bank statements, made ${fdy(new Date().toISOString().slice(0, 10))} by Muz Spend Analyser. Amounts in AUD. No GST shown. Categories are the owner's own; totals are formulas over the Transactions sheet, so re-categorising a row there updates them.`, s: 'muted' }],
+    [],
+    ['Type', 'Group', 'Category', 'Transactions', 'Money in', 'Money out', 'Net'].map(h => ({ v: h, s: 'head' })),
+  ];
+  const sectionTotals = [];
+  for (const cls of CLASS_ORDER) {
+    const lines = new Map();
+    for (const t of tx) {
+      if (t._class !== cls) continue;
+      const c = cat(t._cat);
+      const k = `${c?.group || ''}|${c?.name || catName(t._cat)}`;
+      if (!lines.has(k)) lines.set(k, { g: c?.group || '', n: c?.name || catName(t._cat), cnt: 0, inn: 0, out: 0 });
+      const l = lines.get(k); l.cnt++; if (t.cents > 0) l.inn += t.cents / 100; else l.out -= t.cents / 100;
+    }
+    if (!lines.size) continue;
+    sm.push([{ v: CLASS_LABEL[cls], s: 'bold' }]);
+    const first = sm.length + 1;
+    const ls = [...lines.values()].sort((a, b) => (cls === 'income' ? b.inn - a.inn : b.out - a.out) || a.n.localeCompare(b.n));
+    for (const l of ls) {
+      const r = sm.length + 1;
+      const crit = `${R('J')},$B${r},${R('K')},$C${r},${R('I')},"${CLASS_LABEL[cls]}"`;
+      sm.push(['', l.g, l.n, { f: `COUNTIFS(${crit})`, v: l.cnt }, { f: `SUMIFS(${R('E')},${crit})`, v: l.inn, s: 'money' }, { f: `SUMIFS(${R('F')},${crit})`, v: l.out, s: 'money' }, { f: `E${r}-F${r}`, v: l.inn - l.out, s: 'money' }]);
+    }
+    const last = sm.length;
+    const tot = ls.reduce((a, l) => ({ cnt: a.cnt + l.cnt, inn: a.inn + l.inn, out: a.out + l.out }), { cnt: 0, inn: 0, out: 0 });
+    const r = sm.length + 1;
+    sm.push([{ v: `Total ${CLASS_LABEL[cls].toLowerCase()}`, s: 'bold' }, '', '', { f: `SUM(D${first}:D${last})`, v: tot.cnt, s: 'bold' }, { f: `SUM(E${first}:E${last})`, v: tot.inn, s: 'boldMoney' }, { f: `SUM(F${first}:F${last})`, v: tot.out, s: 'boldMoney' }, { f: `SUM(G${first}:G${last})`, v: tot.inn - tot.out, s: 'boldMoney' }]);
+    sectionTotals.push({ cls, r, ...tot });
+    sm.push([]);
+  }
+  const inc = sectionTotals.find(s => s.cls === 'income'), exp = sectionTotals.find(s => s.cls === 'living');
+  if (inc || exp) {
+    const r = sm.length + 1;
+    sm.push([{ v: 'Income less expenses', s: 'bold' }, '', '', '', '', '', { f: `${inc ? `G${inc.r}` : '0'}+${exp ? `G${exp.r}` : '0'}`, v: (inc ? inc.inn - inc.out : 0) + (exp ? exp.inn - exp.out : 0), s: 'boldMoney' }]);
+    sm.push([{ v: 'Capital, tax and transfers between own accounts are shown separately and not included in this line.', s: 'muted' }]);
+    void r;
+  }
+  const allNet = tx.reduce((s, t) => s + t.cents, 0) / 100;
+  sm.push([]);
+  sm.push([{ v: 'All transactions (should equal the sum of the sections)', s: 'muted' }, '', '', { f: `COUNTA(Transactions!$A$2:$A$${N})`, v: tx.length }, { f: `SUM(${R('E')})`, v: tx.filter(t => t.cents > 0).reduce((s, t) => s + t.cents, 0) / 100, s: 'money' }, { f: `SUM(${R('F')})`, v: -tx.filter(t => t.cents < 0).reduce((s, t) => s + t.cents, 0) / 100, s: 'money' }, { f: `SUM(${R('G')})`, v: allNet, s: 'money' }]);
+  const sumSheet = { name: 'Summary', rows: sm, widths: [30, 20, 34, 13, 14, 14, 14], freeze: 5 };
+  // Check: balances per account, and any days without a statement
+  const ck = [[{ v: 'Balance check', s: 'title' }], [{ v: 'Opening balance plus money in, less money out, should equal the closing balance on the statements. A difference almost always means a statement is missing (see the list below).', s: 'muted' }], [],
+    ['Account', 'First date', 'Opening balance', 'Money in', 'Money out', 'Calculated closing', 'Closing per statement', 'Difference'].map(h => ({ v: h, s: 'head' }))];
+  for (const a of ids) {
+    const at = tx.filter(t => t.acct === a);
+    if (!at.length) continue;
+    const f = at[0], l = at[at.length - 1];
+    const open = (f.balance - f.cents) / 100, inn = at.filter(t => t.cents > 0).reduce((s, t) => s + t.cents, 0) / 100, out = -at.filter(t => t.cents < 0).reduce((s, t) => s + t.cents, 0) / 100;
+    const r = ck.length + 1;
+    ck.push([acctLabel(S.accounts[a]), { date: f.date }, { v: open, s: 'money' }, { v: inn, s: 'money' }, { v: out, s: 'money' }, { f: `C${r}+D${r}-E${r}`, v: open + inn - out, s: 'money' }, { v: l.balance / 100, s: 'money' }, { f: `G${r}-F${r}`, v: l.balance / 100 - (open + inn - out), s: 'money' }]);
+  }
+  const gaps = ids.flatMap(a => xpGaps(a, from, to).map(g => [a, ...g]));
+  ck.push([]);
+  ck.push([{ v: gaps.length ? 'Days with no statement loaded (transactions may be missing)' : 'Statements cover the whole period.', s: 'bold' }]);
+  for (const [a, f, t] of gaps) ck.push([acctLabel(S.accounts[a]), { date: f }, { date: t }]);
+  const ckSheet = { name: 'Check', rows: ck, widths: [26, 12, 16, 14, 14, 18, 20, 12] };
+  const name = `${(XP.acct === 'all' ? 'All-accounts' : `${S.accounts[XP.acct].nick || S.accounts[XP.acct].product}-${String(XP.acct).slice(-4)}`).replace(/[^\w-]+/g, '-')}-${XP.range === 'custom' ? `${from}-to-${to}` : `FY${+XP.range.slice(2) - 1}-${XP.range.slice(4)}`}.xlsx`;
+  return { bytes: buildXlsx([sumSheet, txSheet, ckSheet]), name, count: tx.length, gaps: gaps.length };
 }
 
 async function saveFile(name, text, type = 'application/json') {
@@ -1829,6 +1968,16 @@ document.addEventListener('click', async e => {
         if (p) { await store.changePassphrase(p); toast('Passphrase changed.'); }
         return;
       }
+      case 'xp-open': openSheet(xpSheet()); return;
+      case 'xp-set': XP[el.dataset.k] = el.dataset.v; if (el.dataset.k === 'range' && el.dataset.v === 'custom' && !XP.from) { XP.from = A.first; XP.to = A.last; } $('#sheet-card').innerHTML = xpSheet(); return;
+      case 'xp-go': {
+        try {
+          const r = xpBuild();
+          const ok = await saveFile(r.name, r.bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+          if (ok) { closeSheet(); toast(`Spreadsheet ready: ${plural(r.count, 'transaction')}${r.gaps ? ' · some statements missing, see the Check sheet' : ''}.`, 6000); }
+        } catch (err) { console.error(err); toast('Could not make the spreadsheet: ' + esc(err.message), 8000); }
+        return;
+      }
       case 'backup': {
         const p = await ask({ title: 'Backup passphrase', label: 'Passphrase for this backup', confirm: true, note: 'The backup file is encrypted with this passphrase. Using your normal passphrase is fine.' });
         if (!p) return;
@@ -1872,6 +2021,8 @@ document.addEventListener('change', async e => {
   if (tf && tf !== 'q') { TF[tf] = e.target.value; TF.limit = 150; render(); return; }
   const tfc = e.target.dataset?.tfc;
   if (tfc) { TF[tfc] = e.target.checked; TF.limit = 150; render(); return; }
+  const xpd = e.target.dataset?.xpd;
+  if (xpd) { XP[xpd] = e.target.value; if (XP.from && XP.to && XP.from > XP.to) [XP.from, XP.to] = [XP.to, XP.from]; $('#sheet-card').innerHTML = xpSheet(); return; }
   const tfd = e.target.dataset?.tfd;
   if (tfd) { const [f0, t0] = txBounds(); TF.from = f0; TF.to = t0; TF[tfd] = e.target.value; if (TF.from > TF.to) [TF.from, TF.to] = [TF.to, TF.from]; TF.limit = 150; render(); return; }
   const fdk = e.target.dataset?.fd;
