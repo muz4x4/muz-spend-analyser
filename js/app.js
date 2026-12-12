@@ -7,7 +7,7 @@ import {
 import { DEFAULT_CONFIG } from './merchants.js';
 import { icon, groupIcon } from './icons.js';
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.4.1';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -18,7 +18,28 @@ let share = false;     // Share mode: hide dollar amounts
 const F = { range: '12m', acct: 'all', trips: 'incl', from: '', to: '' };
 const CP = { kind: 'group', id: '', gran: 'auto', back: 'overview' }; // category page
 let lockOff = false;   // opens without passphrase on this device
-const TF = { q: '', cat: 'all', acct: 'all', trip: '', sort: 'new', limit: 150, fees: false, oneoff: false };
+const TF = { q: '', cat: 'all', acct: 'all', trip: '', sort: 'new', limit: 150, fees: false, oneoff: false, range: 'all', from: '', to: '' };
+/** Transactions tab date range: rolling months back from the newest statement date, or custom dates. */
+function txBounds() {
+  if (!A.last) return [null, null];
+  if (TF.range === 'custom') return [TF.from || A.first, TF.to || A.last];
+  const n = { '1m': 1, '3m': 3, '6m': 6, '12m': 12 }[TF.range];
+  if (!n) return [A.first, A.last];
+  const [y, m, d] = A.last.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 - n, 1));
+  const dim = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate();
+  dt.setUTCDate(Math.min(d, dim) + 1);
+  const from = dt.toISOString().slice(0, 10);
+  return [from < A.first ? A.first : from, A.last];
+}
+/** A link that searches the web for a payee. It opens in the browser; the app itself still sends nothing. */
+function webLink(name, town, cls = '') {
+  // Drop store numbers, single letters and repeated words ("Ampol Wyong P N 28593f Wyong" -> "Ampol Wyong")
+  const words = `${name} ${town && !name.toLowerCase().includes(town.toLowerCase()) ? town : ''}`.split(/\s+/).filter(w => w.length > 1 && !/\d/.test(w))
+    .filter((w, i, a) => !i || w.toLowerCase() !== a[i - 1].toLowerCase());
+  const q = words.join(' ') || name;
+  return `<a class="weblink ${cls}" href="https://www.google.com/search?q=${encodeURIComponent(q)}" target="_blank" rel="noopener noreferrer">${icon('search')}<span>Search the web</span></a>`;
+}
 const open = new Set(); // expanded groups on Overview
 const skipped = new Set();
 const SEL = { on: false, ids: new Set(), shown: [] }; // multi-select in Transactions
@@ -994,7 +1015,7 @@ function vReview() {
   ${shown.map((grp, i) => {
     const onTrip = grp.txns.some(t => t._trip);
     return `<div class="q${RSEL.has(grp.key) ? ' sel' : ''}" data-q="${i}" data-key="${esc(grp.key)}">
-    <div class="top"><button class="tick" data-act="rsel" aria-label="Select ${esc(grp.display)}" aria-pressed="${RSEL.has(grp.key)}">${icon('check')}</button><div style="flex:1;min-width:0"><div class="merch">${esc(grp.display)}</div><div class="muted small">${esc(grp.txns[0].type || (grp.kind === 'payment' ? 'Payment' : 'Purchase'))} · ${plural(grp.txns.length, 'transaction')} · ${grp.txns.length > 1 ? `${fdy(grp.txns[grp.txns.length - 1].date)} – ` : ''}${fdy(grp.txns[0].date)}${onTrip ? ` · on trip: ${esc(tripName(grp.txns.find(t => t._trip)._trip))}` : ''}</div></div><div class="amt">${money(grp.total)}</div></div>
+    <div class="top"><button class="tick" data-act="rsel" aria-label="Select ${esc(grp.display)}" aria-pressed="${RSEL.has(grp.key)}">${icon('check')}</button><div style="flex:1;min-width:0"><div class="merch">${esc(grp.display)}</div><div>${webLink(grp.display, grp.txns[0]._d.town, 'sm')}</div><div class="muted small">${esc(grp.txns[0].type || (grp.kind === 'payment' ? 'Payment' : 'Purchase'))} · ${plural(grp.txns.length, 'transaction')} · ${grp.txns.length > 1 ? `${fdy(grp.txns[grp.txns.length - 1].date)} – ` : ''}${fdy(grp.txns[0].date)}${onTrip ? ` · on trip: ${esc(tripName(grp.txns.find(t => t._trip)._trip))}` : ''}</div></div><div class="amt">${money(grp.total)}</div></div>
     <details><summary>Statement text</summary>${grp.txns.slice(0, 6).map(t => `<div>${fdy(t.date)} · ${money(-t.cents)} · ${esc((t.lines || []).join(' / '))} · ${esc(S.accounts[t.acct]?.nick || maskAcct(t.acct))}</div>`).join('')}</details>
     <div class="ctiles">${quick(onTrip).map(id => ctile(id).replace('data-pickv', 'data-pick')).join('')}<button class="ctile more" data-act="pick-more">${icon('more')}<span>More…</span></button></div>
     <div class="rule"><label><input type="checkbox" class="always" checked> Always for “${esc(grp.key)}”</label> · <button class="linkbtn" data-act="skip">Skip for now</button> · <button class="linkbtn" data-pick="${UNCAT}">Leave uncategorised</button></div>
@@ -1056,7 +1077,8 @@ function vTx() {
   if (!CFG) return setupCard();
   const q = TF.q.trim().toLowerCase();
   const catOK = t => TF.cat === 'all' || (TF.cat === 'flag' ? !!t._flag : TF.cat.startsWith('g:') ? t._group === TF.cat.slice(2) : t._cat === TF.cat);
-  let list = S.txns.filter(t => (TF.acct === 'all' || t.acct === TF.acct) && catOK(t) &&
+  const [tf, tt] = txBounds();
+  let list = S.txns.filter(t => t.pdate >= tf && t.pdate <= tt && (TF.acct === 'all' || t.acct === TF.acct) && catOK(t) &&
     (TF.fees || TF.cat === 'fees.bank_fx' || t._cat !== 'fees.bank_fx') &&
     (!TF.trip || t._trip === TF.trip) && (!TF.oneoff || t._oneoff) &&
     (!q || (t._d.display + ' ' + (t.lines || []).join(' ') + ' ' + (t.cents / 100).toFixed(2) + ' ' + catName(t._cat) + ' ' + (t.note || '')).toLowerCase().includes(q)));
@@ -1071,11 +1093,13 @@ function vTx() {
     <button class="catbtn" data-act="tx-cat" style="--c:var(${catCol})">${CFG.cats.has(TF.cat) ? gIcon(cat(TF.cat).group) : TF.cat.startsWith('g:') ? gIcon(TF.cat.slice(2)) : icon('overview')}${esc(catLabel)}</button>
     ${S.trips.length ? `<select data-tf="trip" aria-label="Trip"><option value="">Any trip or none</option>${S.trips.map(t => `<option value="${esc(t.id)}"${TF.trip === t.id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}
   </div>
+  <div class="chips" role="group" aria-label="Period" style="margin-bottom:8px">${[['1m', '1 month'], ['3m', '3 months'], ['6m', '6 months'], ['12m', '12 months'], ['all', 'All'], ['custom', 'Dates…']].map(([v, l]) => `<button class="chipbtn${TF.range === v ? ' on' : ''}" data-tset="range" data-v="${v}">${l}</button>`).join('')}</div>
+  ${TF.range === 'custom' ? `<div class="custom-dates" style="margin-bottom:8px"><label class="small muted">From <input type="date" data-tfd="from" value="${tf}" min="${A.first}" max="${A.last}"></label><label class="small muted">To <input type="date" data-tfd="to" value="${tt}" min="${A.first}" max="${A.last}"></label></div>` : ''}
   <div class="range-line" style="margin-bottom:10px">
     ${accts.length > 1 ? `<div class="seg"><button class="${TF.acct === 'all' ? 'on' : ''}" data-tset="acct" data-v="all">All</button>${accts.map(a => `<button class="${TF.acct === a.num ? 'on' : ''}" data-tset="acct" data-v="${esc(a.num)}">${esc(a.nick || a.product)}</button>`).join('')}</div>` : ''}
     <div class="seg">${[['new', 'Newest'], ['old', 'Oldest'], ['big', 'Largest']].map(([v, l]) => `<button class="${TF.sort === v ? 'on' : ''}" data-tset="sort" data-v="${v}">${l}</button>`).join('')}</div>
   </div>
-  <div class="muted small" style="margin:0 0 10px;display:flex;gap:14px;flex-wrap:wrap;align-items:center">${plural(list.length, 'transaction')}${share ? '' : ` · net ${money(sum)}`}
+  <div class="muted small" style="margin:0 0 10px;display:flex;gap:14px;flex-wrap:wrap;align-items:center">${fdy(tf)} – ${fdy(tt)} · ${plural(list.length, 'transaction')}${share ? '' : ` · net ${money(sum)}`}
     <button class="linkbtn" data-act="sel-toggle">${SEL.on ? 'Cancel selecting' : 'Select several'}</button>${SEL.on ? ` <button class="linkbtn" data-act="sel-all">Select all shown</button> <button class="linkbtn" data-act="sel-none">Clear</button>` : ''}
     <label><input type="checkbox" data-tfc="oneoff"${TF.oneoff ? ' checked' : ''}> One-offs only</label>
     <label><input type="checkbox" data-tfc="fees"${TF.fees ? ' checked' : ''}> Show FX fee & rebate rows</label></div>
@@ -1091,7 +1115,8 @@ function openTx(id) {
   const acct = S.accounts[t.acct];
   const autoTrip = t.trip === undefined;
   openSheet(`<h3>${esc(t._d.display)}</h3>
-    <div class="${t.cents > 0 ? 'in' : ''}" style="font-size:22px;font-weight:650">${share ? '•••' : (t.cents > 0 ? '+' : '') + money(t.cents, 2)}</div>
+    <div class="bigamt${t.cents > 0 ? ' in' : ''}">${share ? '•••' : (t.cents > 0 ? '+' : '') + money(Math.abs(t.cents), 2)}</div>
+    ${t._class === 'transfer' || /^(pay anyone|transfer|internal transfer|osko)/i.test(t._full || '') ? '' : `<div style="margin:4px 0 10px">${webLink(t._d.display, t._d.town)}</div>`}
     <div class="kv">
       <div>Date</div><div>${fdy(t.pdate)}${t.pdate !== t.date ? ` (posted ${fdy(t.date)})` : ''}</div>
       <div>Account</div><div>${esc(acct ? acctLabel(acct) : maskAcct(t.acct))}${t.src === 'interim' ? ' · interim statement' : ''}</div>
@@ -1560,7 +1585,7 @@ document.addEventListener('click', async e => {
   const fs = e.target.closest('[data-fset]');
   if (fs) { if (fs.dataset.v === 'custom' && !F.from) { const [f0, t0] = rangeBounds(); F.from = f0; F.to = t0; } F[fs.dataset.fset] = fs.dataset.v; render(); return; }
   const ts = e.target.closest('[data-tset]');
-  if (ts) { TF[ts.dataset.tset] = ts.dataset.v; TF.limit = 150; render(); return; }
+  if (ts) { if (ts.dataset.tset === 'range' && ts.dataset.v === 'custom' && !TF.from) { const [f0, t0] = txBounds(); TF.from = f0; TF.to = t0; } TF[ts.dataset.tset] = ts.dataset.v; TF.limit = 150; render(); return; }
   if (e.target.closest('summary') && !e.target.closest('[data-act]')) return;
   const catRow = e.target.closest('[data-cat]');
   if (catRow) { TF.cat = catRow.dataset.cat; TF.q = ''; TF.trip = ''; TF.oneoff = false; TF.limit = 150; go('tx'); return; }
@@ -1841,6 +1866,8 @@ document.addEventListener('change', async e => {
   if (tf && tf !== 'q') { TF[tf] = e.target.value; TF.limit = 150; render(); return; }
   const tfc = e.target.dataset?.tfc;
   if (tfc) { TF[tfc] = e.target.checked; TF.limit = 150; render(); return; }
+  const tfd = e.target.dataset?.tfd;
+  if (tfd) { const [f0, t0] = txBounds(); TF.from = f0; TF.to = t0; TF[tfd] = e.target.value; if (TF.from > TF.to) [TF.from, TF.to] = [TF.to, TF.from]; TF.limit = 150; render(); return; }
   const fdk = e.target.dataset?.fd;
   if (fdk) { const [f0, t0] = rangeBounds(); F.from = f0; F.to = t0; F[fdk] = e.target.value; if (F.from > F.to) [F.from, F.to] = [F.to, F.from]; render(); return; }
   if (e.target.id === 'bud-slider') { budgetTarget = +e.target.value; render(); return; }
