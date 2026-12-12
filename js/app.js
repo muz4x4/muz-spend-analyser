@@ -9,7 +9,7 @@ import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
 import { HELP } from './help.js';
 
-export const VERSION = '0.6.1';
+export const VERSION = '0.7.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -76,7 +76,7 @@ function blank() {
   return {
     schema: SCHEMA, appVersion: VERSION, accounts: {}, statements: [], txns: [],
     config: null, labels: [], labelsInfo: null, overrides: {}, trips: [],
-    settings: { autoLock: 5, notTrips: [], nicknames: {}, lastBackup: null },
+    settings: { autoLock: 5, notTrips: [], nicknames: {}, lastBackup: null, setup: { done: false } },
   };
 }
 // Upgrades data saved by older versions. Add a step here whenever the schema changes.
@@ -90,8 +90,11 @@ function migrate(s) {
     s.settings = { autoLock: s.settings?.autoLock || 5, lastBackup: s.settings?.lastBackup || null };
     s._migrated = true;
   }
+  const hadSetup = !!s.settings?.setup;
   s.settings = { ...b.settings, ...(s.settings || {}) };
   for (const k of ['accounts', 'statements', 'txns', 'labels', 'overrides', 'trips']) s[k] ||= b[k];
+  // v0.7: people already using the app skip the guided setup.
+  if (!hadSetup) s.settings.setup = { done: !!(s.config || s.txns.length) };
   if (s.config === undefined) s.config = null;
   s.schema = SCHEMA;
   return s;
@@ -170,7 +173,11 @@ async function enterApp() {
   loadConfig();
   $('#gate').classList.add('hidden');
   $('#app').classList.remove('hidden');
-  if (!S.config || !S.txns.length) view = S.config ? 'statements' : 'overview';
+  if (!SU().done) {
+    // New user: start with the standard categories so loaded statements show something straight away.
+    if (!S.config) { S.config = JSON.parse(JSON.stringify(DEFAULT_CONFIG)); await persist(); loadConfig(); }
+    view = 'setup';
+  } else if (!S.config || !S.txns.length) view = S.config ? 'statements' : 'overview';
   setShare(false);
   refresh();
   touch();
@@ -229,8 +236,8 @@ function vHelp() {
 function render() {
   if (!S) return;
   const tab = view === 'cat' ? 'overview' : view;
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === tab || (b.dataset.act === 'menu' && ['recurring', 'statements', 'settings', 'help'].includes(tab))));
-  const v = { overview: vOverview, review: vReview, tx: vTx, budget: vBudget, cat: vCat, trips: vTrips, recurring: vRecurring, statements: vStatements, settings: vSettings, help: vHelp }[view];
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === tab || (b.dataset.act === 'menu' && ['recurring', 'statements', 'settings', 'help', 'setup', 'ai'].includes(tab))));
+  const v = { overview: vOverview, review: vReview, tx: vTx, budget: vBudget, cat: vCat, trips: vTrips, recurring: vRecurring, statements: vStatements, settings: vSettings, help: vHelp, setup: vSetup, ai: vAI }[view];
   $('#view').innerHTML = v();
   afterRender();
 }
@@ -325,6 +332,7 @@ function periodChips(withAcct = true) {
 const filtersBar = () => periodChips();
 
 function vOverview() {
+  if (!SU().done && (!CFG || !S.txns.length)) return setupCardSmall();
   if (!CFG) return setupCard();
   if (!S.txns.length) return setupCard();
   const [from, to] = rangeBounds();
@@ -368,7 +376,7 @@ function vOverview() {
   const prev = prevPeriod(from, to);
   const prevTotal = prev ? S.txns.filter(t => t._class === 'living' && !t._oneoff && inScope(t, prev[0], prev[1])).reduce((s, t) => s + spendOf(t), 0) : null;
   const change = prevTotal ? (regularTotal - prevTotal) / prevTotal : null;
-  return `${filtersBar()}
+  return `${SU().done ? '' : setupCardSmall()}${filtersBar()}
   ${unknown.length && !share ? `<div class="note"><span>${plural(unknown.length, 'transaction')} (${money(unknown.reduce((s, t) => s - t.cents, 0))}) in this period still need a category.</span><button class="linkbtn" data-go="review">Review now</button></div>` : ''}
   <div class="hero">
     <div class="lbl">Living spending${oneoffTotal ? ' (without one-offs)' : ''}</div>
@@ -1016,17 +1024,12 @@ function vReview() {
   const allOut = S.txns.filter(t => t._class === 'living' && t.cents < 0).length;
   const flagged = S.txns.filter(t => t._flag === 'unknown').length;
   const pctDone = allOut ? Math.round((allOut - flagged) / allOut * 100) : 100;
-  if (!q.length && !g.length) return `<div class="card empty"><p>✅ Nothing to review. Every transaction has a category.</p>${skipped.size ? '<button class="iconbtn" data-act="unskip">Show skipped</button>' : ''}</div>`;
+  if (!q.length && !g.length) return `<div class="card empty"><p>✅ Nothing to review. Every money-out transaction has a category.</p>${unknownIncome().length ? `<p class="small">${plural(unknownIncome().length, 'payee')} paying you money are in “Refunds &amp; other receipts”. <button class="linkbtn" data-go="ai">Sort them with an AI</button></p>` : ''}${skipped.size ? '<button class="iconbtn" data-act="unskip">Show skipped</button>' : ''}</div>`;
   const shown = q.slice(0, 20);
   for (const k of [...RSEL]) if (!q.some(g => g.key === k)) RSEL.delete(k);
   return `${q.length ? `<div class="note"><span>${plural(q.length, 'payee')} need a category, biggest first. One tap covers every transaction from that payee, now and in future statements. Tick several with ✓ to give them one category.</span></div>
   <div class="small muted">${pctDone}% of spending transactions have a category</div><div class="progress"><span style="width:${pctDone}%"></span></div>
-  <details class="card ask"><summary><b>Faster: ask Claude</b> <span class="muted small">copy the unknown payees, paste the answer back</span></summary>
-    <p class="small">1. Copy the list (payee names and statement text only, for money out and money in; no amounts, dates or account numbers; payments to and from people are left out).<br>2. Paste it into a Claude chat.<br>3. Copy Claude's whole reply, paste it below and apply.</p>
-    <button class="iconbtn" data-act="ask-copy">Copy list for Claude</button>
-    <textarea id="ask-reply" rows="5" placeholder="Paste Claude's reply here (lines like  PAYEE => category_id)"></textarea>
-    <button class="primary sm" data-act="ask-apply">Apply answers</button>
-  </details>
+  <div class="card aicta"><div><b>Faster: let an AI sort them</b><div class="muted small">Copy the payees into Claude, ChatGPT or another AI, paste its answer back, check it, apply.</div></div><button class="iconbtn" data-go="ai">${icon('spark')}Sort with AI</button></div>
   ${shown.map((grp, i) => {
     const onTrip = grp.txns.some(t => t._trip);
     return `<div class="q${RSEL.has(grp.key) ? ' sel' : ''}" data-q="${i}" data-key="${esc(grp.key)}">
@@ -1070,50 +1073,6 @@ function unknownIncome() {
   }
   return [...groups.values()].sort((a, b) => b.total - a.total);
 }
-function claudeList() {
-  const out = A.unknown.filter(g => g.kind !== 'payment' && g.kind !== 'deposit' && !PERSON.test(g.key));
-  const inc = unknownIncome();
-  const line = c => `${c.id} = ${c.group} › ${c.name}${c.notes ? ` (${c.notes})` : ''}`;
-  const spend = [...CFG.cats.values()].filter(c => c.cls === 'living').map(line);
-  const income = [...CFG.cats.values()].filter(c => c.cls === 'income').map(line);
-  return `Please categorise these payees from my Australian bank statements (Brisbane; a household, and possibly a small business: some payees may be business expenses or business income, so use a business category where one fits). Reply with one line per payee, exactly in the form:
-PAYEE KEY => category_id
-Use only the category ids listed. Money-out payees take a spending category. Money-in payees take an income category, except a refund from a shop, which takes that shop's spending category. If you can't tell what a payee is, use ${UNCAT} for money out or ${OTHER_IN} for money in.
-
-Spending categories:
-${spend.join('\n')}
-
-Income categories:
-${income.join('\n')}
-
-Money out (PAYEE KEY | example statement text):
-${out.map(g => `${g.key} | ${(g.txns[0].lines || []).join(' ')}`).join('\n') || '(none)'}
-${inc.length ? `
-Money in (PAYEE KEY | example statement text):
-${inc.map(g => `${g.key} | ${(g.txns[0].lines || []).join(' ')}`).join('\n')}` : ''}`;
-}
-async function applyClaude(text) {
-  const keys = new Map(A.unknown.map(g => [g.key, 'o']));
-  for (const g of unknownIncome()) if (!keys.has(g.key)) keys.set(g.key, 'i');
-  let n = 0, bad = 0;
-  for (const line of text.split('\n')) {
-    const m = /^\s*[-*•]?\s*(.+?)\s*(?:=>|→|->)\s*`?([a-z_]+\.[a-z0-9_]+)`?\s*$/i.exec(line);
-    if (!m) continue;
-    const key = m[1].replace(/^`|`$/g, '').trim().toUpperCase();
-    const id = m[2].toLowerCase();
-    if (!keys.has(key) || !CFG.cats.has(id)) { bad++; continue; }
-    if (id === UNCAT || id === OTHER_IN) continue;
-    const sign = keys.get(key);
-    if (sign === 'o' && CFG.cats.get(id).cls === 'income') { bad++; continue; } // money out can't be income
-    S.overrides[key] = { cat: id, sign, created: new Date().toISOString(), via: 'claude' };
-    n++;
-  }
-  if (!n) { toast(bad ? 'No answers matched the payees or categories in the list.' : 'Nothing found to apply. Paste the lines that look like  PAYEE => category_id.', 6000); return; }
-  await persist();
-  refresh();
-  toast(`Applied ${plural(n, 'answer')}${bad ? ` · ${bad} skipped (unknown payee or category)` : ''}. Check them in Transactions; tap any to change it.`, 6000);
-}
-
 // ---------------------------------------------------------------- transactions
 function vTx() {
   if (!S.txns.length) return `<div class="card empty"><p>No transactions yet.</p></div>`;
@@ -1437,6 +1396,233 @@ async function importFiles(files) {
   toast(ok ? `Loaded ${plural(ok, 'statement')}.${A.unknown.length ? ` ${plural(A.unknown.length, 'payee')} to review.` : ''}` : 'No new statements loaded.', 4000);
 }
 
+// ---------------------------------------------------------------- guided setup (v0.7)
+const SU = () => (S.settings.setup ||= { done: true });
+function setupSteps() {
+  const su = SU();
+  const st = [
+    { n: 1, t: 'Passphrase', d: 'Done. It protects your data and opens your backups.', ok: true },
+    { n: 2, t: 'Add your bank statements', ok: S.statements.length > 0 },
+    { n: 3, t: 'Set up your categories', ok: !!su.cats },
+    { n: 4, t: 'Sort what’s left', ok: !!su.cats && (!!su.reviewDone || !A.unknown.length) },
+    { n: 5, t: 'Finish', ok: !!su.done },
+  ];
+  const cur = st.find(s => !s.ok)?.n || 5;
+  return { st, cur };
+}
+function setupCardSmall() {
+  const { st, cur } = setupSteps();
+  return `<div class="card setup-mini"><div class="hrow"><div><h2>Finish setting up</h2><div class="sub">Step ${cur} of 5: ${esc(st[cur - 1].t)}</div></div><button class="primary sm" data-go="setup">Continue</button></div>
+    <div class="dots">${st.map(s => `<span class="${s.ok ? 'ok' : s.n === cur ? 'cur' : ''}">${s.ok ? icon('check') : s.n}</span>`).join('<i></i>')}</div></div>`;
+}
+function vSetup() {
+  const su = SU();
+  const { st, cur } = setupSteps();
+  const pctSorted = (() => { const out = S.txns.filter(t => t._class === 'living' && t.cents < 0); return out.length ? Math.round(out.filter(t => t._flag !== 'unknown').length / out.length * 100) : 0; })();
+  const more = id => `<button class="linkbtn small" data-act="help-open" data-h="${id}">More help</button>`;
+  const body = {
+    2: `<p>Download statement PDFs for each account from your bank's website: the quarterly ones, plus an <b>interim</b> statement for the most recent weeks. Save them in the Files app.</p>
+      <p>Then tap <b>Choose PDFs</b> and select them all at once. Each one is checked against the bank balance.</p>
+      ${S.statements.length ? `<p class="okline">${icon('check')} ${plural(S.statements.length, 'statement')} loaded · ${plural(S.txns.length, 'transaction')}</p>` : ''}
+      <div class="sbtns"><button class="primary" data-act="pick">Choose PDFs</button>${more('statements')}</div>`,
+    3: `<p>Categories sort your spending, like <i>Food › Groceries</i>. Pick one way to start; you can change names and categories later.</p>
+      <div class="choices">
+        <button class="choice rec" data-act="su-ai">${icon('spark')}<b>Let an AI suggest them <span class="tag">Recommended</span></b><span>Copy a request into Claude, ChatGPT or another AI, paste its reply, check it, apply. About 10 minutes.</span></button>
+        <button class="choice" data-act="su-standard">${icon('overview')}<b>Use the standard set</b><span>34 everyday categories that already know common shops.</span></button>
+        <button class="choice" data-act="su-file">${icon('upload')}<b>Import a categories file</b><span>If you already have one.</span></button>
+      </div>${more('ai')}`,
+    4: `<p>Some payees still need a category. The <b>Review</b> tab lists them, biggest first. One tap covers every transaction from that payee.</p>
+      <p class="okline">${pctSorted}% of spending sorted · ${plural(A.unknown.length, 'payee')} to go</p>
+      <div class="sbtns"><button class="primary" data-go="review">Go to Review</button><button class="iconbtn" data-act="su-reviewdone">Done for now</button>${more('review')}</div>`,
+    5: `<p>You're set up. Two things worth doing now:</p>
+      <div class="sbtns"><button class="iconbtn" data-act="backup">Make a backup</button><button class="iconbtn" data-go="budget">Set a budget</button></div>
+      <div class="sbtns"><button class="primary" data-act="su-finish">Finish setup</button></div>`,
+  };
+  return `<div class="pagehead"><span class="gi" style="--c:var(--accent)">${icon('spark')}</span><div><h1>Set up</h1><div class="muted small">Five steps. You can stop and come back any time.</div></div></div>
+  <div class="steps">${st.map(s => `<div class="sstep${s.ok ? ' ok' : ''}${s.n === cur ? ' cur' : ''}">
+    <div class="sn">${s.ok ? icon('check') : s.n}</div>
+    <div class="sb"><div class="st">${esc(s.t)}${s.ok && s.n === 3 ? ` <span class="muted small">· ${su.cats === 'ai' ? 'AI suggestions' : su.cats === 'file' ? 'your file' : 'standard set'} <button class="linkbtn" data-act="su-cats-again">change</button></span>` : ''}${s.ok && s.n === 2 && s.n !== cur ? ` <span class="muted small">· ${plural(S.statements.length, 'statement')} <button class="linkbtn" data-act="pick">add more</button></span>` : ''}</div>
+      ${s.n === cur ? `<div class="sbody">${s.n === 1 ? s.d : body[s.n]}</div>` : ''}</div></div>`).join('')}</div>
+  ${su.done ? '' : '<p class="small muted" style="text-align:center"><button class="linkbtn" data-act="su-skip">Skip setup</button> (you can do everything from the tabs)</p>'}`;
+}
+
+// ---------------------------------------------------------------- categories with an AI (v0.7)
+const aiMode = () => (!SU().done && !SU().cats && /^basic/.test(S.config?.version || '') ? 'replace' : 'merge');
+const SIZE = c => { const v = Math.abs(c) / 100; return v < 100 ? 'under $100' : v < 500 ? '$100–500' : v < 2000 ? '$500–2k' : v < 10000 ? '$2k–10k' : 'over $10k'; };
+/** Payees to send: one line each. People and own transfers are left out. */
+function aiPayees(mode) {
+  const spentAt = new Set(S.txns.filter(t => t.cents < 0).map(t => t._d.mkey));
+  const unk = new Set(A.unknown.map(g => g.key));
+  const g = new Map();
+  for (const t of S.txns) {
+    const k = t._d.mkey;
+    if (!k || t._class === 'transfer' || t._d.kind === 'internal' || PERSON.test(k)) continue;
+    if (t.cents > 0 && !spentAt.has(k) && looksLikePerson(k)) continue;
+    if (t.cents < 0 && t._d.kind === 'payment' && looksLikePerson(k)) continue;
+    if (mode === 'merge' && !(unk.has(k) || (t.cents > 0 && t._cat === OTHER_IN && t._src === 'none'))) continue;
+    if (!g.has(k)) g.set(k, { key: k, n: 0, out: 0, inn: 0, ex: ((t.lines || []).join(' ') || t._d.display).replace(/\d[\d ]{3,}\d/g, '#') });
+    const x = g.get(k); x.n++; if (t.cents < 0) x.out -= t.cents; else x.inn += t.cents;
+  }
+  const years = Math.max(1 / 12, (dayNum(A.last) - dayNum(A.first) + 1) / 365);
+  return [...g.values()].map(x => ({ ...x, dir: x.inn > x.out ? 'in' : 'out', yr: (x.inn > x.out ? x.inn : x.out) / years })).sort((a, b) => b.yr - a.yr);
+}
+function aiRequest() {
+  const su = SU(), mode = aiMode(), ps = aiPayees(mode);
+  su.reqKeys = Object.fromEntries(ps.map(p => [p.key, p.dir === 'in' ? 'i' : 'o']));
+  const existing = mode === 'merge' && CFG ? [...CFG.cats.values()].filter(c => c.cls !== 'transfer').map(c => `${c.group} | ${c.name} | ${c.cls === 'living' ? (isFlexible(c.id) ? 'discretionary' : 'essential') : c.cls}`) : [];
+  const text = `I'm setting up a spending tracker from my Australian bank statements. Please ${mode === 'replace' ? 'design a simple set of categories and put each payee below into one' : 'put each payee below into one of my categories (add a new category only if none fits)'}.
+
+About me: ${su.desc?.trim() || '(not given)'}
+
+Rules:
+- Two levels: Group and Category${mode === 'replace' ? '. Aim for 8–15 groups and 25–45 categories; fewer is better. Use plain names.' : '.'}
+- Each category is one of: essential (needed spending), discretionary (optional spending), income, capital (savings, investments, super, tax, loan principal; not spending).
+- Keep any business categories in groups whose names start with "Business".
+- A refund from a shop goes to that shop's spending category.
+- If you can't tell what a payee is, leave it out.
+
+Reply in exactly this format and nothing else:
+
+CATEGORIES
+Group | Category | essential or discretionary or income or capital
+PAYEES
+PAYEE KEY => Group | Category
+${existing.length ? `
+My existing categories:
+${existing.join('\n')}
+` : ''}
+Payees (PAYEE KEY | money in or out | times | example statement text${su.sizes ? ' | yearly size' : ''}):
+${ps.map(p => `${p.key} | ${p.dir} | ${p.n} | ${p.ex.slice(0, 80)}${su.sizes ? ` | ${SIZE(p.yr)}` : ''}`).join('\n')}`;
+  return { text, n: ps.length };
+}
+const nCats = n => `${n.toLocaleString('en-AU')} categor${n === 1 ? 'y' : 'ies'}`;
+const TYPES = ['essential', 'discretionary', 'income', 'capital'];
+const normType = s => { s = (s || '').trim().toLowerCase(); return s.startsWith('ess') ? 'essential' : s.startsWith('inc') ? 'income' : s.startsWith('cap') ? 'capital' : 'discretionary'; };
+const clean2 = s => (s || '').replace(/[`*_#]/g, '').replace(/^\s*[-•\d.)]+\s+/, '').trim();
+function aiParse(text) {
+  const req = SU().reqKeys || {};
+  const cats = [], idx = new Map(), unplaced = new Set(Object.keys(req));
+  const getCat = (g, n, t) => {
+    g = clean2(g).slice(0, 30); n = clean2(n).slice(0, 40);
+    if (!g || !n) return null;
+    const k = `${g.toLowerCase()}|${n.toLowerCase()}`;
+    if (!idx.has(k)) { idx.set(k, cats.length); cats.push({ g, n, t: normType(t), keys: [] }); }
+    return cats[idx.get(k)];
+  };
+  let sec = '', bad = 0, placed = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (/^\W*categories\W*$/i.test(line)) { sec = 'c'; continue; }
+    if (/^\W*payees\W*$/i.test(line)) { sec = 'p'; continue; }
+    const m = /^(.+?)\s*(?:=>|->|→)\s*(.+)$/.exec(line);
+    if (m && sec !== 'c') {
+      const key = clean2(m[1]).toUpperCase();
+      const [g, n] = m[2].split(/\s*[|›>]\s*/);
+      if (!req[key]) { bad++; continue; }
+      const c = getCat(g, n, req[key] === 'i' ? 'income' : 'discretionary');
+      if (!c) { bad++; continue; }
+      if (req[key] === 'o' && c.t === 'income') { bad++; continue; }
+      for (const x of cats) x.keys = x.keys.filter(k => k !== key);
+      c.keys.push(key); unplaced.delete(key); placed++;
+      continue;
+    }
+    if (sec === 'c' || (!sec && line.includes('|'))) {
+      const [g, n, t] = line.split('|');
+      if (g && n && !/^\s*group\s*$/i.test(g)) getCat(g, n, t);
+    }
+  }
+  return { cats, unplaced: [...unplaced], bad, placed, mode: aiMode() };
+}
+function aiTxCount(keys) { const s = new Set(keys); return S.txns.filter(t => s.has(t._d.mkey)).length; }
+function vAI() {
+  const su = SU(), P = su.preview, mode = aiMode();
+  const num = (n, t) => `<div class="ainum">${n}</div><div class="aibody"><h3>${t}</h3>`;
+  const groups = P ? [...new Set(P.cats.map(c => c.g))] : [];
+  const tchip = (c, i) => `<button class="tchip ${c.t}" data-act="aip-type" data-i="${i}" title="Tap to change">${c.t}</button>`;
+  return `<div class="pagehead"><button class="back" data-act="ai-back" aria-label="Back">${icon('back')}</button><span class="gi" style="--c:var(--accent)">${icon('spark')}</span><div><h1>Categories with an AI</h1><div class="muted small">${mode === 'replace' ? 'The AI designs your categories and sorts your payees. You check them before anything changes.' : 'The AI sorts payees that still need a category, using your categories.'}</div></div></div>
+  <div class="card aistep">${num(1, 'Describe your situation')}
+    <p class="small muted">One or two sentences. This helps the AI choose sensible categories.</p>
+    <textarea id="ai-desc" rows="3" placeholder="e.g. Couple in Brisbane, two kids, two cars. I run a small physio business (sole trader, not registered for GST).">${esc(su.desc || '')}</textarea>
+    <label class="small"><input type="checkbox" id="ai-sizes"${su.sizes ? ' checked' : ''}> Include rough yearly sizes (like “$100–500”), not exact amounts. Helps the AI tell small and large costs apart.</label></div></div>
+  <div class="card aistep">${num(2, 'Copy the request and ask the AI')}
+    <p class="small">Tap <b>Copy request</b>, open Claude, ChatGPT or another AI chat, paste it and send.</p>
+    <div class="sbtns"><button class="primary" data-act="ai-copy">${icon('spark')}Copy request</button></div>
+    <details class="small muted"><summary>What is sent?</summary>Only payee names, an example of each one's statement text, whether money goes in or out and how often${su.sizes ? ', and a rough yearly size' : ''}. No exact amounts, dates, balances or account numbers. Payments to and from people are left out.</details></div></div>
+  <div class="card aistep">${num(3, 'Paste the AI’s reply')}
+    <p class="small muted">Copy the AI's whole answer and paste it here.</p>
+    <textarea id="ai-reply" rows="5" placeholder="CATEGORIES&#10;Food | Groceries | essential&#10;…&#10;PAYEES&#10;WOOLWORTHS => Food | Groceries">${esc(su.reply || '')}</textarea>
+    <div class="sbtns"><button class="primary" data-act="ai-check">Check suggestions</button></div></div></div>
+  ${P ? `<div class="card aistep" id="ai-preview">${num(4, 'Check, then apply')}
+    <p class="small">${nCats(P.cats.length)} in ${plural(groups.length, 'group')} · ${plural(P.cats.reduce((s, c) => s + c.keys.length, 0), 'payee')} placed${P.unplaced.length ? ` · ${plural(P.unplaced.length, 'payee')} left for Review` : ''}${P.bad ? ` · ${P.bad} line${P.bad === 1 ? '' : 's'} not understood` : ''}</p>
+    <p class="small muted">Tap a name to rename it, the coloured label to change its type, a category to see its payees, and <b>Move</b> to put a payee somewhere else. Nothing changes until you tap <b>Apply</b>.</p>
+    ${groups.map(g => `<div class="pgrp"><div class="pg-head"><button class="nameb" data-act="aip-rg" data-g="${esc(g)}"><b>${esc(g)}</b></button></div>
+      ${P.cats.map((c, i) => (c.g !== g ? '' : `<details class="pcat"><summary><button class="nameb" data-act="aip-rc" data-i="${i}">${esc(c.n)}</button>${tchip(c, i)}<span class="cnt">${plural(c.keys.length, 'payee')}</span><button class="xbtn" data-act="aip-del" data-i="${i}" aria-label="Delete category">${icon('close')}</button></summary>
+        ${c.keys.length ? c.keys.map(k => `<div class="pay"><span>${esc(k)}</span><button class="linkbtn small" data-act="aip-move" data-k="${esc(k)}">Move</button></div>`).join('') : '<div class="small muted pay">No payees yet.</div>'}</details>`)).join('')}</div>`).join('')}
+    ${P.unplaced.length ? `<details class="pcat unpl"><summary><b>Left for Review</b><span class="cnt">${plural(P.unplaced.length, 'payee')}</span></summary>${P.unplaced.map(k => `<div class="pay"><span>${esc(k)}</span><button class="linkbtn small" data-act="aip-move" data-k="${esc(k)}">Move</button></div>`).join('')}</details>` : ''}
+    <div class="sbtns" style="margin-top:14px"><button class="iconbtn" data-act="ai-reset">Start over</button><button class="primary" data-act="ai-apply">Apply</button></div>
+    ${P.mode === 'replace' ? '<p class="small muted">Apply replaces the standard categories with these. Choices you made yourself are kept.</p>' : ''}</div></div>` : ''}`;
+}
+function slug(s) { return (s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 24) || 'x'; }
+async function aiApply() {
+  const su = SU(), P = su.preview;
+  if (!P) return;
+  const clsOf = t => (t === 'income' ? 'income' : t === 'capital' ? 'capital' : 'living');
+  let cfg;
+  const ids = new Set();
+  const uid = (g, n) => { let id = `${slug(g)}.${slug(n)}`, i = 2; while (ids.has(id) || (P.mode === 'merge' && CFG?.cats.has(id))) id = `${slug(g)}.${slug(n)}_${i++}`; ids.add(id); return id; };
+  const idOf = new Map();
+  if (P.mode === 'replace') {
+    cfg = { version: `ai-${localISO()}`, taxonomy: { transfer: { Transfer: [{ id: 'transfer.internal', name: 'Internal transfer', notes: '' }] }, living: {}, income: {}, capital: {} },
+      rules: DEFAULT_CONFIG.rules.filter(r => r.category_id === 'transfer.internal').map((r, i) => ({ ...r, priority: i + 1 })), fallback_rules: [],
+      trips: [], oneoff_rules: [], rollups: [] };
+    for (const c of P.cats) {
+      const id = uid(c.g, c.n); idOf.set(c, id);
+      ((cfg.taxonomy[clsOf(c.t)][c.g] ||= [])).push({ id, name: c.n, notes: '' });
+    }
+    const of = t => P.cats.filter(c => c.t === t).map(c => idOf.get(c));
+    cfg.rollups = [
+      { id: 'rollup.essentials', name: 'Essentials', includes: of('essential') },
+      { id: 'rollup.discretionary', name: 'Discretionary', includes: [...of('discretionary'), 'trip.*'] },
+      { id: 'rollup.living_spend', name: 'Total living spending', includes: ['class:living'] },
+    ];
+    cfg.trip_tagging = { applies_to_groups: [...new Set(P.cats.filter(c => clsOf(c.t) === 'living' && !/^business/i.test(c.g)).map(c => c.g)), '(unmatched)'], never_tag_categories: [], only_accounts: [] };
+  } else {
+    cfg = JSON.parse(JSON.stringify(S.config));
+    const byName = new Map([...CFG.cats.values()].map(c => [`${c.group.toLowerCase()}|${c.name.toLowerCase()}`, c.id]));
+    for (const c of P.cats) {
+      const have = byName.get(`${c.g.toLowerCase()}|${c.n.toLowerCase()}`);
+      if (have) { idOf.set(c, have); continue; }
+      const id = uid(c.g, c.n); idOf.set(c, id);
+      ((cfg.taxonomy[clsOf(c.t)] ||= {})[c.g] ||= []).push({ id, name: c.n, notes: '' });
+      const r = cfg.rollups?.find(x => x.id === (c.t === 'essential' ? 'rollup.essentials' : 'rollup.discretionary'));
+      if (r && clsOf(c.t) === 'living') r.includes.push(id);
+    }
+  }
+  try { prepareConfig(cfg); } catch (e) { toast('These suggestions could not be used: ' + esc(e.message), 8000); return; }
+  if (P.mode === 'replace') for (const [k, o] of Object.entries(S.overrides)) if (o.via === 'claude' || o.via === 'ai') delete S.overrides[k];
+  const newCats = prepareConfig(cfg).cats;
+  let n = 0;
+  for (const c of P.cats) for (const k of c.keys) {
+    const o = S.overrides[k];
+    if (o && o.via !== 'claude' && o.via !== 'ai' && newCats.has(o.cat)) continue; // your own choice wins
+    S.overrides[k] = { cat: idOf.get(c), sign: su.reqKeys?.[k] || 'o', created: new Date().toISOString(), via: 'ai' };
+    n++;
+  }
+  S.config = cfg;
+  if (!su.done && !su.cats) su.cats = 'ai';
+  su.preview = null; su.reply = '';
+  loadConfig(); await persist(); refresh();
+  toast(`Applied: ${nCats(P.cats.length)}, ${plural(n, 'payee')} sorted.${A.unknown.length ? ` ${plural(A.unknown.length, 'payee')} left for Review.` : ''}`, 7000);
+  go(su.done ? 'review' : 'setup');
+}
+function aiMoveSheet(key) {
+  const P = SU().preview;
+  openSheet(`<h3>Move ${esc(key)}</h3><div class="ctiles">${P.cats.map((c, i) => `<button class="ctile" data-act="aip-moveto" data-k="${esc(key)}" data-i="${i}" style="--c:var(--accent)"><span>${esc(c.n)}</span><span class="g">${esc(c.g)}</span></button>`).join('')}
+    <button class="ctile more" data-act="aip-moveto" data-k="${esc(key)}" data-i="-1">${icon('more')}<span>Leave for Review</span></button></div>
+    <div class="btns"><button class="iconbtn" data-act="close-sheet">Cancel</button></div>`);
+}
+
 // ---------------------------------------------------------------- settings
 function vSettings() {
   const ov = Object.entries(S.overrides).sort((a, b) => a[0].localeCompare(b[0]));
@@ -1448,7 +1634,7 @@ function vSettings() {
       <span><button class="iconbtn" data-act="import-config">Replace</button> <button class="iconbtn" data-act="export-config">Export</button></span></div>` : `<div class="setrow"><div>Categories file<div class="d">None yet</div></div><span><button class="primary sm" data-act="import-config">Import</button> <button class="iconbtn" data-act="basic-config">Use basic set</button></span></div>`}
     <div class="setrow"><div>Transaction spreadsheet<div class="d">${S.labels.length ? `${plural(S.labels.length, 'row')} · ${A.matched.toLocaleString('en-AU')} matched` : 'None'}. Sets past transactions to the categories and trips you agreed.</div></div>
       <span><button class="iconbtn" data-act="import-labels">${S.labels.length ? 'Replace' : 'Import'}</button>${S.labels.length ? ' <button class="iconbtn" data-act="del-labels">Remove</button>' : ''}</span></div>
-    ${CFG ? `<div class="setrow"><div>Your categories<div class="d">Groups and categories. Rename, or add new ones. A category in use cannot be deleted.</div></div><button class="iconbtn" data-act="cat-add">+ Add category</button></div>
+    ${CFG ? `<div class="setrow"><div>Your categories<div class="d">Groups and categories. Rename, or add new ones. A category in use cannot be deleted.</div></div><span class="sbtns" style="margin:0"><button class="iconbtn" data-go="ai">Sort with AI</button><button class="iconbtn" data-act="cat-add">+ Add category</button></span></div>
     <div class="cats">${[...byGroup.entries()].map(([g, list]) => `<details><summary><b>${esc(g)}</b> <span class="muted small">${esc(list[0].cls)} · ${list.length}</span> <button class="linkbtn small" data-act="group-rename" data-group="${esc(g)}">rename</button></summary>
       ${list.map(c => `<div class="catline"><span>${esc(c.name)} <span class="muted small">${esc(c.id)}</span></span><span><button class="linkbtn small" data-act="cat-rename" data-id="${esc(c.id)}">rename</button>${!used.has(c.id) && !c.added ? ` · <button class="linkbtn small" data-act="cat-del" data-id="${esc(c.id)}">delete</button>` : ''}</span></div>`).join('')}</details>`).join('')}</div>` : ''}
     <div class="setrow"><div>Your payee choices (${ov.length})<div class="d">Made with “Always”. They come before the rules in your file. Tap ✕ to remove one.</div></div></div>
@@ -1877,7 +2063,7 @@ document.addEventListener('click', async e => {
       case 'cat-back': go(CP.back && CP.back !== 'cat' ? CP.back : 'overview'); return;
       case 'cat-alltx': TF.cat = CP.kind === 'group' ? 'g:' + CP.id : CP.id; TF.q = ''; TF.trip = ''; TF.oneoff = false; TF.limit = 150; go('tx'); return;
       case 'menu':
-        openSheet(`<div class="grab"></div><h3>More</h3><div class="menu-list">${[['recurring', 'Recurring payments'], ['statements', 'Statements'], ['settings', 'Settings'], ['help', 'Help']].map(([v, l]) => `<button data-go="${v}">${icon(v)}${l}</button>`).join('')}</div>`);
+        openSheet(`<div class="grab"></div><h3>More</h3><div class="menu-list">${[...(SU().done ? [] : [['setup', 'Finish setting up', 'spark']]), ['recurring', 'Recurring payments'], ['statements', 'Statements'], ['settings', 'Settings'], ['help', 'Help']].map(([v, l, ic]) => `<button data-go="${v}">${icon(ic || v)}${l}</button>`).join('')}</div>`);
         return;
       case 'bud-save':
         S.budget = { ...(S.budget || {}), target: budgetPlan(budgetTarget).sum, saved: new Date().toISOString() };
@@ -1913,13 +2099,92 @@ document.addEventListener('click', async e => {
       case 'guess-all':
         for (const grp of A.guesses) S.overrides[grp.key] ||= { cat: grp.txns[0]._cat, sign: 'o', created: new Date().toISOString() };
         await persist(); refresh(); toast('Confirmed.'); return;
-      case 'ask-copy': {
-        const text = claudeList();
-        try { await navigator.clipboard.writeText(text); toast('Copied. Paste it into a Claude chat.', 4000); }
-        catch { await saveFile(`payees-for-claude-${localISO()}.txt`, text, 'text/plain'); }
+      case 'help-open': {
+        const h = el.dataset.h; closeSheet(); go('help');
+        const d = document.querySelector(`.help details[data-h="${h}"]`);
+        if (d) { d.open = true; d.scrollIntoView({ block: 'start' }); }
         return;
       }
-      case 'ask-apply': return applyClaude($('#ask-reply').value);
+      case 'su-ai': go('ai'); return;
+      case 'su-standard':
+        if (!/^basic/.test(S.config?.version || '')) await useConfig(JSON.parse(JSON.stringify(DEFAULT_CONFIG)), 'Standard categories loaded');
+        SU().cats = 'standard'; await persist(); render(); window.scrollTo(0, 0); return;
+      case 'su-file': {
+        const f = await readTextFile('application/json,.json');
+        if (!f) return;
+        let raw;
+        try { raw = JSON.parse(f.text); } catch { toast('That file is not valid JSON.', 5000); return; }
+        await useConfig(raw, 'Categories loaded');
+        SU().cats = 'file'; await persist(); render(); return;
+      }
+      case 'su-cats-again': SU().cats = null; SU().reviewDone = false; await persist(); render(); return;
+      case 'su-reviewdone': SU().reviewDone = true; await persist(); render(); window.scrollTo(0, 0); return;
+      case 'su-finish': SU().done = true; await persist(); toast('Setup finished. Help is under the ? button any time.', 5000); go('overview'); return;
+      case 'su-skip':
+        if (!(await confirmBox('Skip setup?', 'You can still do everything from the tabs. The standard categories stay loaded.', 'Skip'))) return;
+        SU().done = true; SU().cats ||= 'standard'; await persist(); go('overview'); return;
+      case 'ai-back': go(SU().done ? 'review' : 'setup'); return;
+      case 'ai-copy': {
+        const su = SU();
+        su.desc = $('#ai-desc').value; su.sizes = $('#ai-sizes').checked;
+        const { text, n } = aiRequest();
+        if (!n) { toast('There are no payees to send: everything already has a category.', 5000); return; }
+        await persist();
+        try { await navigator.clipboard.writeText(text); toast(`Copied a request with ${plural(n, 'payee')}. Paste it into the AI chat and send.`, 5000); }
+        catch { await saveFile(`request-for-ai-${localISO()}.txt`, text, 'text/plain', { title: 'Save the request', note: 'Copying was blocked. Save this text file, then open it and copy its text into the AI chat.' }); }
+        return;
+      }
+      case 'ai-check': {
+        const su = SU();
+        su.reply = $('#ai-reply').value;
+        if (!su.reqKeys) { toast('Tap “Copy request” first, so the app knows which payees were sent.', 5000); return; }
+        const P = aiParse(su.reply);
+        if (!P.placed) { toast(P.bad ? 'None of the reply matched the payees that were sent. Copy the request again and ask the AI to keep the PAYEE KEY exactly.' : 'Nothing found. Paste the AI’s whole reply, starting at CATEGORIES.', 7000); return; }
+        su.preview = P; await persist(); render();
+        $('#ai-preview')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        return;
+      }
+      case 'ai-reset': SU().preview = null; await persist(); render(); return;
+      case 'ai-apply': {
+        const P = SU().preview;
+        if (P.mode === 'replace' && !(await confirmBox('Use these categories?', `${nCats(P.cats.length)} replace the standard set. Choices you made yourself are kept. You can rename or add categories later in Settings.`, 'Apply'))) return;
+        return aiApply();
+      }
+      case 'aip-rg': {
+        const P = SU().preview, g = el.dataset.g;
+        const v = await ask({ title: 'Rename group', label: 'Group name', value: g });
+        if (!v || v === g) return;
+        for (const c of P.cats) if (c.g === g) c.g = v.trim().slice(0, 30);
+        await persist(); render(); return;
+      }
+      case 'aip-rc': {
+        e.preventDefault();
+        const c = SU().preview.cats[+el.dataset.i];
+        const v = await ask({ title: 'Rename category', label: `Category in ${c.g}`, value: c.n });
+        if (!v || v === c.n) return;
+        c.n = v.trim().slice(0, 40); await persist(); render(); return;
+      }
+      case 'aip-type': {
+        e.preventDefault();
+        const c = SU().preview.cats[+el.dataset.i];
+        c.t = TYPES[(TYPES.indexOf(c.t) + 1) % TYPES.length]; await persist(); render(); return;
+      }
+      case 'aip-del': {
+        e.preventDefault();
+        const P = SU().preview, i = +el.dataset.i, c = P.cats[i];
+        if (c.keys.length && !(await confirmBox(`Delete “${c.n}”?`, `Its ${plural(c.keys.length, 'payee')} go to Review for you to sort.`, 'Delete'))) return;
+        P.unplaced.push(...c.keys); P.cats.splice(i, 1); await persist(); render(); return;
+      }
+      case 'aip-move': aiMoveSheet(el.dataset.k); return;
+      case 'aip-moveto': {
+        const P = SU().preview, k = el.dataset.k, i = +el.dataset.i;
+        for (const c of P.cats) c.keys = c.keys.filter(x => x !== k);
+        P.unplaced = P.unplaced.filter(x => x !== k);
+        const to = P.cats[i];
+        if (to && (SU().reqKeys?.[k] !== 'o' || to.t !== 'income')) to.keys.push(k); else P.unplaced.push(k);
+        if (to && SU().reqKeys?.[k] === 'o' && to.t === 'income') toast('Money going out can’t be income. Left for Review.', 4000);
+        closeSheet(); await persist(); render(); return;
+      }
       case 'trip-tx': TF.trip = el.dataset.id; TF.cat = 'all'; TF.q = ''; TF.sort = 'old'; TF.oneoff = false; go('tx'); return;
       case 'trip-add':
         if (el.dataset.start) {
@@ -2087,6 +2352,7 @@ document.addEventListener('change', async e => {
   if (fdk) { const [f0, t0] = rangeBounds(); F.from = f0; F.to = t0; F[fdk] = e.target.value; if (F.from > F.to) [F.from, F.to] = [F.to, F.from]; render(); return; }
   if (e.target.id === 'bud-slider') { budgetTarget = +e.target.value; render(); return; }
   const set = e.target.dataset?.set;
+  if (e.target.id === 'ai-sizes') { SU().sizes = e.target.checked; await persist(); return; }
   if (set === 'autoLock') { S.settings.autoLock = +e.target.value; await persist(); return; }
   if (e.target.id === 'file') { const files = [...e.target.files]; e.target.value = ''; importFiles(files); return; }
   if (e.target.id === 'backup-file') {
@@ -2102,8 +2368,9 @@ document.addEventListener('change', async e => {
     } catch (err) { toast(esc(err.message), 5000); }
   }
 });
-let searchTimer = null;
+let searchTimer = null, aiTimer = null;
 document.addEventListener('input', e => {
+  if (S && ['ai-desc', 'ai-reply'].includes(e.target.id)) { SU()[e.target.id === 'ai-desc' ? 'desc' : 'reply'] = e.target.value; clearTimeout(aiTimer); aiTimer = setTimeout(persist, 800); return; }
   if (e.target.id === 'help-q') {
     const q = e.target.value.trim().toLowerCase();
     let shown = 0;
