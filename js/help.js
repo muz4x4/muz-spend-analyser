@@ -3,13 +3,25 @@
 // Each section: [id, title, html]. Use <ol> for steps, <ul> for points, <b> for tap paths.
 
 export const HELP = [
-  ['start', 'Getting started', `
+  ['setup', 'Setting up (step by step)', `
+<p>A new app opens on <b>Set up</b>: five steps, one at a time. You can stop and come back; the card at the top of Overview takes you back. Already set up? Skip this.</p>
+<ol>
+<li><b>Passphrase.</b> Choose one and write it down. You need it to restore a backup; it cannot be recovered.</li>
+<li><b>Bank statements.</b> Download PDFs for each account from your bank (quarterly, plus an interim one for recent weeks), then tap <b>Choose PDFs</b> and pick them all. A standard set of categories is used straight away, so totals show at once.</li>
+<li><b>Categories.</b> Pick one way to start. Most people should let an AI suggest them:</li>
+</ol>
+<figure><img src="help/setup-steps.png" alt="Step 3 with the three choices; Let an AI suggest them is highlighted" loading="lazy" width="585" height="1000"><figcaption>Step 3. The AI choice builds categories that fit your household or business.</figcaption></figure>
+<ol start="4">
+<li><b>Sort what's left</b> in <b>Review</b>. The step shows the % sorted. Tap <b>Done for now</b> whenever you like.</li>
+<li><b>Finish.</b> Make a backup, and set a budget if you want one.</li>
+</ol>
+<p>See <b>Categories with an AI</b> below for step 3 in detail.</p>`],
+
+  ['start', 'Installing on iPhone or iPad', `
 <ol>
 <li>Open the app in <b>Safari</b>, tap <b>Share → Add to Home Screen</b>, and from then on open it from that icon.</li>
-<li>Choose a passphrase and write it down. You won't type it every day, but you need it to restore a backup. A lost passphrase cannot be recovered.</li>
-<li>Load categories: <b>Import</b> your categories file, or tap <b>Use basic set</b>.</li>
-<li>Load your bank statements (see <b>Loading statements</b>).</li>
-<li>Work through the <b>Review</b> tab, then make a backup.</li>
+<li>Safari and the Home Screen icon keep separate data. Use one of them, normally the icon.</li>
+<li>The first time, the app walks you through setup (see <b>Setting up</b>).</li>
 </ol>`],
 
   ['statements', 'Loading statements', `
@@ -34,22 +46,31 @@ export const HELP = [
 <li>Not sure what the business is? Tap <b>Search the web</b> under its name.</li>
 <li>To do several at once, tick them (✓) and choose one category for all.</li>
 </ol>
+<p>Lots left? <b>Sort with AI</b> at the top sends the unsorted payees to an AI chat (see <b>Categories with an AI</b>).</p>
 <ul>
 <li><b>Skip for now</b> hides a payee until next time. <b>Leave uncategorised</b> stops asking.</li>
 <li>Untick <b>Always for …</b> to change only these transactions, not the payee.</li>
 <li>Guesses (mostly cafes) are listed separately: tap <b>Change</b> if one is wrong.</li>
 </ul>`],
 
-  ['claude', 'Faster: ask Claude', `
+  ['ai', 'Categories with an AI (Claude, ChatGPT…)', `
+<p>An AI chat can design categories for you and sort most payees in a few minutes. Open it from setup step 3, from <b>Review → Sort with AI</b>, or from <b>Settings → Your categories</b>.</p>
 <ol>
-<li>On <b>Review</b>, open <b>Faster: ask Claude</b> and tap <b>Copy list for Claude</b>.</li>
-<li>Paste it into a Claude chat and send.</li>
-<li>Copy Claude's whole reply, paste it into the box and tap <b>Apply answers</b>.</li>
+<li>Describe your situation in a sentence or two (household, business, pets, cars).</li>
+<li>Tap <b>Copy request</b>, open Claude, ChatGPT or another AI chat, paste and send.</li>
 </ol>
+<figure><img src="help/ai-copy.png" alt="The describe box and the Copy request button, highlighted" loading="lazy" width="585" height="747"></figure>
+<ol start="3">
+<li>Copy the AI's whole reply, paste it into the app and tap <b>Check suggestions</b>.</li>
+<li>Check the list. Nothing changes until you tap <b>Apply</b>.</li>
+</ol>
+<figure><img src="help/ai-preview.png" alt="Suggested categories with a type label and a Move link highlighted" loading="lazy" width="585" height="870"><figcaption>× deletes a category; its payees go to Review.</figcaption></figure>
 <ul>
-<li>Only payee names and their statement text are copied. No amounts, dates, balances or account numbers, and no payments to or from people.</li>
-<li>It covers money out and money in. Payees Claude can't identify stay in Review.</li>
-<li>Check the results in Transactions; tap any to change it.</li>
+<li><b>Types:</b> essential (needed), discretionary (optional), income, capital (savings, super, tax, loan principal; not spending). Budget and the essentials figures use them.</li>
+<li><b>What is sent:</b> payee names, sample statement text, in or out, and how often. Optional rough yearly sizes. No exact amounts, dates, balances or account numbers; payments to and from people are left out. You do the copying, so nothing leaves the app by itself.</li>
+<li>Choices you made yourself are never overwritten.</li>
+<li>Later, after new statements, run it again: it sends only payees still unsorted and uses your categories.</li>
+<li>If the AI changes payee names, those lines are skipped. Ask it to keep the PAYEE KEY exactly.</li>
 </ul>`],
 
   ['overview', 'Overview and category pages', `
@@ -120,10 +141,10 @@ export const HELP = [
 
   ['categories', 'Categories, files and choices', `
 <ul>
-<li><b>Settings → Your categories</b>: add a category, or rename groups and categories.</li>
+<li><b>Settings → Your categories</b>: add a category, rename groups and categories, or <b>Sort with AI</b>.</li>
 <li><b>Categories file</b>: your categories and payee rules. <b>Replace</b> loads a new version; <b>Export</b> saves the current one (keep it private).</li>
 <li><b>Transaction spreadsheet</b>: your past transactions with agreed categories, matched by account, amount and date.</li>
-<li><b>Your payee choices</b>: payees you set with "Always" or via Claude. Tap × to remove one.</li>
+<li><b>Your payee choices</b>: payees you set with "Always" or with an AI. Tap × to remove one.</li>
 <li>Which wins: your edit to one transaction, then payee choices, then the spreadsheet, then the file's rules.</li>
 </ul>`],
 
@@ -137,7 +158,7 @@ export const HELP = [
 
   ['security', 'Privacy and security', `
 <ul>
-<li>Everything stays on this device. The app makes no network requests. The only exceptions are <b>Search the web</b> and the text you choose to paste into Claude.</li>
+<li>Everything stays on this device. The app makes no network requests. The only exceptions are <b>Search the web</b> and the text you choose to copy into an AI chat.</li>
 <li>Stored data is encrypted. By default the app opens without the passphrase on this device and relies on the device lock screen.</li>
 <li>To ask for the passphrase every time: <b>Settings → Security</b>, turn off <b>Open without passphrase on this device</b>. Touch ID / Face ID and auto-lock then become available.</li>
 <li><b>Share mode</b> (the eye button) hides dollar amounts and shows percentages, for showing the screen to someone.</li>
