@@ -7,7 +7,7 @@ import {
 import { DEFAULT_CONFIG } from './merchants.js';
 import { icon, groupIcon } from './icons.js';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -718,48 +718,198 @@ function budgetIdeas() {
   if (!out.length) return '';
   return `<div class="card"><h2>${icon('bulb')} Ideas</h2><div class="sub">From your own spending</div>${out.map(([ic, c, h]) => `<div class="idea" style="--c:var(${c})"><span class="ii">${icon(ic)}</span><div>${h}</div></div>`).join('')}</div>`;
 }
+// ---------------------------------------------------------------- month tracking
+let BT = { kind: '', id: '' }; // what the tracking chart shows: '' = all, 'group', 'cat'
+const lineOf = t => (t._trip ? TRIPS_LINE : t._cat);
+const sumArr = (a, b) => a.map((v, i) => v + (b[i] || 0));
+/** Day-by-day budget and actual for every budget line in one month. Amounts in cents. */
+function monthTrack(P, mo) {
+  const [y, m] = mo.split('-').map(Number);
+  const dim = new Date(y, m, 0).getDate();
+  const mStart = `${mo}-01`, mEnd = `${mo}-${String(dim).padStart(2, '0')}`;
+  const asOf = A.last < mStart ? 0 : A.last >= mEnd ? dim : +A.last.slice(8);
+  const lastN = dayNum(A.last), startN = dayNum(mStart), endN = dayNum(mEnd);
+  const recs = A.recurring.filter(r => !r.ended && r.cls === 'living');
+  const L = new Map();
+  const get = id => {
+    if (!L.has(id)) L.set(id, { id, B: 0, base: 0, ra: 0, bills: [], day: new Array(dim + 1).fill(0), billPaid: 0 });
+    return L.get(id);
+  };
+  for (const l of P.lines) { const x = get(l.id); x.B = l.amt; x.base = l.base; }
+  for (const r of recs) get(r.cat).ra += r.perYear / 12;
+  // Actual spending, by day
+  const tx = new Map();
+  for (const t of S.txns) {
+    if (t._class !== 'living' || t._oneoff || t.date < mStart || t.date > mEnd) continue;
+    const x = get(lineOf(t));
+    const d = +t.date.slice(8), v = spendOf(t);
+    x.day[d] += v;
+    if (!tx.has(x.id)) tx.set(x.id, []);
+    tx.get(x.id).push(t);
+    if (t._rid && v > 0) { const r = recs.find(q => q.id === t._rid); if (r) { x.bills.push({ d, amt: v, name: r.display, st: 'paid', date: t.date }); x.billPaid += v; } }
+  }
+  // Bills still to come (or late), from each regular payment's rhythm
+  for (const r of recs) {
+    const x = get(r.cat);
+    const tol = r.days <= 14 ? 2 : 5;
+    for (let n = dayNum(r.last) + Math.round(r.days); n <= endN; n += Math.round(r.days)) {
+      if (n < startN) continue;
+      const late = n + tol < lastN;
+      if (n <= lastN && !late) continue; // could still be on its way; counted when it shows
+      x.bills.push({ d: n - startN + 1, amt: r.avg, name: r.display, st: late ? 'late' : 'due', date: isoFromDay(n) });
+    }
+  }
+  for (const x of L.values()) {
+    const s = x.ra > 0 ? Math.min(1, x.B / x.ra) : 1;
+    const flex = Math.max(0, x.B - x.ra);
+    x.flex = flex;
+    x.bud = new Array(dim + 1).fill(0);
+    x.billDay = new Array(dim + 1).fill(0);
+    for (const b of x.bills) x.billDay[Math.max(1, Math.min(dim, b.d))] += b.amt * s;
+    for (let d = 1; d <= dim; d++) x.bud[d] = x.bud[d - 1] + x.billDay[d] + flex / dim;
+    x.act = new Array(dim + 1).fill(0);
+    for (let d = 1; d <= dim; d++) x.act[d] = x.act[d - 1] + x.day[d];
+    x.month = x.bud[dim];
+    x.spent = x.act[asOf];
+    x.expect = x.bud[asOf];
+    x.unpaid = x.bills.filter(b => b.st !== 'paid').reduce((a, b) => a + b.amt, 0);
+    // Forecast: what's spent, bills still due, and the flexible part at a blend of this month's pace and the usual pace
+    const histDaily = Math.max(0, x.base - x.ra) / 30.44;
+    const curDaily = asOf ? Math.max(0, x.spent - x.billPaid) / asOf : histDaily;
+    const w = Math.min(1, asOf / 10);
+    x.rate = w * curDaily + (1 - w) * histDaily;
+    x.fc = x.spent + x.unpaid + x.rate * (dim - asOf);
+    x.tx = (tx.get(x.id) || []).sort((a, b) => (a.date < b.date ? 1 : -1));
+  }
+  return { mo, dim, asOf, lines: L, prevMo: m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}` };
+}
+/** Combine budget lines (a group, one category, or everything). */
+function trackSel(T, ids) {
+  const z = () => new Array(T.dim + 1).fill(0);
+  const o = { bud: z(), act: z(), billDay: z(), month: 0, spent: 0, expect: 0, unpaid: 0, fc: 0, flex: 0, bills: [], tx: [] };
+  for (const id of ids) {
+    const x = T.lines.get(id); if (!x) continue;
+    o.bud = sumArr(o.bud, x.bud); o.act = sumArr(o.act, x.act); o.billDay = sumArr(o.billDay, x.billDay);
+    for (const k of ['month', 'spent', 'expect', 'unpaid', 'fc', 'flex']) o[k] += x[k];
+    o.bills.push(...x.bills); o.tx.push(...x.tx);
+  }
+  o.bills.sort((a, b) => a.d - b.d);
+  o.tx.sort((a, b) => (a.date < b.date ? 1 : -1));
+  // Last month, same day numbers
+  const [py, pm] = T.prevMo.split('-').map(Number);
+  const pdim = new Date(py, pm, 0).getDate();
+  if (`${T.prevMo}-01` >= A.first) {
+    const day = new Array(T.dim + 1).fill(0), set = new Set(ids);
+    for (const t of S.txns) if (t._class === 'living' && !t._oneoff && t.date.startsWith(T.prevMo) && set.has(lineOf(t))) day[Math.min(T.dim, +t.date.slice(8))] += spendOf(t);
+    o.prev = day.map((_, i) => 0); for (let d = 1; d <= T.dim; d++) o.prev[d] = o.prev[d - 1] + day[d];
+    o.pdim = pdim;
+  }
+  return o;
+}
+/** Traffic light: judged on pace (spent so far vs budget so far). */
+function light(o, T) {
+  if (!T.asOf) return 'none';
+  const over = o.spent - o.expect;
+  if (o.month > 0 && o.spent > o.month + 500) return 'red';
+  if (over <= 500) return 'green';
+  return over <= Math.max(o.expect * 0.15, 5000) ? 'amber' : 'red';
+}
+const LIGHT = { green: 'On track', amber: 'A little over', red: 'Over', none: 'No data yet' };
+function trackChart(o, T) {
+  const narrow = window.innerWidth < 600;
+  const W = narrow ? 340 : 520, H = narrow ? 250 : 240, Lp = share ? 8 : narrow ? 40 : 48, R = 10, Tp = 14, B = 26, dim = T.dim;
+  const mx = Math.max(1, o.bud[dim], o.act[T.asOf], o.fc || 0, o.prev ? o.prev[dim] : 0);
+  const step = niceStep(mx / 100 / 4) * 100, top = Math.ceil(mx / step) * step;
+  const x = d => Lp + (W - Lp - R) * d / dim, y = v => Tp + (H - Tp - B) * (1 - v / top);
+  let s = '';
+  for (let v = 0; v <= top + 1; v += step) {
+    s += `<line x1="${Lp}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--${v ? 'grid' : 'axis'})" ${v ? 'stroke-dasharray="3 4"' : ''}/>`;
+    if (!share) s += `<text x="${Lp - 8}" y="${y(v) + 4}" text-anchor="end">${v >= 100000 ? '$' + (v / 100000) + 'k' : '$' + v / 100}</text>`;
+  }
+  if (T.asOf < dim) s += `<rect x="${x(T.asOf)}" y="${Tp}" width="${x(dim) - x(T.asOf)}" height="${H - Tp - B}" fill="var(--grid)" opacity=".45"/>`;
+  [1, 8, 15, 22, dim].forEach(d => { s += `<text x="${x(d - 0.5)}" y="${H - 7}" text-anchor="middle">${d}</text>`; });
+  // Budget: steps on bill days, straight in between
+  let bp = `M${x(0)},${y(0)}`;
+  for (let d = 1; d <= dim; d++) bp += ` L${x(d - 1)},${y(o.bud[d - 1] + o.billDay[d])} L${x(d)},${y(o.bud[d])}`;
+  s += `<path d="${bp}" fill="none" stroke="var(--good)" stroke-width="2.2" stroke-linejoin="round"/>`;
+  if (o.prev) { let pp = `M${x(0)},${y(0)}`; for (let d = 1; d <= dim; d++) pp += ` L${x(d)},${y(o.prev[d])}`; s += `<path d="${pp}" fill="none" stroke="var(--ink3)" stroke-width="1.5" opacity=".55"/>`; }
+  if (T.asOf) {
+    let ap = `M${x(0)},${y(0)}`;
+    for (let d = 1; d <= T.asOf; d++) ap += ` L${x(d)},${y(o.act[d])}`;
+    s += `<path d="${ap} L${x(T.asOf)},${y(0)} Z" fill="var(--accent)" opacity=".08"/><path d="${ap}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linejoin="round"/>`;
+    if (T.asOf < dim) s += `<line x1="${x(T.asOf)}" y1="${y(o.act[T.asOf])}" x2="${x(dim)}" y2="${y(o.fc)}" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 5" opacity=".7"/>`;
+    s += `<circle cx="${x(T.asOf)}" cy="${y(o.act[T.asOf])}" r="4.5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/>`;
+    if (T.asOf < dim) s += `<line x1="${x(T.asOf)}" x2="${x(T.asOf)}" y1="${Tp}" y2="${H - B}" stroke="var(--ink2)" stroke-width="1" stroke-dasharray="2 3"/><text x="${x(T.asOf) + (T.asOf > dim * 0.7 ? -5 : 5)}" y="${Tp + 10}" text-anchor="${T.asOf > dim * 0.7 ? 'end' : 'start'}" style="font-weight:600">data to ${fd(A.last)}</text>`;
+  }
+  for (const b of o.bills) { const d = Math.max(1, Math.min(dim, b.d)); s += `<circle cx="${x(d - 1)}" cy="${y(o.bud[d - 1] + o.billDay[d])}" r="3" fill="${b.st === 'late' ? 'var(--bad)' : 'var(--good)'}"/>`; }
+  const val = v => (share ? pct(v, o.month) + ' of budget' : money(v, 0));
+  for (let d = 1; d <= dim; d++) {
+    const tip = `${d} ${MON[+T.mo.slice(5) - 1]}: ${d <= T.asOf ? `spent <b>${val(o.act[d])}</b><br>` : ''}budget ${val(o.bud[d])}${o.prev ? `<br>last month ${val(o.prev[d])}` : ''}`;
+    s += `<rect x="${x(d - 1)}" y="${Tp}" width="${x(1) - x(0)}" height="${H - Tp - B}" fill="transparent" data-tip="${esc(tip)}"/>`;
+  }
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spending this month against budget">${s}</svg>
+    <div class="legend"><span><i style="--c:var(--accent)"></i>Spent</span><span><i style="--c:var(--good)"></i>Budget (steps = regular bills)</span>${T.asOf && T.asOf < T.dim ? '<span><i class="dash" style="--c:var(--accent)"></i>Forecast</span>' : ''}${o.prev ? '<span><i style="--c:var(--ink3)"></i>Last month</span>' : ''}</div>`;
+}
 function budgetTracking(P) {
   const months = [...new Set(S.txns.map(t => t.date.slice(0, 7)))].sort().reverse().slice(0, 12);
   const mo = budgetMonth && months.includes(budgetMonth) ? budgetMonth : months[0];
-  const actual = new Map();
-  let oneoff = 0;
-  for (const t of S.txns) {
-    if (t._class !== 'living' || !t.date.startsWith(mo)) continue;
-    if (t._oneoff) { oneoff += spendOf(t); continue; }
-    const k = t._trip ? TRIPS_LINE : t._cat;
-    actual.set(k, (actual.get(k) || 0) + spendOf(t));
-  }
-  const bud = new Map(P.lines.map(l => [l.id, l.amt]));
+  const T = monthTrack(P, mo);
+  const current = T.asOf > 0 && T.asOf < T.dim;
+  const early = current && T.asOf < 7;
+  // Groups and their lines
   const byG = new Map();
-  for (const id of new Set([...bud.keys(), ...actual.keys()])) {
-    const g = lineGroup(id);
-    if (!byG.has(g)) byG.set(g, { g, b: 0, a: 0 });
-    const x = byG.get(g); x.b += bud.get(id) || 0; x.a += actual.get(id) || 0;
+  for (const x of T.lines.values()) {
+    if (!x.B && !x.spent && !x.bills.length) continue;
+    const g = lineGroup(x.id);
+    if (!byG.has(g)) byG.set(g, []);
+    byG.get(g).push(x.id);
   }
-  const totA = [...actual.values()].reduce((s, v) => s + v, 0);
-  const [y, m] = mo.split('-').map(Number);
-  const dim = new Date(y, m, 0).getDate();
-  const isLast = mo === A.last.slice(0, 7);
-  const dayIn = isLast ? +A.last.slice(8) : dim;
-  const expect = P.sum * dayIn / dim;
+  const allIds = [...byG.values()].flat();
+  let ids = allIds, title = 'All spending', selG = null;
+  if (BT.kind === 'group' && byG.has(BT.id)) { ids = byG.get(BT.id); title = BT.id; selG = BT.id; }
+  else if (BT.kind === 'cat' && T.lines.has(BT.id)) { ids = [BT.id]; title = lineName(BT.id); selG = lineGroup(BT.id); }
+  else BT = { kind: '', id: '' };
+  const o = trackSel(T, ids);
+  const lt = light(o, T);
+  const dot = (l, cls = '') => `<span class="light ${l}${early && l !== 'none' ? ' early' : ''}${cls}" title="${LIGHT[l]}"></span>`;
+  const daysLeft = T.dim - T.asOf;
+  const left = o.month - o.spent - o.unpaid;
+  const fig = v => (share ? pct(v, o.month) : money(v, 0));
   // FY to date
+  const [y, m] = mo.split('-').map(Number);
   const fyStart = `${m >= 7 ? y : y - 1}-07-01`;
   const fyMonths = (dayNum(A.last) - dayNum(fyStart) + 1) / 30.44;
   const fyA = S.txns.filter(t => t._class === 'living' && !t._oneoff && t.date >= fyStart && t.date <= A.last).reduce((s, t) => s + spendOf(t), 0);
-  const meter = (a, b) => { const r = b ? a / b : a ? 2 : 0; return `<div class="meter"><span class="${r > 1 ? 'red' : r > 0.9 ? 'amber' : ''}" style="width:${Math.min(100, r * 100).toFixed(1)}%"></span></div>`; };
-  // monthly totals chart vs target
-  const monthsAsc = [...months].reverse();
-  const bl = monthsAsc.map(k => ({ k, home: S.txns.filter(t => t._class === 'living' && !t._oneoff && t.date.startsWith(k)).reduce((s, t) => s + spendOf(t), 0), trip: 0 }));
-  return `<div class="card"><div class="hrow"><div><h2>How you're tracking</h2><div class="sub">Actual vs budget${isLast && dayIn < dim ? ` · ${dayIn} of ${dim} days so far` : ''} · one-offs not counted${oneoff && !share ? ` (${money(oneoff, 0)} this month)` : ''}</div></div></div>
-    <div class="chips" style="margin-bottom:10px">${months.map(k => `<button class="chipbtn${k === mo ? ' on' : ''}" data-act="bud-month" data-v="${k}">${MON[+k.slice(5) - 1]} ${k.slice(2, 4)}</button>`).join('')}</div>
-    <div class="grid g3" style="margin-bottom:8px">
-      <div class="tile" style="padding:0"><div class="lbl">Spent this month</div><div class="val">${share ? pct(totA, P.sum) : money(totA, 0)}</div><div class="delta">${share ? 'of budget' : `of ${money(P.sum, 0)} budget`}${isLast && dayIn < dim && !share ? ` · budget so far ${money(expect, 0)}` : ''}</div>${meter(totA, P.sum)}</div>
-      <div class="tile" style="padding:0"><div class="lbl">Financial year to date</div><div class="val">${share ? pct(fyA, P.sum * fyMonths) : money(fyA, 0)}</div><div class="delta">${share ? 'of budget' : `vs ${money(P.sum * fyMonths, 0)} budget for ${fyMonths.toFixed(1)} months`}</div>${meter(fyA, P.sum * fyMonths)}</div>
-      <div class="tile" style="padding:0"><div class="lbl">Left this month</div><div class="val ${P.sum - totA < 0 ? 'up' : 'down'}">${share ? '' : money(P.sum - totA, 0)}</div><div class="delta">${P.sum - totA < 0 ? 'over budget' : 'remaining'}</div></div>
+  const rows = [...byG.entries()].map(([g, gi]) => ({ g, gi, o: trackSel(T, gi) })).sort((a, b) => b.o.month - a.o.month);
+  const rank = { red: 0, amber: 1, green: 2, none: 3 };
+  const row = (kind, id, name, so, sub) => {
+    const l = light(so, T);
+    const on = BT.kind === kind && BT.id === id;
+    return `<button class="trk${sub ? ' sub' : ''}${on ? ' on' : ''}" data-act="bt-sel" data-kind="${kind}" data-id="${esc(id)}">${dot(l)}<span class="nm">${esc(name)}${T.asOf && !share ? `<small>${l === 'none' ? '' : `${money(so.spent, 0)} spent · ${money(so.expect, 0)} budget so far`}</small>` : ''}</span><span class="fig">${share ? pct(so.spent, so.month) : `<b>${money(so.spent, 0)}</b> / ${money(so.month, 0)}`}</span>${icon('chev', 'chev')}</button>`;
+  };
+  const billList = o.bills.length ? `<div class="sub" style="margin:16px 0 4px">Regular bills this month</div>
+    ${o.bills.map(b => `<div class="bill ${b.st}"><span class="bd">${fd(b.date)}</span><span class="nm">${esc(b.name)}</span><span class="st">${b.st === 'paid' ? 'Paid ✓' : b.st === 'late' ? 'Late?' : 'Due'}</span><b class="num">${share ? '' : money(b.amt, 0)}</b></div>`).join('')}
+    ${o.bills.some(b => b.st === 'late') ? '<div class="small muted" style="margin-top:6px">Late? = expected by now but not in your statements. Either a newer statement is needed, it moved, or it stopped.</div>' : ''}` : '';
+  return `<div class="card track">
+    <div class="hrow"><div><h2>How you're tracking</h2><div class="sub">${current ? `Day ${T.asOf} of ${T.dim} · data to ${fd(A.last)}` : T.asOf ? 'Whole month' : 'No statements for this month yet'} · one-offs not counted</div></div></div>
+    <div class="chips" style="margin-bottom:12px">${months.map(k => `<button class="chipbtn${k === mo ? ' on' : ''}" data-act="bud-month" data-v="${k}">${MON[+k.slice(5) - 1]} ${k.slice(2, 4)}</button>`).join('')}</div>
+    <div class="trk-head">${BT.kind ? `<button class="back" data-act="bt-all" aria-label="All spending">${icon('back')}</button>` : ''}${dot(lt, ' big')}<div><b>${esc(title)}</b><div class="small muted">${LIGHT[lt]}${early && lt !== 'none' ? ' · early in the month, so treat this lightly' : ''}${selG && BT.kind === 'cat' ? ` · ${esc(selG)}` : ''}</div></div></div>
+    <div class="grid g3 trk-tiles">
+      <div class="tile"><div class="lbl">${current ? 'Spent so far' : 'Spent'}</div><div class="val">${fig(o.spent)}</div><div class="delta">${share ? 'of month budget' : current ? `budget so far ${money(o.expect, 0)}` : `budget ${money(o.month, 0)}`}</div></div>
+      ${current ? `<div class="tile"><div class="lbl">Forecast for month</div><div class="val ${o.fc > o.month * 1.02 ? 'up' : 'down'}">${fig(o.fc)}</div><div class="delta">${share ? 'of budget' : `budget ${money(o.month, 0)} · ${o.fc > o.month ? money(o.fc - o.month, 0) + ' over' : money(o.month - o.fc, 0) + ' under'}`}</div></div>
+      <div class="tile"><div class="lbl">Safe to spend</div><div class="val ${left < 0 ? 'up' : 'down'}">${share ? (left < 0 ? 'Over' : 'OK') : left < 0 ? money(left, 0) : money(left / daysLeft, 0) + '<span class="vs">/day</span>'}</div><div class="delta">${share ? '' : left < 0 ? 'budget already used, after bills still due' : `${money(left, 0)} for ${daysLeft} days, after ${money(o.unpaid, 0)} of bills still due`}</div></div>`
+      : `<div class="tile"><div class="lbl">Month budget</div><div class="val">${fig(o.month)}</div><div class="delta">${share ? '' : `average month ${money(ids === allIds ? P.sum : ids.reduce((a, id) => a + (T.lines.get(id)?.B || 0), 0), 0)}`}</div></div>
+      <div class="tile"><div class="lbl">${o.spent > o.month ? 'Over' : 'Under'} budget</div><div class="val ${o.spent > o.month ? 'up' : 'down'}">${share ? pct(Math.abs(o.spent - o.month), o.month) : money(Math.abs(o.spent - o.month), 0)}</div><div class="delta">for the month</div></div>`}
     </div>
-    ${[...byG.values()].sort((a, b) => b.b - a.b).map(x => `<div class="trow"><span class="nm">${esc(x.g)}</span><span class="fig">${share ? pct(x.a, x.b) : `<b>${money(x.a, 0)}</b> / ${money(x.b, 0)}`}</span>${meter(x.a, x.b)}</div>`).join('')}
-    <div class="sub" style="margin:14px 0 0">Monthly spending vs budget (green line)</div>
-    ${drawBars(bl, 'month', { target: P.sum, trip: false })}
+    ${trackChart(o, T)}
+    <div class="small muted" style="margin-top:6px">This month's budget follows the bills actually due this month (steps) plus an even share of everything else, so a quarterly or yearly bill doesn't make a month look over.</div>
+    ${BT.kind === 'cat' ? `${billList}<div class="hrow" style="margin-top:16px"><div class="sub" style="margin:0">Transactions this month</div><button class="iconbtn" data-open="cat" data-id="${esc(BT.id)}">Category page</button></div>
+      ${o.tx.length ? `<table class="txlist"><tbody>${o.tx.slice(0, 12).map(txRow).join('')}</tbody></table>` : '<div class="small muted">None yet.</div>'}`
+      : `<div class="sub" style="margin:18px 0 4px">${BT.kind === 'group' ? 'Categories' : 'Groups'} · worst first · tap to see its tracking</div>
+      ${BT.kind === 'group' ? ids.map(id => ({ id, so: trackSel(T, [id]) })).sort((a, b) => rank[light(a.so, T)] - rank[light(b.so, T)] || b.so.month - a.so.month).map(({ id, so }) => row('cat', id, lineName(id), so, true)).join('')
+        : rows.sort((a, b) => rank[light(a.o, T)] - rank[light(b.o, T)] || b.o.month - a.o.month).map(r => row('group', r.g, r.g, r.o)).join('')}
+      ${BT.kind === 'group' ? billList : ''}`}
+    <div class="trk-fy"><span>Financial year to date</span><span>${share ? pct(fyA, P.sum * fyMonths) + ' of budget' : `<b>${money(fyA, 0)}</b> vs ${money(P.sum * fyMonths, 0)} budget for ${fyMonths.toFixed(1)} months`}</span></div>
   </div>`;
 }
 
@@ -1521,6 +1671,8 @@ document.addEventListener('click', async e => {
         if (S.budget?.set && Object.keys(S.budget.set).length && !(await confirmBox('Reset budget?', 'Removes your own amounts and sets the target back to your average.', 'Reset'))) return;
         S.budget = S.budget?.saved ? { saved: S.budget.saved, set: {}, target: null } : null; budgetTarget = null; await persist(); render(); return;
       case 'bud-month': budgetMonth = el.dataset.v; render(); return;
+      case 'bt-sel': BT = { kind: el.dataset.kind, id: el.dataset.id }; render(); document.querySelector('.track')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
+      case 'bt-all': BT = BT.kind === 'cat' && lineGroup(BT.id) ? { kind: 'group', id: lineGroup(BT.id) } : { kind: '', id: '' }; render(); return;
       case 'bud-line': {
         const id = el.dataset.id;
         const cur = S.budget?.set?.[id];
@@ -1759,3 +1911,10 @@ addEventListener('unhandledrejection', e => toast('Unexpected error: ' + esc(e.r
 document.querySelectorAll('.ver').forEach(el => (el.textContent = 'v' + VERSION));
 document.querySelectorAll('[data-icon]').forEach(el => (el.innerHTML = icon(el.dataset.icon)));
 showGate();
+
+// Redraw the tracking chart when the screen turns (it uses a narrower layout on phones).
+let rsz = 0, wasNarrow = window.innerWidth < 600;
+window.addEventListener('resize', () => {
+  clearTimeout(rsz);
+  rsz = setTimeout(() => { const n = window.innerWidth < 600; if (n !== wasNarrow && view === 'budget' && S?.budget?.saved) render(); wasNarrow = n; }, 250);
+});

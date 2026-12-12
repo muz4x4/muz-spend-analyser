@@ -335,3 +335,38 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 .idea b.save { color: var(--good); }
 
 @media (forced-colors: active) { .catrow .bar, .meter span { forced-color-adjust: none; } }
+
+/* ---------------------------------------------------------------- month tracking (v0.4) */
+.light { width: 12px; height: 12px; border-radius: 50%; flex: none; display: inline-block; background: var(--ink3); box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 0%, transparent); }
+.light.green { background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 20%, transparent); }
+.light.amber { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent); }
+.light.red { background: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 22%, transparent); }
+.light.none { background: var(--grid); }
+.light.early { opacity: .5; }
+.light.big { width: 18px; height: 18px; }
+.trk-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.trk-head b { font-size: 17px; }
+.trk-head .back { flex: none; }
+.trk-tiles { margin-bottom: 10px; }
+.trk-tiles .tile { padding: 12px 14px; box-shadow: none; background: var(--surface2); }
+.trk-tiles .val .vs { font-size: 13px; font-weight: 600; color: var(--ink2); margin-left: 2px; }
+.trk { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto 14px; align-items: center; gap: 12px; width: 100%; text-align: left; border: 0; background: transparent; color: inherit; font: inherit; font-size: 14px; padding: 11px 6px; border-bottom: 1px solid var(--grid); cursor: pointer; border-radius: 0; }
+.trk:hover { background: var(--surface2); }
+.trk.on { background: var(--wash); }
+.trk.sub { padding-left: 14px; }
+.trk .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trk .nm small { display: block; font-weight: 500; color: var(--ink2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.trk .fig { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ink2); }
+.trk .fig b { color: var(--ink); }
+.trk .chev, .trk .ic { width: 14px; height: 14px; color: var(--ink3); }
+.bill { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--grid); font-size: 13.5px; }
+.bill .bd { color: var(--ink2); font-variant-numeric: tabular-nums; }
+.bill .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bill .st { font-size: 11.5px; font-weight: 700; border-radius: 6px; padding: 2px 7px; background: var(--surface2); color: var(--ink2); }
+.bill.paid .st { color: var(--good); background: color-mix(in srgb, var(--good) 13%, transparent); }
+.bill.late .st { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.bill.paid { color: var(--ink2); }
+.trk-fy { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--grid); font-size: 13.5px; color: var(--ink2); }
+.legend i.dash { background: repeating-linear-gradient(90deg, var(--c) 0 3px, transparent 3px 5px); height: 3px; width: 14px; border-radius: 0; vertical-align: 3px; }
+.trk-head .back { width: 34px; height: 34px; border-radius: 10px; border: 0; background: var(--surface2); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--ink); }
+.trk-head .back .ic { width: 16px; height: 16px; }

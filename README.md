@@ -21,6 +21,7 @@ On iPhone or iPad, open the link in Safari, then choose Share → **Add to Home 
 - Excludes transfers between your own accounts from spending. Detects recurring payments and keeps a log of statements, with gap warnings.
 - Tap any group or category to drill down: trend chart by week, month, quarter or financial year (with average line and trip shading), totals for any period, a financial-year × quarter table, top payees and transactions.
 - Budget tab: start from your 12-month average (one-offs excluded), slide to a monthly spending target. Essentials stay at their average; discretionary categories shrink first. Lock any line to your own amount. Once saved, tracks each month and the financial year to date against the budget.
+- Month tracking: running total of spending against a budget line that steps up on the days regular bills are due and rises evenly for everything else. Shows a forecast for the month, a "safe to spend per day" figure, last month for comparison, bills paid, due and possibly late, and a traffic light for every group and category, judged on pace. Tap any row to see its own chart.
 - Categories are chosen from tiles: suggestions and your most used first, the rest behind "All categories", with search.
 
 ## Categories file
