@@ -7,8 +7,9 @@ import {
 import { DEFAULT_CONFIG } from './merchants.js';
 import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
+import { HELP } from './help.js';
 
-export const VERSION = '0.5.3';
+export const VERSION = '0.6.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -218,11 +219,18 @@ function setShare(on) {
 }
 
 // ---------------------------------------------------------------- render
+function vHelp() {
+  return `<div class="pagehead"><span class="gi" style="--c:var(--accent)">${icon('help')}</span><div><h1>Help</h1><div class="muted small">How Muz Spend works. Tap a heading to open it.</div></div></div>
+  <div class="searchbox" style="margin-bottom:12px">${icon('search')}<input type="search" id="help-q" placeholder="Search help…" autocomplete="off"></div>
+  <div class="card help">${HELP.map(([id, title, body]) => `<details name="help" data-h="${id}"><summary>${esc(title)}${icon('chev', 'chev')}</summary><div class="hb">${body}</div></details>`).join('')}
+  <p class="muted small" id="help-none" hidden>Nothing matches. Try another word.</p></div>
+  <p class="muted small" style="text-align:center;margin-top:14px">Muz Spend Analyser v${VERSION}</p>`;
+}
 function render() {
   if (!S) return;
   const tab = view === 'cat' ? 'overview' : view;
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === tab || (b.dataset.act === 'menu' && ['recurring', 'statements', 'settings'].includes(tab))));
-  const v = { overview: vOverview, review: vReview, tx: vTx, budget: vBudget, cat: vCat, trips: vTrips, recurring: vRecurring, statements: vStatements, settings: vSettings }[view];
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === tab || (b.dataset.act === 'menu' && ['recurring', 'statements', 'settings', 'help'].includes(tab))));
+  const v = { overview: vOverview, review: vReview, tx: vTx, budget: vBudget, cat: vCat, trips: vTrips, recurring: vRecurring, statements: vStatements, settings: vSettings, help: vHelp }[view];
   $('#view').innerHTML = v();
   afterRender();
 }
@@ -1861,7 +1869,7 @@ document.addEventListener('click', async e => {
       case 'cat-back': go(CP.back && CP.back !== 'cat' ? CP.back : 'overview'); return;
       case 'cat-alltx': TF.cat = CP.kind === 'group' ? 'g:' + CP.id : CP.id; TF.q = ''; TF.trip = ''; TF.oneoff = false; TF.limit = 150; go('tx'); return;
       case 'menu':
-        openSheet(`<div class="grab"></div><h3>More</h3><div class="menu-list">${[['recurring', 'Recurring payments'], ['statements', 'Statements'], ['settings', 'Settings']].map(([v, l]) => `<button data-go="${v}">${icon(v)}${l}</button>`).join('')}</div>`);
+        openSheet(`<div class="grab"></div><h3>More</h3><div class="menu-list">${[['recurring', 'Recurring payments'], ['statements', 'Statements'], ['settings', 'Settings'], ['help', 'Help']].map(([v, l]) => `<button data-go="${v}">${icon(v)}${l}</button>`).join('')}</div>`);
         return;
       case 'bud-save':
         S.budget = { ...(S.budget || {}), target: budgetPlan(budgetTarget).sum, saved: new Date().toISOString() };
@@ -2088,6 +2096,17 @@ document.addEventListener('change', async e => {
 });
 let searchTimer = null;
 document.addEventListener('input', e => {
+  if (e.target.id === 'help-q') {
+    const q = e.target.value.trim().toLowerCase();
+    let shown = 0;
+    document.querySelectorAll('.help details').forEach(d => {
+      const hit = !q || d.textContent.toLowerCase().includes(q);
+      d.hidden = !hit; if (hit) shown++;
+      if (q && hit && shown === 1) d.open = true; else if (!q) d.open = false;
+    });
+    $('#help-none').hidden = shown > 0;
+    return;
+  }
   if (e.target.id === 'bud-slider') {
     budgetTarget = +e.target.value;
     const P = budgetPlan(budgetTarget);
