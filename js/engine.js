@@ -90,7 +90,7 @@ export function fullDesc(t) {
   if (t.receipt) return [`${t.type} - Receipt ${t.receipt}`, ...L].join(' | ');
   return [t.type, ...L].filter(Boolean).join(' | ');
 }
-const norm = s => String(s || '').toUpperCase().replace(/\d{4,}/g, '#').replace(/\s+/g, ' ').trim();
+export const norm = s => String(s || '').toUpperCase().replace(/\d{4,}/g, '#').replace(/\s+/g, ' ').trim();
 
 // Words that only make sense with the word before them ("AGNES WATER", "UPPER MOUNT").
 const TAIL = new Set(['WATER', 'WATERS', 'BEACH', 'BEAC', 'HARBOUR', 'HARBOU', 'HARBO', 'MOUNT', 'HILL', 'HILLS', 'CREEK', 'AVENUE',
@@ -371,14 +371,19 @@ export function analyse(state, cfg) {
     if (n / tot >= 0.75) learned.set(k, cat);
   }
 
+  // Your "Always for" texts: contains-matches, longest (most specific) first.
+  const matches = (state.matches || []).filter(m => m.text && C.has(m.cat)).map(m => ({ ...m, T: norm(m.text) })).sort((a, b) => b.T.length - a.T.length);
   for (const t of txns) {
     const amount = t.cents / 100, month = +t.date.slice(5, 7);
     const l = t._label;
+    const dir = t.cents < 0 ? 'o' : 'i';
+    let mt;
     const ov = overrides[t._d.mkey] || (t._d.mkey0 && overrides[t._d.mkey0]);
     let cat = null, src = null;
     if (t.cat && C.has(t.cat)) { cat = t.cat; src = 'manual'; }
     else if (ov && C.has(ov.cat) && (ov.sign || 'o') === (t.cents < 0 ? 'o' : 'i') && !(ov.cat === UNCAT && l && C.has(l.cat) && l.cat !== UNCAT)) { cat = ov.cat; src = ov.cat === UNCAT ? 'confirmed' : 'override'; }
     else if (l && C.has(l.cat) && l.cat !== UNCAT) { cat = l.cat; src = 'history'; }
+    else if ((mt = matches.find(m => (m.sign || 'o') === dir && (t._P.includes(m.T) || t._F.includes(m.T))))) { cat = mt.cat; src = 'match'; }
     else {
       for (const r of cfg.rules) {
         if (!(r.re.test(t._P) || r.re.test(t._F))) continue;
