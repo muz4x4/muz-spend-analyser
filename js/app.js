@@ -9,7 +9,7 @@ import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
 import { HELP } from './help.js';
 
-export const VERSION = '0.8.0';
+export const VERSION = '0.8.1';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -966,7 +966,7 @@ function budgetTracking(P) {
 // ---------------------------------------------------------------- bulk assign
 function bulkBar(mode, info) {
   return `<div class="bulkbar" id="bulkbar"><div class="bb-info" id="bb-info">${info}</div>
-    <div class="bb-row"><button class="primary sm" data-act="bulk-apply" data-mode="${mode}">Choose category…</button><button class="iconbtn" data-act="${mode === 'tx' ? 'sel-toggle' : 'rsel-clear'}">${mode === 'tx' ? 'Done' : 'Clear'}</button></div>
+    <div class="bb-row"><button class="primary sm" data-act="bulk-apply" data-mode="${mode}">Choose category…</button>${mode === 'tx' ? `<button class="iconbtn" data-act="bulk-trip">${icon('trips')}Trip…</button>` : ''}<button class="iconbtn" data-act="${mode === 'tx' ? 'sel-toggle' : 'rsel-clear'}">${mode === 'tx' ? 'Done' : 'Clear'}</button></div>
     ${mode === 'tx' ? '<label class="small"><input type="checkbox" id="bulk-default" checked> Make it the default for any payee with 2 or more selected</label>' : '<div class="small muted">Each selected payee is remembered for future statements (unless you untick its “Always”).</div>'}</div>`;
 }
 function selInfo() {
@@ -1141,13 +1141,26 @@ async function applyMatch(text, sign, cat, also) {
   const kept = after.payees.filter(p => p.cat !== cat).length;
   toast(`“${esc(text.trim().toUpperCase())}” → ${esc(catName(cat))}: ${plural(after.n - after.payees.filter(p => p.cat !== cat).reduce((s, p) => s + p.n, 0), 'transaction')} from ${plural(after.payees.length - kept, 'payee')}${kept ? `. ${plural(kept, 'payee')} you chose before kept.` : '.'}`, 7000);
 }
-function tripSheet() {
+let TRIP_FOR = null; // { ids, from } transactions waiting for a trip choice
+let TRIP_AFTER = null; // after "New trip…" is saved: put the waiting transactions on it
+async function setTrip(v) {
+  if (!TRIP_FOR) return;
+  const ids = new Set(TRIP_FOR.ids); let n = 0;
+  for (const t of S.txns) if (ids.has(t.id)) { if (v === '__auto') delete t.trip; else t.trip = v; n++; }
+  if (TRIP_FOR.from === 'tx') { SEL.ids.clear(); SEL.on = false; } else TSEL.clear();
+  TRIP_FOR = null; TRIP_AFTER = null;
+  closeSheet(); await persist(); refresh();
+  toast(`${plural(n, 'transaction')}: ${v === '__auto' ? 'trip set automatically' : v ? esc(tripName(v)) : 'not on a trip'}.`, 4000);
+}
+function tripSheet(ids, from) {
+  TRIP_FOR = { ids, from };
   const trips = [...S.trips].sort((a, b) => ((b.start || '') > (a.start || '') ? 1 : -1));
-  openSheet(`<h3>Trip for ${plural(TSEL.size, 'transaction')}</h3>
+  openSheet(`<h3>Trip for ${plural(ids.length, 'transaction')}</h3>
+    <p class="small muted">Your choice replaces the automatic trip tagging for these transactions.</p>
     <div class="menu-list">${trips.map(tr => `<button data-act="rt-tripset" data-v="${esc(tr.id)}">${icon('trips')}${esc(tr.name)}${tr.start ? ` <span class="muted small">${fdy(tr.start)}</span>` : ''}</button>`).join('')}
     <button data-act="rt-tripset" data-v="">${icon('home')}Not on a trip</button>
-    <button data-act="rt-tripset" data-v="__auto">${icon('spark')}Automatic (by trip dates)</button></div>
-    ${trips.length ? '' : '<p class="small muted">No trips yet. Add one on the Trips tab.</p>'}
+    <button data-act="rt-tripset" data-v="__auto">${icon('spark')}Automatic (by trip dates)</button>
+    <button data-act="rt-tripnew">${icon('plus')}New trip…</button></div>
     <div class="btns"><button class="iconbtn" data-act="close-sheet">Cancel</button></div>`);
 }
 
@@ -1310,6 +1323,8 @@ async function saveTrip(id) {
   if ((!existing || existing.method !== 'payee_match') && (!start || !end || end < start)) { $('#trip-err').textContent = 'Choose a first and last day (last on or after first).'; return; }
   if (existing) { existing.name = name; if (start) { existing.start = start; existing.end = end; } }
   else S.trips.push({ id: 'trip.user_' + Date.now().toString(36), name, start, end, method: 'date_window', user: true });
+  const after = TRIP_AFTER; TRIP_AFTER = null;
+  if (after && !existing) { await persist(); return after(S.trips[S.trips.length - 1].id); }
   await persist(); closeSheet(); refresh();
 }
 
@@ -1826,7 +1841,7 @@ function toast(html, ms = 2600) {
 }
 function hideToast() { $('#toast').classList.add('hidden'); }
 function openSheet(html) { $('#sheet-card').innerHTML = html; $('#sheet').classList.remove('hidden'); }
-function closeSheet() { $('#sheet').classList.add('hidden'); $('#sheet-card').innerHTML = ''; if (SAVE_RES) { const r = SAVE_RES; SAVE_RES = null; r(false); } }
+function closeSheet() { TRIP_AFTER = null; $('#sheet').classList.add('hidden'); $('#sheet-card').innerHTML = ''; if (SAVE_RES) { const r = SAVE_RES; SAVE_RES = null; r(false); } }
 function ask({ title, label, type = 'password', confirm = false, note = '', value = '', allowEmpty = false }) {
   return new Promise(res => {
     openSheet(`<h3>${esc(title)}</h3>${note ? `<p class="small muted">${note}</p>` : ''}
@@ -2177,15 +2192,18 @@ document.addEventListener('click', async e => {
       case 'rt-trip': {
         const grp = A.unknown[+el.closest('.q').dataset.q]; const mine = new Set(grp.txns.map(t => t.id));
         for (const id of [...TSEL]) if (!mine.has(id)) TSEL.delete(id); // one card at a time
-        tripSheet(); return;
+        tripSheet([...TSEL], 'review'); return;
       }
-      case 'rt-tripset': {
-        const v = el.dataset.v; let n = 0;
-        for (const t of S.txns) if (TSEL.has(t.id)) { if (v === '__auto') delete t.trip; else t.trip = v; n++; }
-        TSEL.clear(); closeSheet(); await persist(); refresh();
-        toast(`${plural(n, 'transaction')}: ${v === '__auto' ? 'trip set automatically' : v ? esc(tripName(v)) : 'not on a trip'}.`, 4000);
-        return;
+      case 'bulk-trip': {
+        if (!SEL.ids.size) { toast('Select some transactions first.'); return; }
+        tripSheet([...SEL.ids], 'tx'); return;
       }
+      case 'rt-tripnew': {
+        const sel = S.txns.filter(t => TRIP_FOR?.ids.includes(t.id)).map(t => t.pdate || t.date).sort();
+        TRIP_AFTER = id => setTrip(id);
+        tripForm({ start: sel[0], end: sel[sel.length - 1] }); return;
+      }
+      case 'rt-tripset': return setTrip(el.dataset.v);
       case 'alw-edit': alwSheet(el.dataset.k, el.dataset.s); return;
       case 'alw-reset': ALW.delete(el.dataset.k + '|' + el.dataset.s); closeSheet(); render(); return;
       case 'alw-save': {

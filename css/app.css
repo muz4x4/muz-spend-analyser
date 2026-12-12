@@ -474,3 +474,4 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 .alw-list > div:first-child { border-top: 0; }
 .alwbox { padding: 8px 10px; border-radius: 12px; background: var(--surface2); margin: 6px 0; }
 #alw-text, #tx-alwtext { width: 100%; text-transform: uppercase; }
+.bulkbar .bb-row .ic { width: 15px; height: 15px; margin-right: 4px; vertical-align: -3px; }
