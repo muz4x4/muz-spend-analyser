@@ -556,3 +556,9 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; app
 .bqx { flex: none; width: 36px; border: 0; background: transparent; color: var(--ink3); font: 600 20px/1 var(--font); cursor: pointer; }
 .bqx:hover { color: var(--bad); }
 .bchid { margin-top: 10px; }
+/* In person tag (trips) */
+.kind.ip { background: transparent; color: var(--ink3); border: 1px dashed var(--axis); }
+.kind.ip.on { background: color-mix(in srgb, var(--trip) 15%, transparent); color: var(--trip); border: 0; }
+/* Trip filter with a clear button */
+.selx { display: inline-flex; align-items: center; gap: 6px; }
+.selx .clrx { display: block; position: static; transform: none; flex: none; }
