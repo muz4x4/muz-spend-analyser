@@ -11,7 +11,7 @@ import { HELP } from './help.js';
 import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
 import { makeGuesser } from './guess.js';
 
-export const VERSION = '0.11.1';
+export const VERSION = '0.11.2';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -495,7 +495,10 @@ function vOverview() {
       <table><tbody>${CFG.rollups.filter(r => r.id !== 'rollup.living_spend').map(r => {
         const v = living.filter(t => inRollup(CFG, r.id, t)).reduce((s, t) => s + spendOf(t), 0);
         return `<tr><td>${esc(r.name)}</td><td class="n">${share ? pct(v, total) : `${money(v, 0)}<div class="muted small">${money(v / months, 0)}/mth · ${pct(v, total)}</div>`}</td></tr>`;
-      }).join('')}</tbody></table>
+      }).join('')}${(() => {
+        const u = living.filter(t => !t._trip && hasFlex(t._cat) && flexState(t._cat) === 'u').reduce((s, t) => s + spendOf(t), 0);
+        return u > 0 ? `<tr><td>Not set as essential or discretionary<div class="muted small">Counted as discretionary in Budget. Set them in Settings → Your categories.</div></td><td class="n">${share ? pct(u, total) : money(u, 0)}</td></tr>` : '';
+      })()}</tbody></table>
     </div>
     <div class="card"><h2>Insights</h2><div class="sub">Patterns found in this period</div>
       <table><tbody>${insights(regular, months, from, to).map(([i, h]) => `<tr><td style="width:1%">${i}</td><td>${h}</td></tr>`).join('')}</tbody></table>
@@ -673,6 +676,7 @@ function vCat() {
   const recent = [...inP].sort((a, b) => (a.pdate < b.pdate ? 1 : -1)).slice(0, 25);
   return `<div class="pagehead" style="--c:var(${gColor(group)})"><button class="back" data-act="cat-back" aria-label="Back">${icon('back')}</button><span class="gi">${gIcon(group)}</span>
       <div><div class="crumb">${isG ? 'Group' : `<button class="linkbtn" data-open="group" data-id="${esc(group)}">${esc(group)}</button>`}</div><h1>${esc(name)}</h1></div></div>
+    ${!isG && hasFlex(CP.id) ? `<div class="countsas">Counts as <b>${FLEXWORD[flexState(CP.id)]}</b> · <button class="linkbtn" data-act="flex" data-id="${esc(CP.id)}">change</button></div>` : ''}
     ${periodChips()}
     <div class="grid g4">
       <div class="card tile" style="--c:var(${gColor(group)})"><div class="lbl"><span class="dot"></span>Total</div><div class="val">${share ? pct(total, livingAll) : money(total, 0)}</div><div class="delta">${share ? 'of all spending' : `${pct(total, livingAll)} of all spending`}</div></div>
@@ -753,10 +757,42 @@ function closePicker(v) {
 
 // ---------------------------------------------------------------- budget
 const TRIPS_LINE = '__trips';
-function isFlexible(id) {
-  if (id === TRIPS_LINE) return true;
-  if (CFG.rollups.some(r => r.id === 'rollup.discretionary')) return inRollup(CFG, 'rollup.discretionary', { _cat: id, _class: 'living', _trip: null });
-  return /dining|alcohol|leisure|gift|renovat|mods|gear|gym|apps|rideshare|entertain|hobb|shopping/.test(id);
+// Essential or discretionary: kept in the Essentials and Discretionary rollups.
+// 'e' essential, 'd' discretionary, 'u' in neither (counts as discretionary).
+const ESS = 'rollup.essentials', DIS = 'rollup.discretionary';
+function flexState(id) {
+  if (id === TRIPS_LINE) return 'd';
+  const t = { _cat: id, _class: 'living', _trip: null };
+  const has = r => CFG.rollups.some(x => x.id === r);
+  if (!has(ESS) && !has(DIS)) return /dining|alcohol|leisure|gift|renovat|mods|gear|gym|apps|rideshare|entertain|hobb|shopping/.test(id) ? 'd' : 'e';
+  if (has(DIS) && inRollup(CFG, DIS, t)) return 'd';
+  if (has(ESS) && inRollup(CFG, ESS, t)) return 'e';
+  return 'u';
+}
+const isFlexible = id => flexState(id) !== 'e';
+// Only household spending categories have a tag (not business, income or transfers).
+const hasFlex = id => id !== TRIPS_LINE && cat(id)?.cls === 'living' && !isBizCat(id);
+const FLEXWORD = { e: 'essential', d: 'discretionary', u: 'discretionary · not set' };
+const flexTag = (id, act = true) => {
+  const st = flexState(id);
+  return act ? `<button class="kind ${st === 'e' ? 'ess' : 'dis'}${st === 'u' ? ' unset' : ''}" data-act="flex" data-id="${esc(id)}" aria-label="${esc(catName(id))} counts as ${FLEXWORD[st]}. Tap to change.">${FLEXWORD[st]}</button>`
+    : `<span class="kind ${st === 'e' ? 'ess' : 'dis'}">${FLEXWORD[st]}</span>`;
+};
+/** Make categories essential (flex false) or discretionary (flex true), by editing the two rollups. */
+function setFlex(ids, flex) {
+  const R = (S.config.rollups ||= []);
+  const get = (rid, name) => R.find(x => x.id === rid) || (R.push({ id: rid, name, includes: [] }), R[R.length - 1]);
+  const on = flex ? get(DIS, 'Discretionary') : get(ESS, 'Essentials');
+  const off = flex ? get(ESS, 'Essentials') : get(DIS, 'Discretionary');
+  const tmp = { rollups: R };
+  for (const id of ids) {
+    const t = { _cat: id, _class: 'living', _trip: null };
+    off.includes = (off.includes || []).filter(p => p !== id);
+    if (on.excludes) on.excludes = on.excludes.filter(p => p !== id);
+    if (inRollup(tmp, off.id, t)) (off.excludes ||= []).push(id); // still caught by a wildcard such as vehicle.*
+    if (!inRollup(tmp, on.id, t)) on.includes.push(id);
+  }
+  for (const r of [on, off]) if (r.excludes && !r.excludes.length) delete r.excludes;
 }
 function budgetBase() {
   const last = A.last;
@@ -822,7 +858,7 @@ function budLines(P) {
   for (const l of P.lines) { const g = lineGroup(l.id); if (!byG.has(g)) byG.set(g, []); byG.get(g).push(l); }
   const groups = [...byG.entries()].map(([g, ls]) => ({ g, ls: ls.sort((a, b) => b.base - a.base), amt: ls.reduce((s, l) => s + l.amt, 0), base: ls.reduce((s, l) => s + l.base, 0) })).sort((a, b) => b.base - a.base);
   return `${groups.map(({ g, ls, amt, base }) => `<div class="brow" style="--c:var(${g === 'Trips' ? '--trip' : gColor(g)})"><span class="gi">${g === 'Trips' ? icon('trips') : gIcon(g)}</span><span class="nm">${esc(g)}<small>avg ${money(base, 0)}</small></span><span class="was">${share ? pct(amt, P.sum) : ''}</span><b class="num">${share ? '' : money(amt, 0)}</b></div>
-      ${ls.map(l => `<div class="brow sub"><span class="nm">${esc(lineName(l.id))}<span class="kind ${l.flex ? 'dis' : 'ess'}">${l.flex ? 'discretionary' : 'essential'}</span></span><span class="was">${share ? '' : `avg ${money(l.base, 0)}`}</span>
+      ${ls.map(l => `<div class="brow sub"><span class="nm">${esc(lineName(l.id))}${l.id === TRIPS_LINE ? flexTag(l.id, false) : flexTag(l.id)}</span><span class="was">${share ? '' : `avg ${money(l.base, 0)}`}</span>
         <button class="amtbtn${l.set != null ? ' lock' : ''}" data-act="bud-line" data-id="${esc(l.id)}">${share ? pct(l.amt, P.sum) : money(l.amt, 0)}</button></div>`).join('')}`).join('')}`;
 }
 function budgetIdeas() {
@@ -1946,9 +1982,10 @@ function vSettings() {
       <span><button class="iconbtn" data-act="import-config">Replace</button> <button class="iconbtn" data-act="export-config">Export</button></span></div>` : `<div class="setrow"><div>Categories file<div class="d">None yet</div></div><span><button class="primary sm" data-act="import-config">Import</button> <button class="iconbtn" data-act="basic-config">Use basic set</button></span></div>`}
     <div class="setrow"><div>Transaction spreadsheet<div class="d">${S.labels.length ? `${plural(S.labels.length, 'row')} · ${A.matched.toLocaleString('en-AU')} matched` : 'None'}. Sets past transactions to the categories and trips you agreed.</div></div>
       <span><button class="iconbtn" data-act="import-labels">${S.labels.length ? 'Replace' : 'Import'}</button>${S.labels.length ? ' <button class="iconbtn" data-act="del-labels">Remove</button>' : ''}</span></div>
-    ${CFG ? `<div class="setrow"><div>Your categories<div class="d">Groups and categories. Rename, or add new ones. A category in use cannot be deleted.</div></div><span class="sbtns" style="margin:0"><button class="iconbtn" data-go="ai">Sort with AI</button><button class="iconbtn" data-act="cat-add">+ Add category</button></span></div>
+    ${CFG ? `<div class="setrow"><div>Your categories<div class="d">Groups and categories. Rename, or add new ones. A category in use cannot be deleted. Tap <b>essential</b> or <b>discretionary</b> to change how a spending category counts.</div></div><span class="sbtns" style="margin:0"><button class="iconbtn" data-go="ai">Sort with AI</button><button class="iconbtn" data-act="cat-add">+ Add category</button></span></div>
     <div class="cats">${[...byGroup.entries()].map(([g, list]) => `<details><summary><b>${esc(g)}</b> <span class="muted small">${esc(list[0].cls)} · ${list.length}</span> <button class="linkbtn small" data-act="group-rename" data-group="${esc(g)}">rename</button></summary>
-      ${list.map(c => `<div class="catline"><span>${esc(c.name)} <span class="muted small">${esc(c.id)}</span></span><span><button class="linkbtn small" data-act="cat-rename" data-id="${esc(c.id)}">rename</button>${!used.has(c.id) && !c.added ? ` · <button class="linkbtn small" data-act="cat-del" data-id="${esc(c.id)}">delete</button>` : ''}</span></div>`).join('')}</details>`).join('')}</div>` : ''}
+      ${list.some(c => hasFlex(c.id)) ? `<div class="catline muted small"><span>Make all in this group</span><span><button class="linkbtn small" data-act="flex-group" data-group="${esc(g)}" data-v="e">essential</button> · <button class="linkbtn small" data-act="flex-group" data-group="${esc(g)}" data-v="d">discretionary</button></span></div>` : ''}
+      ${list.map(c => `<div class="catline"><span>${esc(c.name)} <span class="muted small">${esc(c.id)}</span>${hasFlex(c.id) ? ' ' + flexTag(c.id) : ''}</span><span><button class="linkbtn small" data-act="cat-rename" data-id="${esc(c.id)}">rename</button>${!used.has(c.id) && !c.added ? ` · <button class="linkbtn small" data-act="cat-del" data-id="${esc(c.id)}">delete</button>` : ''}</span></div>`).join('')}</details>`).join('')}</div>` : ''}
     ${S.matches.length ? `<div class="setrow"><div>Your “Always for” texts (${S.matches.length})<div class="d">Each covers every payee whose statement text contains it. Your own payee choices and your spreadsheet come first. Tap ✕ to remove one.</div></div></div>
     <div class="rules"><table><tbody>${S.matches.map((m, i) => `<tr><td>contains “${esc(m.text)}”${m.sign === 'i' ? ' <span class="tag">money in</span>' : ''}<div class="muted small">${plural(matchInfo(m.text, m.sign || 'o', bookOfCat(m.cat)).payees.length, 'payee')}</div></td><td>${CFG ? chip(m.cat) : esc(m.cat)}</td><td class="n"><button class="iconbtn" data-act="del-match" data-i="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}</tbody></table></div>` : ''}
     <div class="setrow"><div>Your payee choices (${ov.length})<div class="d">Made with “Always”. They come before the rules in your file. Tap ✕ to remove one.</div></div></div>
@@ -2658,6 +2695,21 @@ document.addEventListener('click', async e => {
         return;
       case 'cat-add': addCategoryForm(); return;
       case 'cat-add-save': return addCategory();
+      case 'flex': {
+        const id = el.dataset.id;
+        if (!hasFlex(id)) return;
+        const flex = flexState(id) === 'e';
+        setFlex([id], flex); loadConfig(); await persist(); refresh();
+        toast(`${esc(catName(id))} now counts as ${flex ? 'discretionary' : 'essential'}. Tap again to change it back.`, 4000);
+        return;
+      }
+      case 'flex-group': {
+        const ids = [...CFG.cats.values()].filter(c => c.group === el.dataset.group && hasFlex(c.id)).map(c => c.id);
+        const flex = el.dataset.v === 'd';
+        setFlex(ids, flex); loadConfig(); await persist(); refresh();
+        toast(`${ids.length === 1 ? '1 category' : ids.length + ' categories'} in ${esc(el.dataset.group)} now ${ids.length === 1 ? 'counts' : 'count'} as ${flex ? 'discretionary' : 'essential'}.`, 4000);
+        return;
+      }
       case 'cat-rename': {
         const f = findCat(el.dataset.id);
         if (!f) { toast('Built-in category: rename it in your categories file.'); return; }
