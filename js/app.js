@@ -11,13 +11,14 @@ import { HELP } from './help.js';
 import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
 import { makeGuesser } from './guess.js';
 
-export const VERSION = '0.11.2';
+export const VERSION = '0.11.3';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
 let CFG = null;        // prepared categories file (regexes compiled)
 let A = null;          // derived analysis
 let view = 'overview';
+let DBL = null; // last double-counting check, so Overview and Statements don't repeat the work on every render
 let share = false;     // Share mode: hide dollar amounts
 const F = { range: '12m', acct: 'all', trips: 'incl', from: '', to: '' };
 const CP = { kind: 'group', id: '', gran: 'auto', back: 'overview' }; // category page
@@ -142,6 +143,7 @@ function tripSuggestions() {
     .map(s => ({ ...s, name: `${s.name} ${MON[+s.start.slice(5, 7) - 1]} ${s.start.slice(0, 4)}` }));
 }
 function refresh() {
+  DBL = null;
   const run = () => {
     const geo = placesReady() && homes().length;
     return analyse(S, CFG, { locate: geo ? txns => locate(txns, homes()) : null, trip: geo ? { far: S.settings.trip.km, near: S.settings.trip.near } : null, regular: regularPayees, guess: guesser(), trips: FEAT('trips'), biz: bizSet() });
@@ -320,9 +322,10 @@ function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === tab || (b.dataset.act === 'menu' && ['recurring', 'statements', 'settings', 'help', 'setup', 'ai'].includes(tab))));
   const v = { overview: vOverview, review: vReview, tx: vTx, budget: vBudget, cat: vCat, trips: vTrips, recurring: vRecurring, statements: vStatements, settings: vSettings, help: vHelp, setup: vSetup, ai: vAI }[view];
   $('#view').innerHTML = v();
+  for (const k in LQ) if (LQ[k] && document.getElementById(k)) lqApply(k);
   afterRender();
 }
-function go(v) { if (v !== view) { SEL.on = false; SEL.ids.clear(); } view = v; if (PK) closePicker(null); render(); window.scrollTo(0, 0); }
+function go(v) { if (v !== view) { SEL.on = false; SEL.ids.clear(); } if (v !== 'tx') TF.bud = null; view = v; if (PK) closePicker(null); render(); window.scrollTo(0, 0); }
 
 const cat = id => CFG?.cats.get(id);
 const catName = id => cat(id)?.name || 'Unknown category';
@@ -463,7 +466,7 @@ function vOverview() {
   const ownCard = own.length ? `<div class="card"><h2>Between business and household</h2><div class="sub">Transfers between the business's accounts and yours. Not spending or income.</div>
     <div class="setrow"><div>Owner drawings<div class="d">Business to you</div></div><b>${money(own.filter(t => t._owner === 'draw').reduce((a, t) => a + Math.abs(t.cents), 0), 0)}</b></div>
     <div class="setrow"><div>Owner funds in<div class="d">You to the business</div></div><b>${money(own.filter(t => t._owner === 'in').reduce((a, t) => a + Math.abs(t.cents), 0), 0)}</b></div></div>` : '';
-  return `${SU().done ? '' : setupCardSmall()}${filtersBar()}${ownCard}
+  return `${SU().done ? '' : setupCardSmall()}${doublesNote('ov')}${budCard()}${filtersBar()}${ownCard}
   ${unknown.length && !share ? `<div class="note"><span>${plural(unknown.length, 'transaction')} (${money(unknown.reduce((s, t) => s - t.cents, 0))}) in this period still need a category.</span><button class="linkbtn" data-go="review">Review now</button></div>` : ''}
   <div class="hero">
     <div class="lbl">${BIZON() && BOOK === 'biz' ? 'Business spending' : 'Living spending'}${oneoffTotal ? ' (without one-offs)' : ''}</div>
@@ -1018,6 +1021,41 @@ function trackChart(o, T) {
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spending this month against budget">${s}</svg>
     <div class="legend"><span><i style="--c:var(--accent)"></i>Spent</span><span><i style="--c:var(--good)"></i>Budget (steps = regular bills)</span>${T.asOf && T.asOf < T.dim ? '<span><i class="dash" style="--c:var(--accent)"></i>Forecast</span>' : ''}${o.prev ? '<span><i style="--c:var(--ink3)"></i>Last month</span>' : ''}</div>`;
 }
+// Quick reference on Overview: this month against the saved budget.
+let BQ = null;
+function budCard() {
+  if (!S.budget?.saved || (BIZON() && BOOK === 'biz') || !A.last || !CFG) return '';
+  const P = budgetPlan(S.budget.target);
+  const mo = A.last.slice(0, 7);
+  const T = monthTrack(P, mo);
+  const allIds = [...T.lines.keys()].filter(id => { const x = T.lines.get(id); return x.B || x.spent; });
+  const flexIds = allIds.filter(id => isFlexible(id));
+  // Order: the categories you usually use most often in a month, then by spending.
+  const { from, to } = budgetBase();
+  const n = new Map();
+  for (const t of S.txns) if (t._class === 'living' && !t._oneoff && t.date >= from && t.date <= to) { const k = lineOf(t); n.set(k, (n.get(k) || 0) + 1); }
+  flexIds.sort((a, b) => (n.get(b) || 0) - (n.get(a) || 0) || T.lines.get(b).B - T.lines.get(a).B);
+  BQ = { mo, all: allIds, flex: flexIds };
+  const current = T.asOf < T.dim;
+  const row = (key, name, ids, big) => {
+    const o = trackSel(T, ids);
+    const used = o.month ? o.spent / o.month : o.spent ? Infinity : 0;
+    const pace = o.expect - o.spent; // more than 0: under pace
+    const left = o.month - o.spent;
+    const st = used > 1 ? 'over' : current && pace < 0 ? 'ahead' : 'ok';
+    const pc = used === Infinity ? 'no budget' : Math.round(used * 100) + '%';
+    const paceTxt = !current ? (left >= 0 ? `${share ? pct(left, o.month) : money(left, 0)} under budget` : `${share ? pct(-left, o.month) : money(-left, 0)} over budget`)
+      : Math.abs(pace) < 500 ? 'on pace' : `${share ? pct(Math.abs(pace), o.month) : money(Math.abs(pace), 0)} ${pace > 0 ? 'under' : 'over'} pace`;
+    return `<button class="bq${big ? ' big' : ''} ${st}" data-act="bq-tx" data-k="${esc(key)}"><span class="nm">${esc(name)}<small>${share ? '' : `${money(o.spent, 0)} of ${money(o.month, 0)} · ${left >= 0 ? money(left, 0) + ' left' : money(-left, 0) + ' over'}`}</small></span>
+      <span class="pc">${pc}<small>${paceTxt}</small></span><span class="bar"><i style="width:${Math.min(100, used === Infinity ? 100 : used * 100).toFixed(1)}%"></i>${current && o.month ? `<em style="left:${Math.min(100, o.expect / o.month * 100).toFixed(1)}%"></em>` : ''}</span></button>`;
+  };
+  return `<div class="card bqcard"><div class="hrow"><div><h2>Budget this month</h2><div class="sub">${MON[+mo.slice(5) - 1]} · ${current ? `day ${T.asOf} of ${T.dim}, as at ${fd(A.last)}` : 'whole month'} · one-offs not counted</div></div><button class="iconbtn" data-go="budget">Budget</button></div>
+    ${row('*flex', 'Discretionary', flexIds, true)}
+    ${row('*all', 'Whole budget', allIds, true)}
+    <div class="sub" style="margin:12px 0 2px">Discretionary categories · tap one for its transactions</div>
+    ${flexIds.map(id => row(id, lineName(id), [id])).join('') || '<div class="small muted">No discretionary categories in your budget.</div>'}
+    <div class="small muted" style="margin-top:8px">The mark on each bar is where you'd be by ${current ? 'today' : 'month end'} at an even pace (regular bills on their due dates). Only as current as your newest statement: load a transaction update for an up-to-date figure.</div></div>`;
+}
 function budgetTracking(P) {
   const months = [...new Set(S.txns.map(t => t.date.slice(0, 7)))].sort().reverse().slice(0, 12);
   const mo = budgetMonth && months.includes(budgetMonth) ? budgetMonth : months[0];
@@ -1310,6 +1348,15 @@ function unknownIncome() {
 function vTx() {
   if (!S.txns.length) return `<div class="card empty"><p>No transactions yet.</p></div>`;
   if (!CFG) return setupCard();
+  if (TF.bud) {
+    const set = new Set(TF.bud.ids);
+    const list = S.txns.filter(t => t._class === 'living' && !t._oneoff && t.date.startsWith(TF.bud.mo) && set.has(lineOf(t)))
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.seq - a.seq));
+    const sum = list.reduce((a, t) => a + spendOf(t), 0);
+    return `<div class="pagehead"><button class="back" data-act="bq-back" aria-label="Back">${icon('back')}</button><div><div class="crumb">Budget · ${MON[+TF.bud.mo.slice(5) - 1]} ${TF.bud.mo.slice(0, 4)}</div><h1>${esc(TF.bud.title)}</h1></div></div>
+      <div class="muted small" style="margin:0 0 10px">${plural(list.length, 'transaction')}${share ? '' : ` · spent ${money(sum, 0)}`} · newest first · one-offs not counted · <button class="linkbtn" data-act="bq-full">Open in History</button></div>
+      <div class="card" style="padding:4px 12px"><table class="txlist"><tbody>${list.map(txRow).join('') || '<tr><td class="muted">None yet this month.</td></tr>'}</tbody></table></div>`;
+  }
   const q = TF.q.trim().toLowerCase();
   const catOK = t => TF.cat === 'all' || (TF.cat === 'flag' ? !!t._flag : TF.cat.startsWith('g:') ? t._group === TF.cat.slice(2) : t._cat === TF.cat);
   const [tf, tt] = txBounds();
@@ -1526,7 +1573,7 @@ function vStatements() {
   const lab = S.labels.length;
   return `<div class="drop" id="drop">
       <strong>Add bank statement PDFs</strong><br>
-      <span class="small">Quarterly and interim ING statements. A quarterly statement replaces interim transactions for the same dates.</span><br>
+      <span class="small">Quarterly and interim ING statements (transaction updates). A quarterly statement, or a newer transaction update, replaces interim transactions for the same dates, so loading an update again is safe.</span><br>
       <button class="primary" data-act="pick" style="margin-top:10px">Choose PDFs</button>
       <div class="small" style="margin-top:8px">PDFs are read on this device and not kept. Only the transactions are saved (encrypted). Large files: add about 4 at a time.</div>
     </div>
@@ -1534,10 +1581,11 @@ function vStatements() {
     ${!CFG ? setupCard() : ''}
     ${lab ? `<div class="card"><h2>Spreadsheet</h2><div class="sub">${esc(S.labelsInfo?.file || '')} · imported ${S.labelsInfo ? localDate(S.labelsInfo.imported) : ''}</div>
       <p class="small">${plural(lab, 'row')} · <b>${A.matched.toLocaleString('en-AU')}</b> matched to loaded transactions · ${(lab - A.matched).toLocaleString('en-AU')} waiting for their statements.</p></div>` : ''}
+    ${S.txns.length ? doublesNote('stmts') : ''}
     ${gaps.length ? `<div class="note">⚠️ Gaps between statements:<br>${gaps.join('<br>')}</div>` : ''}
     <div class="card"><h2>Statements loaded</h2><div class="sub">Newest first</div>
     ${st.length ? `<table><thead><tr><th>Period</th><th>Account</th><th class="n">Txns</th><th></th></tr></thead><tbody>
-      ${st.map(s => `<tr><td>${fdy(s.from)} – ${fdy(s.to)}${s.interim ? ' <span class="tag">interim</span>' : ''}<div class="muted small">Uploaded ${localDate(s.imported)} · ${s.checked ? 'balances verified ✓' : 'not verified'}${s.replaced ? ` · ${s.replaced} replaced by quarterly` : ''}</div></td>
+      ${st.map(s => `<tr><td>${fdy(s.from)} – ${fdy(s.to)}${s.interim ? ' <span class="tag">interim</span>' : ''}<div class="muted small">Uploaded ${localDate(s.imported)} · ${s.checked ? 'balances verified ✓' : 'not verified'}${s.replaced ? ` · ${s.replaced} replaced by a newer statement` : ''}</div></td>
         <td>${esc(S.accounts[s.acct]?.nick || s.product)}<div class="muted small">${maskAcct(s.acct)}</div></td><td class="n">${S.txns.filter(t => t.stmt === s.id).length}</td>
         <td class="n"><button class="iconbtn" data-act="del-stmt" data-id="${esc(s.id)}" aria-label="Remove statement">✕</button></td></tr>`).join('')}
     </tbody></table>` : '<p class="muted">None yet.</p>'}
@@ -1593,13 +1641,117 @@ async function readPdf(file, stage) {
   }
 }
 
+// Search boxes that filter a list in place (Settings → payee choices and "Always for" texts).
+const LQ = {};
+const lqHide = (id, text) => (LQ[id] && !text.toLowerCase().includes(LQ[id].trim().toLowerCase()) ? ' hidden' : '');
+function listSearch(id, ph, n) {
+  if (n < 6) return '';
+  return `<div class="searchbox listq">${icon('search')}<input type="search" data-lq="${id}" placeholder="${esc(ph)}" value="${esc(LQ[id] || '')}" autocomplete="off"></div><div class="small muted" id="${id}-n" style="margin:0 0 6px">${lqCount(id, n)}</div>`;
+}
+const lqCount = (id, n, shown) => (LQ[id]?.trim() ? `Showing ${shown ?? '…'} of ${n}` : `${n} in all`);
+function lqApply(id) {
+  const q = (LQ[id] || '').trim().toLowerCase();
+  const rows = [...document.querySelectorAll(`#${id} > tr`)];
+  let shown = 0;
+  for (const r of rows) { const hit = !q || (r.dataset.s || '').includes(q); r.hidden = !hit; if (hit) shown++; }
+  const el = document.getElementById(id + '-n');
+  if (el) el.textContent = q ? `Showing ${shown} of ${rows.length}` : `${rows.length} in all`;
+}
+
+// A clear (✕) button for every text and search box, added as boxes appear. Not for passphrases or numbers.
+function addClears(root = document) {
+  for (const el of root.querySelectorAll('input[type=search], input[type=text], textarea')) {
+    if (el.dataset.clr) continue;
+    el.dataset.clr = '1';
+    const w = document.createElement('span');
+    w.className = 'clr' + (el.tagName === 'TEXTAREA' ? ' ta' : '');
+    el.parentNode.insertBefore(w, el);
+    w.appendChild(el);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'clrx'; b.tabIndex = -1; b.setAttribute('aria-label', 'Clear'); b.textContent = '×';
+    w.appendChild(b);
+    const sync = () => w.classList.toggle('has', !!el.value);
+    el.addEventListener('input', sync);
+    sync();
+    b.addEventListener('pointerdown', e => e.preventDefault()); // keep the keyboard up
+    b.addEventListener('click', e => {
+      e.preventDefault(); e.stopPropagation();
+      el.value = '';
+      sync();
+      el.focus();
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+}
+new MutationObserver(() => addClears()).observe(document.documentElement, { childList: true, subtree: true });
 const EDIT_KEYS = ['cat', 'trip', 'oneoff', 'note'];
+/** Transactions that look counted twice: the same transaction in two statements that both cover its date.
+ * Each statement lists every transaction for its dates, so a match across two overlapping statements is a copy. */
+function findDoubles() {
+  const stm = new Map(S.statements.map(x => [x.id, x]));
+  const covers = (st, d) => st && d >= st.from && d <= st.to;
+  const groups = new Map();
+  for (const t of S.txns) { const k = t.acct + '|' + t.cents; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); }
+  const pairs = [];
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    const cand = [];
+    for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
+      const a = g[i], b = g[j];
+      if (a.stmt === b.stmt) continue;
+      const sa = stm.get(a.stmt), sb = stm.get(b.stmt);
+      const both = a.src === 'interim' && b.src === 'interim';
+      const gap = Math.abs(dayNum(a.date) - dayNum(b.date));
+      if (gap > (both ? 3 : 0)) continue;
+      if (!covers(sa, b.date) || !covers(sb, a.date)) continue;
+      const same = txText(a) === txText(b);
+      if (!same && !both) continue;
+      cand.push({ a, b, same, gap, both });
+    }
+    cand.sort((x, y) => y.same - x.same || x.gap - y.gap);
+    const used = new Set();
+    for (const c of cand) {
+      if (used.has(c.a) || used.has(c.b)) continue;
+      used.add(c.a); used.add(c.b);
+      // Keep the copy from the newer statement (later end date, then loaded later).
+      const sa = stm.get(c.a.stmt), sb = stm.get(c.b.stmt);
+      const aNewer = sa.to > sb.to || (sa.to === sb.to && (sa.imported || '') > (sb.imported || ''));
+      const keep = aNewer ? c.a : c.b, drop = aNewer ? c.b : c.a;
+      pairs.push({ keep, drop, sure: c.both });
+    }
+  }
+  return pairs.sort((x, y) => (x.drop.date < y.drop.date ? 1 : -1));
+}
+const doubles = () => (DBL ||= findDoubles());
+function doublesSheet() {
+  const P = doubles();
+  if (!P.length) { toast('No transactions counted twice ✓'); return; }
+  const stLabel = id => { const x = S.statements.find(q => q.id === id); return x ? `${x.interim ? 'update' : 'statement'} to ${fdy(x.to)}` : 'removed statement'; };
+  openSheet(`<h3>Counted twice?</h3>
+    <p class="small">Each of these appears in two statements that both cover its date. Ticked ones will be removed; the copy from the newer statement stays. Your category, trip, one-off and note move to the copy that stays.</p>
+    <div class="dbl">${P.map((p, i) => `<label class="dblrow"><input type="checkbox" data-dbl="${i}"${p.sure ? ' checked' : ''}><span><b>${esc(p.drop._d.display)}</b> <span class="muted small">${fd(p.drop.date)} ${p.drop.date.slice(0, 4)}${p.keep.date !== p.drop.date ? ` (stays: ${fd(p.keep.date)})` : ''}</span><div class="muted small">From the ${esc(stLabel(p.drop.stmt))}; the ${esc(stLabel(p.keep.stmt))} has it too${p.sure ? '' : ' · check this one'}</div></span><b class="num">${share ? '' : money(Math.abs(p.drop.cents))}</b></label>`).join('')}</div>
+    <div class="btns"><button class="iconbtn" data-act="close-sheet">Cancel</button><button class="primary" data-act="dbl-fix">Remove ticked</button></div>`);
+}
+function doublesNote(where) {
+  const P = doubles();
+  if (!P.length) return where === 'stmts' ? '<div class="small muted" style="margin-top:8px">Checked: no transactions counted twice ✓</div>' : '';
+  return `<div class="note"><span>⚠️ ${plural(P.length, 'transaction')} (${share ? '' : money(P.reduce((a, p) => a + Math.abs(p.drop.cents), 0), 0)}) may be counted twice, from statements that overlap.</span><button class="linkbtn" data-act="dbl-open">Check</button></div>`;
+}
+const txText = t => (t.lines || []).join(' ').toUpperCase().replace(/\s+/g, ' ').trim();
+/** The same transaction in another copy of a statement: same amount, date within 3 days; same text first, then nearest date. */
+function sameTx(t, list) {
+  const c = list.filter(x => x.cents === t.cents && Math.abs(dayNum(x.date) - dayNum(t.date)) <= 3);
+  const txt = txText(t);
+  c.sort((a, b) => (txText(b) === txt) - (txText(a) === txt) || Math.abs(dayNum(a.date) - dayNum(t.date)) - Math.abs(dayNum(b.date) - dayNum(t.date)));
+  return c[0] || null;
+}
 /** Add a parsed statement to the state. Returns a message, or throws. */
 function addStatement(r, fileName) {
   const h = r.header;
   const acct = h.accountNumber || 'unknown';
   const interim = !!h.interim;
-  if (S.statements.some(s => s.acct === acct && s.from === h.from && s.to === h.to && !!s.interim === interim)) {
+  if (!interim && S.statements.some(s => s.acct === acct && s.from === h.from && s.to === h.to && !s.interim)) {
     return { skip: true, msg: `Already loaded: ${h.product || 'Account'} ${maskAcct(acct)}, ${fdy(h.from)} – ${fdy(h.to)}${interim ? ' (interim)' : ''}. Nothing changed.` };
   }
   S.accounts[acct] ||= { num: acct, product: h.product || 'Account', bank: h.bank || '', bsb: h.bsb || '' };
@@ -1610,21 +1762,24 @@ function addStatement(r, fileName) {
   const ids = new Set(S.txns.map(t => t.id));
   let seq = S.txns.reduce((m, t) => Math.max(m, t.seq || 0), 0);
   const quarterlyCovers = d => S.statements.some(s => s.acct === acct && !s.interim && d >= s.from && d <= s.to);
-  // A quarterly statement replaces interim transactions for the same account and dates.
-  let replaced = [];
-  if (!interim) {
-    replaced = S.txns.filter(t => t.acct === acct && t.src === 'interim' && t.date >= h.from && t.date <= h.to);
-    if (replaced.length) {
-      const gone = new Set(replaced);
-      S.txns = S.txns.filter(t => !gone.has(t));
-      for (const t of replaced) ids.delete(t.id);
-      for (const s of S.statements) if (s.interim && s.acct === acct) s.replaced = (s.replaced || 0) + replaced.filter(t => t.stmt === s.id).length;
-    }
+  // An interim statement (transaction update) is a complete list for its dates, and can be loaded again later
+  // with newer lines. The newest one for an account wins for its dates; an older one only fills days no newer one covers.
+  const newer = interim ? S.statements.filter(s => s.acct === acct && s.interim && s.to > h.to) : [];
+  const newerCovers = d => newer.some(s => d >= s.from && d <= s.to);
+  // A quarterly statement, or a newer transaction update, replaces interim transactions for the same account and dates.
+  const replaced = S.txns.filter(t => t.acct === acct && t.src === 'interim' && t.date >= h.from && t.date <= h.to && !(interim && (newerCovers(t.date) || quarterlyCovers(t.date))));
+  const before = new Set(replaced.map(t => t.id));
+  if (replaced.length) {
+    const gone = new Set(replaced);
+    S.txns = S.txns.filter(t => !gone.has(t));
+    for (const t of replaced) ids.delete(t.id);
+    for (const s of S.statements) if (s.interim && s.acct === acct && s.id !== sid) s.replaced = (s.replaced || 0) + replaced.filter(t => t.stmt === s.id).length;
   }
+  if (interim) S.statements = S.statements.filter(s => s.id !== sid); // the same dates loaded again: the new copy takes its place
   let added = 0, covered = 0;
   const fresh = [];
   for (const t of r.txns) {
-    if (interim && quarterlyCovers(t.date)) { covered++; continue; }
+    if (interim && (quarterlyCovers(t.date) || newerCovers(t.date))) { covered++; continue; }
     const id = `${acct}|${t.date}|${t.receipt}|${t.cents}|${t.balance}`;
     if (ids.has(id)) continue;
     ids.add(id);
@@ -1634,11 +1789,11 @@ function addStatement(r, fileName) {
     fresh.push(nt);
     added++;
   }
-  // Carry your edits across from replaced interim transactions (same amount, date within 3 days).
+  // Carry your edits across from replaced interim transactions (same amount, date within 3 days; same text first, then nearest date).
   let carried = 0;
   for (const old of replaced) {
     if (!EDIT_KEYS.some(k => old[k] !== undefined)) continue;
-    const m = fresh.find(t => t.cents === old.cents && Math.abs(dayNum(t.date) - dayNum(old.date)) <= 3 && !t._carried);
+    const m = sameTx(old, fresh.filter(t => !t._carried));
     if (!m) continue;
     m._carried = true;
     for (const k of EDIT_KEYS) if (old[k] !== undefined) m[k] = old[k];
@@ -1646,11 +1801,15 @@ function addStatement(r, fileName) {
   }
   for (const t of fresh) delete t._carried;
   S.statements.push({ id: sid, acct, product: h.product || 'Account', from: h.from, to: h.to, count: r.txns.length, added, opening: h.opening, closing: h.closing, imported: new Date().toISOString(), file: fileName, checked: true, interim });
+  const kept = fresh.filter(t => before.has(t.id)).length;
+  if (replaced.length && kept === replaced.length && kept === fresh.length) {
+    return { ok: true, msg: `${S.accounts[acct].nick || h.product || 'Account'} ${maskAcct(acct)} · ${fdy(h.from)} – ${fdy(h.to)} (interim) · already up to date, nothing changed.` };
+  }
   return {
     ok: true,
-    msg: `${S.accounts[acct].nick || h.product || 'Account'} ${maskAcct(acct)} · ${fdy(h.from)} – ${fdy(h.to)}${interim ? ' (interim)' : ''} · ${plural(r.txns.length, 'transaction')} (${added} new) · balances verified ✓` +
-      (replaced.length ? `\nReplaced ${plural(replaced.length, 'interim transaction')}${carried ? `; your changes to ${carried} carried across` : ''}.` : '') +
-      (covered ? `\n${covered} already covered by a quarterly statement, so skipped.` : ''),
+    msg: `${S.accounts[acct].nick || h.product || 'Account'} ${maskAcct(acct)} · ${fdy(h.from)} – ${fdy(h.to)}${interim ? ' (interim)' : ''} · ${plural(r.txns.length, 'transaction')} · balances verified ✓` +
+      (replaced.length ? `\nReplaced ${plural(replaced.length, 'transaction')} from an earlier ${interim ? 'transaction update' : 'interim statement'} with the ${added} in this one (${added - kept} new or changed)${carried ? `; your changes to ${carried} carried across` : ''}.` : `\n${plural(added, 'transaction')} added.`) +
+      (covered ? `\n${covered} already covered by ${newer.length ? 'a newer statement' : 'a quarterly statement'}, so skipped.` : ''),
   };
 }
 
@@ -1987,9 +2146,11 @@ function vSettings() {
       ${list.some(c => hasFlex(c.id)) ? `<div class="catline muted small"><span>Make all in this group</span><span><button class="linkbtn small" data-act="flex-group" data-group="${esc(g)}" data-v="e">essential</button> · <button class="linkbtn small" data-act="flex-group" data-group="${esc(g)}" data-v="d">discretionary</button></span></div>` : ''}
       ${list.map(c => `<div class="catline"><span>${esc(c.name)} <span class="muted small">${esc(c.id)}</span>${hasFlex(c.id) ? ' ' + flexTag(c.id) : ''}</span><span><button class="linkbtn small" data-act="cat-rename" data-id="${esc(c.id)}">rename</button>${!used.has(c.id) && !c.added ? ` · <button class="linkbtn small" data-act="cat-del" data-id="${esc(c.id)}">delete</button>` : ''}</span></div>`).join('')}</details>`).join('')}</div>` : ''}
     ${S.matches.length ? `<div class="setrow"><div>Your “Always for” texts (${S.matches.length})<div class="d">Each covers every payee whose statement text contains it. Your own payee choices and your spreadsheet come first. Tap ✕ to remove one.</div></div></div>
-    <div class="rules"><table><tbody>${S.matches.map((m, i) => `<tr><td>contains “${esc(m.text)}”${m.sign === 'i' ? ' <span class="tag">money in</span>' : ''}<div class="muted small">${plural(matchInfo(m.text, m.sign || 'o', bookOfCat(m.cat)).payees.length, 'payee')}</div></td><td>${CFG ? chip(m.cat) : esc(m.cat)}</td><td class="n"><button class="iconbtn" data-act="del-match" data-i="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${listSearch('mlist', 'Search texts or categories', S.matches.length)}
+    <div class="rules"><table><tbody id="mlist">${S.matches.map((m, i) => `<tr data-s="${esc((m.text + ' ' + (CFG ? catName(m.cat) : m.cat)).toLowerCase())}"${lqHide('mlist', m.text + ' ' + (CFG ? catName(m.cat) : m.cat))}><td>contains “${esc(m.text)}”${m.sign === 'i' ? ' <span class="tag">money in</span>' : ''}<div class="muted small">${plural(matchInfo(m.text, m.sign || 'o', bookOfCat(m.cat)).payees.length, 'payee')}</div></td><td>${CFG ? chip(m.cat) : esc(m.cat)}</td><td class="n"><button class="iconbtn" data-act="del-match" data-i="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}</tbody></table></div>` : ''}
     <div class="setrow"><div>Your payee choices (${ov.length})<div class="d">Made with “Always”. They come before the rules in your file. Tap ✕ to remove one.</div></div></div>
-    <div class="rules"><table><tbody>${ov.map(([k, o]) => `<tr><td>${esc(k)}${o.sign === 'i' ? ' <span class="tag">money in</span>' : ''}</td><td>${CFG ? chip(o.cat) : esc(o.cat)}</td><td class="n"><button class="iconbtn" data-act="del-ov" data-key="${esc(k)}" aria-label="Remove">✕</button></td></tr>`).join('') || '<tr><td class="muted">None yet.</td></tr>'}</tbody></table></div>
+    ${listSearch('ovlist', 'Search payees or categories', ov.length)}
+    <div class="rules"><table><tbody id="ovlist">${ov.map(([k, o]) => `<tr data-s="${esc((k + ' ' + (CFG ? catName(o.cat) : o.cat)).toLowerCase())}"${lqHide('ovlist', k + ' ' + (CFG ? catName(o.cat) : o.cat))}><td>${esc(k)}${o.sign === 'i' ? ' <span class="tag">money in</span>' : ''}</td><td>${CFG ? chip(o.cat) : esc(o.cat)}</td><td class="n"><button class="iconbtn" data-act="del-ov" data-key="${esc(k)}" aria-label="Remove">✕</button></td></tr>`).join('') || '<tr><td class="muted">None yet.</td></tr>'}</tbody></table></div>
   </div>
   <div class="card"><h2>Security</h2>
     <div class="setrow"><div>Open without passphrase on this device<div class="d">${lockOff ? 'On: the app opens straight in, and your device lock screen protects it. Data is still stored encrypted; backups still need your passphrase. Anyone using this device while it is unlocked can open the app.' : 'Off: the passphrase (or Face ID / Touch ID) is asked for each time, and the app locks when idle.'}</div></div>
@@ -2710,6 +2871,31 @@ document.addEventListener('click', async e => {
         toast(`${ids.length === 1 ? '1 category' : ids.length + ' categories'} in ${esc(el.dataset.group)} now ${ids.length === 1 ? 'counts' : 'count'} as ${flex ? 'discretionary' : 'essential'}.`, 4000);
         return;
       }
+      case 'bq-tx': {
+        if (!BQ) return;
+        const k = el.dataset.k;
+        const ids = k === '*flex' ? BQ.flex : k === '*all' ? BQ.all : [k];
+        TF.bud = { mo: BQ.mo, ids, title: k === '*flex' ? 'Discretionary' : k === '*all' ? 'Whole budget' : lineName(k) };
+        go('tx'); return;
+      }
+      case 'bq-back': go('overview'); return;
+      case 'bq-full': {
+        const b = TF.bud; TF.bud = null;
+        TF.cat = b.ids.length === 1 && CFG.cats.has(b.ids[0]) ? b.ids[0] : 'all'; TF.range = 'tm'; TF.sort = 'new'; TF.q = ''; TF.trip = ''; TF.oneoff = false; TF.limit = 150;
+        render(); window.scrollTo(0, 0); return;
+      }
+      case 'dbl-open': doublesSheet(); return;
+      case 'dbl-fix': {
+        const P = doubles();
+        const pick = [...document.querySelectorAll('[data-dbl]')].filter(x => x.checked).map(x => P[+x.dataset.dbl]).filter(Boolean);
+        if (!pick.length) { closeSheet(); return; }
+        for (const p of pick) for (const k of EDIT_KEYS) if (p.drop[k] !== undefined && p.keep[k] === undefined) p.keep[k] = p.drop[k];
+        const gone = new Set(pick.map(p => p.drop));
+        S.txns = S.txns.filter(t => !gone.has(t));
+        closeSheet(); await persist(); refresh();
+        toast(`Removed ${gone.size === 1 ? '1 copy' : gone.size + ' copies'}.`, 4000);
+        return;
+      }
       case 'cat-rename': {
         const f = findCat(el.dataset.id);
         if (!f) { toast('Built-in category: rename it in your categories file.'); return; }
@@ -2834,6 +3020,7 @@ document.addEventListener('change', async e => {
 });
 let searchTimer = null, aiTimer = null;
 document.addEventListener('input', e => {
+  if (e.target.dataset?.lq) { LQ[e.target.dataset.lq] = e.target.value; lqApply(e.target.dataset.lq); return; }
   if (e.target.id === 'alw-text') { const i = e.target; $('#alw-info').innerHTML = alwInfoHtml(i.value, i.dataset.s, i.dataset.k); return; }
   if (e.target.id === 'tx-alwtext') { const i = e.target; $('#tx-alwinfo').innerHTML = alwInfoHtml(i.value, i.dataset.s, i.dataset.k); return; }
   if (S && ['ai-desc', 'ai-reply'].includes(e.target.id)) { SU()[e.target.id === 'ai-desc' ? 'desc' : 'reply'] = e.target.value; clearTimeout(aiTimer); aiTimer = setTimeout(persist, 800); return; }
@@ -2905,3 +3092,6 @@ window.addEventListener('resize', () => {
   clearTimeout(rsz);
   rsz = setTimeout(() => { const n = window.innerWidth < 600; if (n !== wasNarrow && view === 'budget' && S?.budget?.saved) render(); wasNarrow = n; }, 250);
 });
+
+// For automated tests only (no effect in normal use).
+export const _test = { addStatement, state: () => S, refresh: () => refresh(), persist: () => persist(), findDoubles: () => findDoubles() };
