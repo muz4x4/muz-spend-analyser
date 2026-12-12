@@ -8,8 +8,10 @@ import { DEFAULT_CONFIG } from './merchants.js';
 import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
 import { HELP } from './help.js';
+import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
+import { makeGuesser } from './guess.js';
 
-export const VERSION = '0.8.1';
+export const VERSION = '0.10.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -81,8 +83,8 @@ const plural = (n, w) => `${n.toLocaleString('en-AU')} ${w}${n === 1 ? '' : 's'}
 function blank() {
   return {
     schema: SCHEMA, appVersion: VERSION, accounts: {}, statements: [], txns: [],
-    config: null, labels: [], labelsInfo: null, overrides: {}, matches: [], trips: [],
-    settings: { autoLock: 5, notTrips: [], nicknames: {}, lastBackup: null, setup: { done: false } },
+    config: null, labels: [], labelsInfo: null, overrides: {}, matches: [], guesses: {}, trips: [],
+    settings: { autoLock: 5, notTrips: [], nicknames: {}, lastBackup: null, setup: { done: false }, home: null, usual: [], trip: { km: 100, days: 2, near: 30 } },
   };
 }
 // Upgrades data saved by older versions. Add a step here whenever the schema changes.
@@ -99,6 +101,9 @@ function migrate(s) {
   const hadSetup = !!s.settings?.setup;
   s.settings = { ...b.settings, ...(s.settings || {}) };
   for (const k of ['accounts', 'statements', 'txns', 'labels', 'overrides', 'matches', 'trips']) s[k] ||= b[k];
+  s.guesses ||= {};
+  s.settings.trip = { ...b.settings.trip, ...(s.settings.trip || {}) };
+  s.settings.usual ||= [];
   // v0.7: people already using the app skip the guided setup.
   if (!hadSetup) s.settings.setup = { done: !!(s.config || s.txns.length) };
   if (s.config === undefined) s.config = null;
@@ -114,11 +119,37 @@ function loadConfig() {
   catch (e) { console.error(e); toast('Your categories file has a problem: ' + esc(e.message), 8000); }
 }
 
+// Places you live or spend most of your time: trips are measured from the nearest one.
+const homes = () => [S.settings.home, ...(S.settings.usual || [])].filter(Boolean);
+let GUESS = { cfg: null, fn: null };
+function guesser() {
+  if (GUESS.cfg !== CFG) GUESS = { cfg: CFG, fn: CFG ? makeGuesser(CFG.cats, CFG.tripTag.never) : null };
+  return GUESS.fn;
+}
+/** Trips found from where you spent, not yet a trip and not turned down. */
+function tripSuggestions() {
+  if (!CFG) return [];
+  if (!placesReady() || !S.settings.home) return suggestTrips(S, CFG);
+  const T = S.settings.trip, no = new Set(S.settings.notTrips || []);
+  return findTrips(S.txns, { far: T.km, minDays: T.days, near: T.near })
+    .filter(s => !no.has(s.start) && !S.trips.some(tr => tr.start && tr.start <= s.end && tr.end >= s.start))
+    .map(s => ({ ...s, name: `${s.name} ${MON[+s.start.slice(5, 7) - 1]} ${s.start.slice(0, 4)}` }));
+}
 function refresh() {
-  const res = analyse(S, CFG);
+  const run = () => {
+    const geo = placesReady() && homes().length;
+    return analyse(S, CFG, { locate: geo ? txns => locate(txns, homes()) : null, trip: geo ? { far: S.settings.trip.km, near: S.settings.trip.near } : null, regular: regularPayees, guess: guesser() });
+  };
+  let res = run();
+  if (placesReady() && !S.settings.home && S.txns.length) {
+    // First time: guess home from where you spend most often. You can change it on the Trips tab.
+    locate(S.txns, []);
+    const h = guessHome(S.txns);
+    if (h) { S.settings.home = { ...h, guessed: true }; persist(); res = run(); }
+  }
   const recurring = CFG ? findRecurring(S) : [];
   const unknown = CFG ? reviewQueue(S, 'unknown').filter(g => !skipped.has(g.key)) : [];
-  const guesses = CFG ? reviewQueue(S, 'guess') : [];
+  const guesses = CFG ? reviewQueue(S, 'guess').map(g => ({ ...g, cat: g.txns[0]._cat, conf: g.txns[0]._conf || 'medium', why: g.txns[0]._why })) : [];
   const dates = S.txns.map(t => t.date).sort();
   // Group colours: the 8 biggest living-spending groups get the palette, the rest grey.
   const gTot = new Map();
@@ -126,11 +157,11 @@ function refresh() {
   const liv = [...gTot.entries()].sort((a, b) => b[1] - a[1]).map(([g]) => g);
   if (CFG) for (const c of CFG.cats.values()) if (c.cls === 'living' && !liv.includes(c.group)) liv.push(c.group);
   const gColor = new Map(liv.map((g, i) => [g, `--s${(i % 8) + 1}`]));
-  A = { matched: res.matched, recurring, unknown, guesses, gColor, first: dates[0], last: dates[dates.length - 1], suggestions: CFG ? suggestTrips(S, CFG) : [] };
-  const n = unknown.length + (guesses.length ? 1 : 0);
+  A = { matched: res.matched, recurring, unknown, guesses, gColor, first: dates[0], last: dates[dates.length - 1], suggestions: tripSuggestions() };
+  const n = unknown.length + guesses.length;
   const b = $('#badge');
-  b.textContent = unknown.length;
-  b.classList.toggle('hidden', !n || !unknown.length);
+  b.textContent = n;
+  b.classList.toggle('hidden', !n);
   render();
 }
 
@@ -177,6 +208,8 @@ async function enterApp() {
   S.appVersion = VERSION;
   if (!data || upgraded || migrated) await persist();
   loadConfig();
+  // The list of Australian places, for trips by distance. If it can't load, trips work by dates only.
+  if (!placesReady()) loadPlaces().then(() => { if (S) refresh(); }).catch(e => console.warn('Places not loaded', e));
   $('#gate').classList.add('hidden');
   $('#app').classList.remove('hidden');
   if (!SU().done) {
@@ -1047,12 +1080,18 @@ function vReview() {
   }).join('')}
   ${q.length > shown.length ? `<p class="muted small" style="text-align:center">${q.length - shown.length} more payees after these.</p>` : ''}
   ${RSEL.size ? bulkBar('review', rselInfo()) : ''}` : ''}
-  ${g.length ? `<div class="card"><h2>Check these dining guesses (${g.length})</h2><div class="sub">Not matched by a rule, but the name looks like food or drink. Confirm, or change the ones that are wrong.</div>
-    <button class="primary sm" data-act="guess-all">All correct: confirm ${plural(g.length, 'payee')} as Dining</button>
-    <table style="margin-top:8px"><tbody>${g.slice(0, 60).map((grp, i) => `<tr data-g="${i}"><td>${esc(grp.display)}<div class="muted small">${plural(grp.txns.length, 'transaction')} · ${fdy(grp.txns[0].date)}</div></td><td class="n">${money(grp.total)}</td>
-      <td class="n"><button class="iconbtn" data-act="guess-ok">✓ Dining</button> <button class="iconbtn" data-act="guess-change">Change</button></td></tr>`).join('')}</tbody></table></div>` : ''}`;
+  ${g.length ? guessCard(g) : ''}`;
 }
 
+const CONF = { high: 'Likely', medium: 'Maybe', low: 'Unsure' };
+function guessCard(g) {
+  const hi = g.filter(x => x.conf === 'high');
+  return `<div class="card" id="guesses"><h2>Check these guesses (${g.length})</h2><div class="sub">Best guesses from the payee's name${g.some(x => x.why === 'ai') ? ' or from the AI' : ''}. They count in your totals now. Tap <b>Keep</b> when right, or <b>Change</b>.</div>
+    ${hi.length ? `<button class="primary sm" data-act="guess-hi">Keep all high-confidence (${hi.length})</button>` : ''}
+    <table style="margin-top:8px"><tbody>${g.slice(0, 80).map((grp, i) => `<tr data-g="${i}"><td>${esc(grp.display)}<div style="margin-top:3px">${chip(grp.cat)} <span class="conf ${grp.conf}">${CONF[grp.conf] || 'Maybe'}${grp.why === 'ai' ? ' · AI' : ''}</span></div><div class="muted small">${plural(grp.txns.length, 'transaction')} · ${fdy(grp.txns[0].date)}${isPersonPay(grp.txns[0]) ? '' : ` · ${webLink(grp.display, grp.txns[0]._d.town, 'sm')}`}</div>
+      <div class="gbtns"><button class="iconbtn" data-act="guess-ok">${icon('check')}Keep</button><button class="iconbtn" data-act="guess-change">Change</button></div></td><td class="n">${money(grp.total)}</td></tr>`).join('')}</tbody></table>
+    ${g.length > 80 ? `<p class="muted small">${g.length - 80} more after these.</p>` : ''}</div>`;
+}
 async function assignGroup(grp, id, always) {
   const a = ALW.get(grp.key + '|o');
   if (always && a && id !== UNCAT && norm(a.text) !== norm(grp.key)) {
@@ -1290,10 +1329,8 @@ function tripStats(tr) {
 function vTrips() {
   if (!CFG) return setupCard();
   const trips = [...S.trips].sort((a, b) => ((b.start || '9') < (a.start || '9') ? -1 : 1));
-  return `${A.suggestions.length ? `<div class="card"><h2>Possible new trips</h2><div class="sub">Several days of card spending away from your usual places, not yet part of a trip.</div>
-    ${A.suggestions.map(s => `<div class="setrow"><div><b>${esc(s.name)}</b><div class="d">${fdy(s.start)} – ${fdy(s.end)}</div></div>
-      <span><button class="primary sm" data-act="trip-add" data-start="${s.start}" data-end="${s.end}" data-name="${esc(s.name)}">Add trip</button> <button class="iconbtn" data-act="trip-dismiss" data-start="${s.start}">Not a trip</button></span></div>`).join('')}</div>` : ''}
-  <div class="card"><h2>Trips</h2><div class="sub">Spending is tagged to a trip by date (Daily Debit card spending), and by trip-specific payees such as bookings. Each transaction keeps its own category, so trip fuel also counts in Fuel.</div>
+  return `${homeCard()}${tripSuggestCard()}
+  <div class="card"><h2>Trips</h2><div class="sub">${placesReady() && S.settings.home ? `Card spending on the trip dates is tagged to the trip when it is ${S.settings.trip.km} km or more from home (${S.settings.trip.near} km on the first and last day), plus bookings like flights and accommodation. Bills, transfers and regular payments are left out. Each transaction keeps its own category, so trip fuel also counts in Fuel.` : 'Spending is tagged to a trip by date (Daily Debit card spending), and by trip-specific payees such as bookings. Each transaction keeps its own category, so trip fuel also counts in Fuel.'}</div>
     <button class="primary sm" data-act="trip-add">+ Add a trip</button>
     ${trips.map(tr => {
       const st = tripStats(tr);
@@ -1305,6 +1342,48 @@ function vTrips() {
     </div>`;
     }).join('') || '<p class="muted">No trips yet.</p>'}
   </div>`;
+}
+const placeName = p => (p ? `${p.name} ${p.st}` : '');
+function homeCard(inSetup) {
+  if (!placesReady()) return '';
+  const h = S.settings.home, T = S.settings.trip, us = S.settings.usual || [];
+  return `<div class="card"><h2>Home</h2>${inSetup ? '' : '<div class="sub">Trips are found from where you spend: away from home on several days.</div>'}
+    <div class="setrow"><div><b>${h ? esc(placeName(h)) : 'Not set'}</b><div class="d">${h?.guessed ? 'Guessed from where you spend most often. Check it.' : h ? 'Your home' : 'Load statements, or choose it yourself.'}</div></div>
+      <span>${h?.guessed ? '<button class="primary sm" data-act="home-ok">That’s right</button> ' : ''}<button class="iconbtn" data-act="home-change">Change</button></span></div>
+    ${us.map((u, i) => `<div class="setrow"><div><b>${esc(placeName(u))}</b><div class="d">Another usual place (not a trip)</div></div><button class="iconbtn" data-act="usual-del" data-i="${i}">Remove</button></div>`).join('')}
+    <div class="setrow"><div><b>A trip is</b><div class="d">Spending ${T.km} km or more from home on ${T.days} or more days</div></div><button class="iconbtn" data-act="trip-rules">Change</button></div>
+    <p class="small"><button class="linkbtn" data-act="usual-add">+ Add another usual place</button> <span class="muted">such as a holiday house or a town you work in</span></p></div>`;
+}
+function tripSuggestCard() {
+  const sg = A.suggestions;
+  if (!sg.length) return '';
+  return `<div class="card"><h2>Possible trips (${sg.length})</h2><div class="sub">Days of card spending ${placesReady() && S.settings.home ? `${S.settings.trip.km} km or more from home` : 'away from your usual places'}. Nothing is tagged until you say OK.</div>
+    ${sg.map((x, i) => `<div class="setrow" data-sg="${i}"><div><b>${esc(x.name)}</b><div class="d">${fdy(x.start)} – ${fdy(x.end)} · ${plural(x.days || dayNum(x.end) - dayNum(x.start) + 1, 'day')}${x.spend ? ` · ${money(x.spend, 0)} away` : ''}${x.towns?.length > 2 ? ` · ${esc(x.towns.slice(2, 6).join(', '))}` : ''}</div></div>
+      <span><button class="primary sm" data-act="sg-ok">OK</button> <button class="iconbtn" data-act="sg-change">Change</button> <button class="iconbtn" data-act="sg-no">Not a trip</button></span></div>`).join('')}</div>`;
+}
+/** Choose a place from the built-in list of Australian places. */
+function placeSheet(title, then) {
+  PLACE_CB = then;
+  openSheet(`<h3>${esc(title)}</h3>
+    <label class="fl">Suburb or town <input type="search" id="place-q" placeholder="e.g. Toowong" autocomplete="off" autocapitalize="words"></label>
+    <div id="place-list" class="placelist"><p class="small muted">Type the first few letters.</p></div>
+    <div class="btns"><button class="iconbtn" data-act="close-sheet">Cancel</button></div>`);
+  setTimeout(() => $('#place-q')?.focus(), 50);
+}
+let PLACE_CB = null, PLACE_HITS = [];
+function placeList(q) {
+  PLACE_HITS = q.trim().length >= 2 ? searchPlaces(q, 12) : [];
+  $('#place-list').innerHTML = PLACE_HITS.length ? PLACE_HITS.map((p, i) => `<button class="placeb" data-act="place-pick" data-i="${i}">${esc(p.name)} <span class="muted">${esc(p.st)}</span></button>`).join('')
+    : `<p class="small muted">${q.trim().length >= 2 ? 'No place found with that name.' : 'Type the first few letters.'}</p>`;
+}
+function tripRulesSheet() {
+  const T = S.settings.trip;
+  openSheet(`<h3>What counts as a trip</h3>
+    <label class="fl">At least this far from home (km) <input type="number" id="tr-km" min="20" max="2000" step="10" value="${T.km}"></label>
+    <label class="fl">On at least this many days <input type="number" id="tr-days" min="1" max="14" value="${T.days}"></label>
+    <label class="fl">First and last day: at least (km) <input type="number" id="tr-near" min="5" max="500" step="5" value="${T.near}"></label>
+    <p class="small muted">The first and last day count the drive there and back, such as fuel and lunch on the way. Phone, internet and other regular bills are never part of a trip.</p>
+    <div class="btns"><button class="iconbtn" data-act="close-sheet">Cancel</button><button class="primary" data-act="trip-rules-save">Save</button></div>`);
 }
 function tripForm(tr = {}) {
   openSheet(`<h3>${tr.id ? 'Edit trip' : 'Add a trip'}</h3>
@@ -1525,15 +1604,16 @@ function setupSteps() {
     { n: 1, t: 'Passphrase', d: 'Done. It protects your data and opens your backups.', ok: true },
     { n: 2, t: 'Add your bank statements', ok: S.statements.length > 0 },
     { n: 3, t: 'Set up your categories', ok: !!su.cats },
-    { n: 4, t: 'Sort what’s left', ok: !!su.cats && (!!su.reviewDone || !A.unknown.length) },
-    { n: 5, t: 'Finish', ok: !!su.done },
+    { n: 4, t: 'Check your trips', ok: !!su.cats && (!!su.trips || (placesReady() && !A.suggestions.length && !S.settings.home?.guessed && S.txns.length > 0)) },
+    { n: 5, t: 'Sort what’s left', ok: !!su.cats && (!!su.reviewDone || (!A.unknown.length && !A.guesses.length)) },
+    { n: 6, t: 'Finish', ok: !!su.done },
   ];
-  const cur = st.find(s => !s.ok)?.n || 5;
+  const cur = st.find(s => !s.ok)?.n || 6;
   return { st, cur };
 }
 function setupCardSmall() {
   const { st, cur } = setupSteps();
-  return `<div class="card setup-mini"><div class="hrow"><div><h2>Finish setting up</h2><div class="sub">Step ${cur} of 5: ${esc(st[cur - 1].t)}</div></div><button class="primary sm" data-go="setup">Continue</button></div>
+  return `<div class="card setup-mini"><div class="hrow"><div><h2>Finish setting up</h2><div class="sub">Step ${cur} of 6: ${esc(st[cur - 1].t)}</div></div><button class="primary sm" data-go="setup">Continue</button></div>
     <div class="dots">${st.map(s => `<span class="${s.ok ? 'ok' : s.n === cur ? 'cur' : ''}">${s.ok ? icon('check') : s.n}</span>`).join('<i></i>')}</div></div>`;
 }
 function vSetup() {
@@ -1552,14 +1632,17 @@ function vSetup() {
         <button class="choice" data-act="su-standard">${icon('overview')}<b>Use the standard set</b><span>34 everyday categories that already know common shops.</span></button>
         <button class="choice" data-act="su-file">${icon('upload')}<b>Import a categories file</b><span>If you already have one.</span></button>
       </div>${more('ai')}`,
-    4: `<p>Some payees still need a category. The <b>Review</b> tab lists them, biggest first. One tap covers every transaction from that payee.</p>
-      <p class="okline">${pctSorted}% of spending sorted · ${plural(A.unknown.length, 'payee')} to go</p>
+    4: `<p>Trips are found from where you spent: card spending ${S.settings.trip.km} km or more from home on ${S.settings.trip.days} or more days. Check your home, then say OK to the trips that are right. Nothing is tagged until you do.</p>
+      ${homeCard(true)}${tripSuggestCard()}${placesReady() && !A.suggestions.length ? '<p class="small muted">No trips found. You can add one any time on the Trips tab.</p>' : ''}
+      <div class="sbtns"><button class="primary" data-act="su-tripsdone">Done</button>${more('trips')}</div>`,
+    5: `<p>Some payees still need a category, and some have a best guess for you to check. The <b>Review</b> tab lists them, biggest first. One tap covers every transaction from that payee.</p>
+      <p class="okline">${pctSorted}% of spending sorted · ${plural(A.unknown.length, 'payee')} to go${A.guesses.length ? ` · ${plural(A.guesses.length, 'guess')} to check`.replace('guesss', 'guesses') : ''}</p>
       <div class="sbtns"><button class="primary" data-go="review">Go to Review</button><button class="iconbtn" data-act="su-reviewdone">Done for now</button>${more('review')}</div>`,
-    5: `<p>You're set up. Two things worth doing now:</p>
+    6: `<p>You're set up. Two things worth doing now:</p>
       <div class="sbtns"><button class="iconbtn" data-act="backup">Make a backup</button><button class="iconbtn" data-go="budget">Set a budget</button></div>
       <div class="sbtns"><button class="primary" data-act="su-finish">Finish setup</button></div>`,
   };
-  return `<div class="pagehead"><span class="gi" style="--c:var(--accent)">${icon('spark')}</span><div><h1>Set up</h1><div class="muted small">Five steps. You can stop and come back any time. <button class="linkbtn" data-act="help-open" data-h="security">Is my data safe?</button></div></div></div>
+  return `<div class="pagehead"><span class="gi" style="--c:var(--accent)">${icon('spark')}</span><div><h1>Set up</h1><div class="muted small">Six steps. You can stop and come back any time. <button class="linkbtn" data-act="help-open" data-h="security">Is my data safe?</button></div></div></div>
   <div class="steps">${st.map(s => `<div class="sstep${s.ok ? ' ok' : ''}${s.n === cur ? ' cur' : ''}">
     <div class="sn">${s.ok ? icon('check') : s.n}</div>
     <div class="sb"><div class="st">${esc(s.t)}${s.ok && s.n === 3 ? ` <span class="muted small">· ${su.cats === 'ai' ? 'AI suggestions' : su.cats === 'file' ? 'your file' : 'standard set'} <button class="linkbtn" data-act="su-cats-again">change</button></span>` : ''}${s.ok && s.n === 2 && s.n !== cur ? ` <span class="muted small">· ${plural(S.statements.length, 'statement')} <button class="linkbtn" data-act="pick">add more</button></span>` : ''}</div>
@@ -1580,7 +1663,7 @@ function aiPayees(mode) {
     if (!k || t._class === 'transfer' || t._d.kind === 'internal' || PERSON.test(k)) continue;
     if (t.cents > 0 && !spentAt.has(k) && looksLikePerson(k)) continue;
     if (t.cents < 0 && t._d.kind === 'payment' && looksLikePerson(k)) continue;
-    if (mode === 'merge' && !(unk.has(k) || (t.cents > 0 && t._cat === OTHER_IN && t._src === 'none'))) continue;
+    if (mode === 'merge' && !(unk.has(k) || (t._src === 'guess' && !S.overrides[k]) || (t.cents > 0 && t._cat === OTHER_IN && t._src === 'none'))) continue;
     if (!g.has(k)) g.set(k, { key: k, n: 0, out: 0, inn: 0, ex: ((t.lines || []).join(' ') || t._d.display).replace(/\d[\d ]{3,}\d/g, '#') });
     const x = g.get(k); x.n++; if (t.cents < 0) x.out -= t.cents; else x.inn += t.cents;
   }
@@ -1600,14 +1683,15 @@ Rules:
 - Each category is one of: essential (needed spending), discretionary (optional spending), income, capital (savings, investments, super, tax, loan principal; not spending).
 - Keep any business categories in groups whose names start with "Business".
 - A refund from a shop goes to that shop's spending category.
-- If you can't tell what a payee is, leave it out.
+- Give your best guess for every payee. If you don't recognise one, search the web for its name and town (from the example text) to find out what kind of business it is.
+- After each payee, say how sure you are: high (you know or found it), medium (a good guess), or low (a rough guess). Leave a payee out only if you have no idea at all.
 
 Reply in exactly this format and nothing else:
 
 CATEGORIES
 Group | Category | essential or discretionary or income or capital
 PAYEES
-PAYEE KEY => Group | Category
+PAYEE KEY => Group | Category | high or medium or low
 ${existing.length ? `
 My existing categories:
 ${existing.join('\n')}
@@ -1622,7 +1706,7 @@ const normType = s => { s = (s || '').trim().toLowerCase(); return s.startsWith(
 const clean2 = s => (s || '').replace(/[`*_#]/g, '').replace(/^\s*[-•\d.)]+\s+/, '').trim();
 function aiParse(text) {
   const req = SU().reqKeys || {};
-  const cats = [], idx = new Map(), unplaced = new Set(Object.keys(req));
+  const cats = [], idx = new Map(), unplaced = new Set(Object.keys(req)), conf = {};
   const getCat = (g, n, t) => {
     g = clean2(g).slice(0, 30); n = clean2(n).slice(0, 40);
     if (!g || !n) return null;
@@ -1639,8 +1723,9 @@ function aiParse(text) {
     const m = /^(.+?)\s*(?:=>|->|→)\s*(.+)$/.exec(line);
     if (m && sec !== 'c') {
       const key = clean2(m[1]).toUpperCase();
-      const [g, n] = m[2].split(/\s*[|›>]\s*/);
+      const [g, n, cf] = m[2].split(/\s*[|›>]\s*/);
       if (!req[key]) { bad++; continue; }
+      conf[key] = /^\W*h/i.test(cf || '') ? 'high' : /^\W*l/i.test(cf || '') ? 'low' : 'medium';
       const c = getCat(g, n, req[key] === 'i' ? 'income' : 'discretionary');
       if (!c) { bad++; continue; }
       if (req[key] === 'o' && c.t === 'income') { bad++; continue; }
@@ -1653,7 +1738,7 @@ function aiParse(text) {
       if (g && n && !/^\s*group\s*$/i.test(g)) getCat(g, n, t);
     }
   }
-  return { cats, unplaced: [...unplaced], bad, placed, mode: aiMode() };
+  return { cats, unplaced: [...unplaced], bad, placed, mode: aiMode(), conf };
 }
 function aiTxCount(keys) { const s = new Set(keys); return S.txns.filter(t => s.has(t._d.mkey)).length; }
 function vAI() {
@@ -1672,7 +1757,7 @@ function vAI() {
     <details class="small muted"><summary>What is sent?</summary>Only payee names, an example of each one's statement text, whether money goes in or out and how often${su.sizes ? ', and a rough yearly size' : ''}. No exact amounts, dates, balances or account numbers. Payments to and from people are left out.</details></div></div>
   <div class="card aistep">${num(3, 'Paste the AI’s reply')}
     <p class="small muted">Copy the AI's whole answer and paste it here.</p>
-    <textarea id="ai-reply" rows="5" placeholder="CATEGORIES&#10;Food | Groceries | essential&#10;…&#10;PAYEES&#10;WOOLWORTHS => Food | Groceries">${esc(su.reply || '')}</textarea>
+    <textarea id="ai-reply" rows="5" placeholder="CATEGORIES&#10;Food | Groceries | essential&#10;…&#10;PAYEES&#10;WOOLWORTHS => Food | Groceries | high">${esc(su.reply || '')}</textarea>
     <div class="sbtns"><button class="primary" data-act="ai-check">Check suggestions</button></div></div></div>
   ${P ? `<div class="card aistep" id="ai-preview">${num(4, 'Check, then apply')}
     <p class="small">${nCats(P.cats.length)} in ${plural(groups.length, 'group')} · ${plural(P.cats.reduce((s, c) => s + c.keys.length, 0), 'payee')} placed${P.unplaced.length ? ` · ${plural(P.unplaced.length, 'payee')} left for Review` : ''}${P.bad ? ` · ${P.bad} line${P.bad === 1 ? '' : 's'} not understood` : ''}</p>
@@ -1721,20 +1806,25 @@ async function aiApply() {
     }
   }
   try { prepareConfig(cfg); } catch (e) { toast('These suggestions could not be used: ' + esc(e.message), 8000); return; }
-  if (P.mode === 'replace') for (const [k, o] of Object.entries(S.overrides)) if (o.via === 'claude' || o.via === 'ai') delete S.overrides[k];
+  if (P.mode === 'replace') {
+    for (const [k, o] of Object.entries(S.overrides)) if (o.via === 'claude' || o.via === 'ai') delete S.overrides[k];
+    S.guesses = {};
+  }
   const newCats = prepareConfig(cfg).cats;
   let n = 0;
+  // The AI's answers are best guesses: they count straight away, and wait in Review for you to keep or change.
   for (const c of P.cats) for (const k of c.keys) {
     const o = S.overrides[k];
     if (o && o.via !== 'claude' && o.via !== 'ai' && newCats.has(o.cat)) continue; // your own choice wins
-    S.overrides[k] = { cat: idOf.get(c), sign: su.reqKeys?.[k] || 'o', created: new Date().toISOString(), via: 'ai' };
+    if (o && (o.via === 'claude' || o.via === 'ai')) delete S.overrides[k];
+    S.guesses[k] = { cat: idOf.get(c), sign: su.reqKeys?.[k] || 'o', conf: P.conf?.[k] || 'medium', created: new Date().toISOString() };
     n++;
   }
   S.config = cfg;
   if (!su.done && !su.cats) su.cats = 'ai';
   su.preview = null; su.reply = '';
   loadConfig(); await persist(); refresh();
-  toast(`Applied: ${nCats(P.cats.length)}, ${plural(n, 'payee')} sorted.${A.unknown.length ? ` ${plural(A.unknown.length, 'payee')} left for Review.` : ''}`, 7000);
+  toast(`Applied: ${nCats(P.cats.length)}, ${plural(n, 'payee')} with a best guess to check in Review.${A.unknown.length ? ` ${plural(A.unknown.length, 'payee')} still unknown.` : ''}`, 7000);
   go(su.done ? 'review' : 'setup');
 }
 function aiMoveSheet(key) {
@@ -2225,7 +2315,8 @@ document.addEventListener('click', async e => {
         const grp = A.guesses[+el.closest('[data-g]').dataset.g];
         const id = await pickCategory({ title: grp.display, current: grp.txns[0]._cat });
         if (!id) return;
-        S.overrides[grp.key] = { cat: id, sign: 'o', created: new Date().toISOString() };
+        S.overrides[grp.key] = { cat: id, sign: grp.txns[0].cents < 0 ? 'o' : 'i', created: new Date().toISOString() };
+        delete S.guesses[grp.key];
         await persist(); refresh(); toast(`${esc(grp.display)} → ${esc(catName(id))}`); return;
       }
       case 'tx-cat': {
@@ -2273,12 +2364,15 @@ document.addEventListener('click', async e => {
       case 'tx-reset': { const t = S.txns.find(x => x.id === el.dataset.id); for (const k of ['cat', 'trip', 'oneoff']) delete t[k]; await persist(); closeSheet(); refresh(); return; }
       case 'guess-ok': {
         const grp = A.guesses[+el.closest('[data-g]').dataset.g];
-        S.overrides[grp.key] = { cat: grp.txns[0]._cat, sign: 'o', created: new Date().toISOString() };
+        S.overrides[grp.key] = { cat: grp.cat, sign: grp.txns[0].cents < 0 ? 'o' : 'i', via: 'kept', created: new Date().toISOString() };
+        delete S.guesses[grp.key];
         await persist(); refresh(); return;
       }
-      case 'guess-all':
-        for (const grp of A.guesses) S.overrides[grp.key] ||= { cat: grp.txns[0]._cat, sign: 'o', created: new Date().toISOString() };
-        await persist(); refresh(); toast('Confirmed.'); return;
+      case 'guess-hi': {
+        const hi = A.guesses.filter(x => x.conf === 'high');
+        for (const grp of hi) { S.overrides[grp.key] ||= { cat: grp.cat, sign: grp.txns[0].cents < 0 ? 'o' : 'i', via: 'kept', created: new Date().toISOString() }; delete S.guesses[grp.key]; }
+        await persist(); refresh(); toast(`Kept ${plural(hi.length, 'guess')}.`.replace('guesss', 'guesses')); return;
+      }
       case 'help-open': {
         const h = el.dataset.h; closeSheet(); go('help');
         const d = document.querySelector(`.help details[data-h="${h}"]`);
@@ -2298,6 +2392,7 @@ document.addEventListener('click', async e => {
         SU().cats = 'file'; await persist(); render(); return;
       }
       case 'su-cats-again': SU().cats = null; SU().reviewDone = false; await persist(); render(); return;
+      case 'su-tripsdone': SU().trips = true; if (S.settings.home) delete S.settings.home.guessed; await persist(); render(); window.scrollTo(0, 0); return;
       case 'su-reviewdone': SU().reviewDone = true; await persist(); render(); window.scrollTo(0, 0); return;
       case 'su-finish': SU().done = true; await persist(); toast('Setup finished. Help is under the ? button any time.', 5000); go('overview'); return;
       case 'su-skip':
@@ -2380,6 +2475,25 @@ document.addEventListener('click', async e => {
         }
         return;
       case 'trip-dismiss': S.settings.notTrips.push(el.dataset.start); await persist(); refresh(); return;
+      case 'sg-ok': {
+        const x = A.suggestions[+el.closest('[data-sg]').dataset.sg];
+        S.trips.push({ id: 'trip.user_' + Date.now().toString(36), name: x.name, start: x.start, end: x.end, method: 'date_window', user: true });
+        await persist(); refresh(); toast(`Trip added: ${esc(x.name)}.`); return;
+      }
+      case 'sg-change': { const x = A.suggestions[+el.closest('[data-sg]').dataset.sg]; tripForm({ name: x.name, start: x.start, end: x.end }); return; }
+      case 'sg-no': S.settings.notTrips.push(A.suggestions[+el.closest('[data-sg]').dataset.sg].start); await persist(); refresh(); return;
+      case 'home-ok': delete S.settings.home.guessed; await persist(); refresh(); return;
+      case 'home-change': placeSheet('Where do you live?', async p => { S.settings.home = { name: p.name, st: p.st, lat: p.lat, lon: p.lon }; }); return;
+      case 'usual-add': placeSheet('Another usual place', async p => { if (!S.settings.usual.some(u => u.name === p.name && u.st === p.st)) S.settings.usual.push({ name: p.name, st: p.st, lat: p.lat, lon: p.lon }); }); return;
+      case 'usual-del': S.settings.usual.splice(+el.dataset.i, 1); await persist(); refresh(); return;
+      case 'place-pick': { const p = PLACE_HITS[+el.dataset.i], cb = PLACE_CB; PLACE_CB = null; if (p && cb) await cb(p); closeSheet(); await persist(); refresh(); return; }
+      case 'trip-rules': tripRulesSheet(); return;
+      case 'trip-rules-save': {
+        const v = (id, lo, hi, d) => { const n = Math.round(+$(id).value); return n >= lo && n <= hi ? n : d; };
+        const T = S.settings.trip;
+        S.settings.trip = { km: v('#tr-km', 20, 2000, T.km), days: v('#tr-days', 1, 14, T.days), near: v('#tr-near', 5, 500, T.near) };
+        closeSheet(); await persist(); refresh(); return;
+      }
       case 'del-stmt': {
         const s = S.statements.find(x => x.id === el.dataset.id);
         const n = S.txns.filter(t => t.stmt === s.id).length;
@@ -2547,6 +2661,7 @@ document.addEventListener('input', e => {
   if (e.target.id === 'alw-text') { const i = e.target; $('#alw-info').innerHTML = alwInfoHtml(i.value, i.dataset.s, i.dataset.k); return; }
   if (e.target.id === 'tx-alwtext') { const i = e.target; $('#tx-alwinfo').innerHTML = alwInfoHtml(i.value, i.dataset.s, i.dataset.k); return; }
   if (S && ['ai-desc', 'ai-reply'].includes(e.target.id)) { SU()[e.target.id === 'ai-desc' ? 'desc' : 'reply'] = e.target.value; clearTimeout(aiTimer); aiTimer = setTimeout(persist, 800); return; }
+  if (e.target.id === 'place-q') { placeList(e.target.value); return; }
   if (e.target.id === 'help-q') {
     const q = e.target.value.trim().toLowerCase();
     let shown = 0;

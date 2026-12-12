@@ -338,7 +338,11 @@ function aliasInterimPayees(txns) {
   }
 }
 
-export function analyse(state, cfg) {
+/**
+ * opts.locate(txns): give card purchases t._loc (place and km from home), for trips by distance.
+ * opts.trip: { far, near } km. opts.guess(t): a best guess { cat, conf } from the payee's name.
+ */
+export function analyse(state, cfg, opts = {}) {
   const txns = state.txns;
   for (const t of txns) {
     t._d = describe(t);
@@ -346,6 +350,7 @@ export function analyse(state, cfg) {
     t._P = norm(t._d.payee);
     t._F = norm(t._full);
   }
+  if (opts.locate) opts.locate(txns); else for (const t of txns) t._loc = null;
   aliasInterimPayees(txns);
   const matched = matchLabels(txns, state.labels);
   if (!cfg) {
@@ -354,6 +359,7 @@ export function analyse(state, cfg) {
   }
   const C = cfg.cats;
   const overrides = state.overrides || {};
+  const guesses = state.guesses || {};
   // What each payee usually was in the spreadsheet.
   const learnedCount = new Map();
   for (const t of txns) {
@@ -380,6 +386,7 @@ export function analyse(state, cfg) {
     let mt;
     const ov = overrides[t._d.mkey] || (t._d.mkey0 && overrides[t._d.mkey0]);
     let cat = null, src = null;
+    t._why = null; t._conf = null;
     if (t.cat && C.has(t.cat)) { cat = t.cat; src = 'manual'; }
     else if (ov && C.has(ov.cat) && (ov.sign || 'o') === (t.cents < 0 ? 'o' : 'i') && !(ov.cat === UNCAT && l && C.has(l.cat) && l.cat !== UNCAT)) { cat = ov.cat; src = ov.cat === UNCAT ? 'confirmed' : 'override'; }
     else if (l && C.has(l.cat) && l.cat !== UNCAT) { cat = l.cat; src = 'history'; }
@@ -395,7 +402,15 @@ export function analyse(state, cfg) {
         const lc = learned.get(`${t._d.mkey}|${t.cents < 0 ? 'o' : 'i'}`);
         if (lc) { cat = lc; src = 'learned'; }
       }
-      if (!cat && t.cents < 0 && cfg.fallback && (cfg.fallback.re.test(t._P) || cfg.fallback.re.test(t._F))) { cat = cfg.fallback.cat; src = 'guess'; }
+      if (!cat) {
+        const g = guesses[t._d.mkey];
+        if (g && C.has(g.cat) && (g.sign || 'o') === dir) { cat = g.cat; src = 'guess'; t._why = 'ai'; t._conf = g.conf || 'medium'; }
+      }
+      if (!cat && opts.guess) {
+        const g = opts.guess(t);
+        if (g && C.has(g.cat)) { cat = g.cat; src = 'guess'; t._why = 'name'; t._conf = g.conf || 'medium'; }
+      }
+      if (!cat && t.cents < 0 && cfg.fallback && (cfg.fallback.re.test(t._P) || cfg.fallback.re.test(t._F))) { cat = cfg.fallback.cat; src = 'guess'; t._why = 'name'; t._conf = 'medium'; }
       if (!cat) { cat = t.cents < 0 ? UNCAT : OTHER_IN; src = 'none'; }
     }
     t._cat = cat;
@@ -406,6 +421,12 @@ export function analyse(state, cfg) {
   const trips = prepareTrips(state.trips);
   const TT = cfg.tripTag;
   const acctOK = t => !TT.accounts.length || TT.accounts.includes(accountName(state, t.acct).toLowerCase());
+  // Trips by distance (when places are known): where you spent decides, not just the date.
+  const geoOn = !!opts.locate && !!opts.trip && !!opts.regular;
+  const far = opts.trip?.far || 100, near = opts.trip?.near || 30;
+  const reg = geoOn ? opts.regular(txns) : new Set(); // payees you pay most months: bills, subscriptions, your local
+  const regular = t => reg.has(`${t._d.mkey}|${t._loc ? t._loc.name : ''}`); // same key as geo.js regKey
+  const TRAVEL = /travel|holiday|accommodation|trip|camping|caravan/i;
   for (const t of txns) {
     t._tripSrc = null;
     if (t.trip !== undefined) { t._trip = t.trip || null; t._tripSrc = 'manual'; continue; }
@@ -425,6 +446,19 @@ export function analyse(state, cfg) {
         if (tr.method === 'payee_match' || !tr.start || day < tr.start || day > tr.end) continue;
         if (tr.method === 'foreign_currency_plus_payees' && !/foreign|intl/i.test(t._F)) continue;
         if (!acctOK(t) || TT.never.has(t._cat)) continue;
+        if (geoOn) {
+          // Bills, BPAY and transfers are never part of a trip, even on trip dates.
+          if (t._d.kind !== 'card' || (c && c.cls !== 'living')) continue;
+          if (regular(t) && !TRAVEL.test(`${c?.group} ${c?.name}`)) continue;
+          if (t._loc && t._loc.km != null) {
+            const edge = day === tr.start || day === tr.end; // the drive there and back
+            if (!(t._loc.km >= far || (edge && t._loc.km >= near))) continue;
+          } else {
+            // No town on the statement: only bookings and unknown small operators, never regular payees.
+            if (t._online || !(TRAVEL.test(`${c?.group} ${c?.name}`) || unmatched || t._cat === TRIP_OTHER)) continue;
+          }
+          hit = tr; break;
+        }
         if (!(TT.groups.has(c?.group) || (unmatched && TT.unmatched) || !TT.groups.size)) continue;
         if (TT.local && TT.local.test(t._P)) continue;
         hit = tr; break;
@@ -442,7 +476,7 @@ export function analyse(state, cfg) {
     else t._oneoff = cfg.oneoff.some(o => o.category_id === t._cat && Math.abs(t.cents) >= (o.min_amount || 0) * 100);
     t._flag = null;
     if (t._cat === UNCAT && t.cents < 0 && t._src !== 'confirmed' && t._src !== 'manual') t._flag = 'unknown';
-    else if (t._src === 'guess' && !t._trip) t._flag = 'guess';
+    else if (t._src === 'guess') t._flag = 'guess';
     t._class = c ? c.cls : 'living';
     t._group = c ? c.group : 'Other';
   }
