@@ -2,13 +2,13 @@ import * as store from './store.js';
 import { parseStatement } from './parser.js';
 import {
   analyse, prepareConfig, labelsFromCSV, reviewQueue, findRecurring, suggestTrips, inRollup, spendOf,
-  dayNum, isoFromDay, UNCAT, TRIP_OTHER,
+  dayNum, isoFromDay, UNCAT, TRIP_OTHER, OTHER_IN,
 } from './engine.js';
 import { DEFAULT_CONFIG } from './merchants.js';
 import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
 
-export const VERSION = '0.5.0';
+export const VERSION = '0.5.1';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -1014,7 +1014,7 @@ function vReview() {
   return `${q.length ? `<div class="note"><span>${plural(q.length, 'payee')} need a category, biggest first. One tap covers every transaction from that payee, now and in future statements. Tick several with ✓ to give them one category.</span></div>
   <div class="small muted">${pctDone}% of spending transactions have a category</div><div class="progress"><span style="width:${pctDone}%"></span></div>
   <details class="card ask"><summary><b>Faster: ask Claude</b> <span class="muted small">copy the unknown payees, paste the answer back</span></summary>
-    <p class="small">1. Copy the list (payee names and statement text only; no amounts, dates or account numbers; payments to people are left out).<br>2. Paste it into a Claude chat.<br>3. Copy Claude's whole reply, paste it below and apply.</p>
+    <p class="small">1. Copy the list (payee names and statement text only, for money out and money in; no amounts, dates or account numbers; payments to and from people are left out).<br>2. Paste it into a Claude chat.<br>3. Copy Claude's whole reply, paste it below and apply.</p>
     <button class="iconbtn" data-act="ask-copy">Copy list for Claude</button>
     <textarea id="ask-reply" rows="5" placeholder="Paste Claude's reply here (lines like  PAYEE => category_id)"></textarea>
     <button class="primary sm" data-act="ask-apply">Apply answers</button>
@@ -1046,21 +1046,47 @@ async function assignGroup(grp, id, always) {
   refresh();
 }
 
+const PERSON = /BSB ACCOUNT|^(MR|MRS|MS|MISS|DR) |TRANSFER/;
+// A deposit from "DAVID SMITH" is probably a person: keep their name out of what goes to Claude.
+const BIZ = /\b(PTY|LTD|LIMITED|P\/L|CO|COMPANY|GROUP|SERVICES?|SOLUTIONS|HOLDINGS|TRUST|SUPER|PENSION|ATO|TAX|AUSTRALIA|AUST|COUNCIL|INSURANCE|BANK|PAY|PAYROLL|INC|CORP|ASSOC|CLUB|CHURCH|HEALTH|MEDICARE|CENTRELINK|GOV|DEPT|FUND|REFUND|INTEREST|DIVIDEND)\b/;
+const looksLikePerson = k => /^[A-Z]+( [A-Z]+){1,2}$/.test(k) && !BIZ.test(k);
+/** Money-in payees with no category yet (they land in "Refunds & other receipts"), not people or own transfers. */
+function unknownIncome() {
+  const groups = new Map();
+  // A payee you also pay is a shop (a refund), not a person, even with a two-word name.
+  const spentAt = new Set(S.txns.filter(t => t.cents < 0).map(t => t._d.mkey));
+  for (const t of S.txns) {
+    if (t.cents <= 0 || t._cat !== OTHER_IN || t._src !== 'none' || PERSON.test(t._d.mkey) || (!spentAt.has(t._d.mkey) && looksLikePerson(t._d.mkey))) continue;
+    if (!groups.has(t._d.mkey)) groups.set(t._d.mkey, { key: t._d.mkey, txns: [], total: 0 });
+    const g = groups.get(t._d.mkey); g.txns.push(t); g.total += t.cents;
+  }
+  return [...groups.values()].sort((a, b) => b.total - a.total);
+}
 function claudeList() {
-  const person = /BSB ACCOUNT|^(MR|MRS|MS|MISS|DR) |TRANSFER/;
-  const q = A.unknown.filter(g => g.kind !== 'payment' && g.kind !== 'deposit' && !person.test(g.key));
-  const cats = [...CFG.cats.values()].filter(c => c.cls === 'living').map(c => `${c.id} = ${c.group} › ${c.name}${c.notes ? ` (${c.notes})` : ''}`);
-  return `Please categorise these payees from my Australian bank statements (Brisbane household). Reply with one line per payee, exactly in the form:
+  const out = A.unknown.filter(g => g.kind !== 'payment' && g.kind !== 'deposit' && !PERSON.test(g.key));
+  const inc = unknownIncome();
+  const line = c => `${c.id} = ${c.group} › ${c.name}${c.notes ? ` (${c.notes})` : ''}`;
+  const spend = [...CFG.cats.values()].filter(c => c.cls === 'living').map(line);
+  const income = [...CFG.cats.values()].filter(c => c.cls === 'income').map(line);
+  return `Please categorise these payees from my Australian bank statements (Brisbane; a household, and possibly a small business: some payees may be business expenses or business income, so use a business category where one fits). Reply with one line per payee, exactly in the form:
 PAYEE KEY => category_id
-Use only these category ids. If you can't tell what a business is, use ${UNCAT}.
+Use only the category ids listed. Money-out payees take a spending category. Money-in payees take an income category, except a refund from a shop, which takes that shop's spending category. If you can't tell what a payee is, use ${UNCAT} for money out or ${OTHER_IN} for money in.
 
-${cats.join('\n')}
+Spending categories:
+${spend.join('\n')}
 
-Payees (PAYEE KEY | example statement text):
-${q.map(g => `${g.key} | ${(g.txns[0].lines || []).join(' ')}`).join('\n')}`;
+Income categories:
+${income.join('\n')}
+
+Money out (PAYEE KEY | example statement text):
+${out.map(g => `${g.key} | ${(g.txns[0].lines || []).join(' ')}`).join('\n') || '(none)'}
+${inc.length ? `
+Money in (PAYEE KEY | example statement text):
+${inc.map(g => `${g.key} | ${(g.txns[0].lines || []).join(' ')}`).join('\n')}` : ''}`;
 }
 async function applyClaude(text) {
-  const keys = new Map(A.unknown.map(g => [g.key, g]));
+  const keys = new Map(A.unknown.map(g => [g.key, 'o']));
+  for (const g of unknownIncome()) if (!keys.has(g.key)) keys.set(g.key, 'i');
   let n = 0, bad = 0;
   for (const line of text.split('\n')) {
     const m = /^\s*[-*•]?\s*(.+?)\s*(?:=>|→|->)\s*`?([a-z_]+\.[a-z0-9_]+)`?\s*$/i.exec(line);
@@ -1068,8 +1094,10 @@ async function applyClaude(text) {
     const key = m[1].replace(/^`|`$/g, '').trim().toUpperCase();
     const id = m[2].toLowerCase();
     if (!keys.has(key) || !CFG.cats.has(id)) { bad++; continue; }
-    if (id === UNCAT) continue;
-    S.overrides[key] = { cat: id, sign: 'o', created: new Date().toISOString(), via: 'claude' };
+    if (id === UNCAT || id === OTHER_IN) continue;
+    const sign = keys.get(key);
+    if (sign === 'o' && CFG.cats.get(id).cls === 'income') { bad++; continue; } // money out can't be income
+    S.overrides[key] = { cat: id, sign, created: new Date().toISOString(), via: 'claude' };
     n++;
   }
   if (!n) { toast(bad ? 'No answers matched the payees or categories in the list.' : 'Nothing found to apply. Paste the lines that look like  PAYEE => category_id.', 6000); return; }
