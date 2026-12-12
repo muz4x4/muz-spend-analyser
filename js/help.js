@@ -112,7 +112,7 @@ export const HELP = [
 <li>Tap a transaction to see its details and change its category, trip, one-off flag or note. <b>Reset to automatic</b> undoes your changes.</li>
 <li>Spending shows without a sign; money in is green with a +.</li>
 <li><b>Balance after</b> is the account balance straight after that transaction, as printed on the statement.</li>
-<li><b>Select several</b> lets you give many transactions one category.</li>
+<li><b>Select several</b> lets you give many transactions one category, or put them on a trip with <b>Trip…</b>.</li>
 </ul>`],
 
   ['budget', 'Budget', `
@@ -139,6 +139,7 @@ export const HELP = [
 <li>A trip tags spending to a holiday or trip without changing its category, so trip fuel still counts in Fuel.</li>
 <li><b>Trips → + Add a trip</b>: give it a name and first and last day. Card spending between those dates is tagged, apart from home suburbs and bills.</li>
 <li><b>Possible new trips</b> suggests runs of days spent away from your usual places.</li>
+<li><b>A stack at once:</b> in <b>Transactions</b>, pick the dates (<b>Dates…</b>), tap <b>Select several</b>, then <b>Select all shown</b>, untick any that don't belong and tap <b>Trip…</b>. Choose a trip, or <b>New trip…</b> (its dates are filled in from your selection). Use this for things the dates miss, like bookings paid weeks before or spending from another account.</li>
 <li>Use <b>With trips / No trips / Trips only</b> on Overview to see their effect.</li>
 </ul>`],
 
