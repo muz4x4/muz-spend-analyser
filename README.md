@@ -16,7 +16,8 @@ On iPhone or iPad, open the link in Safari, then choose Share → **Add to Home 
 - Only flags problems: unknown payees (largest first) and guesses. Small unknown spending on a trip goes to "Trip – other"; items over $300 are flagged.
 - Transactions can be in a category and on a trip at once (for example, fuel on a trip).
 - One-offs count in totals but are left out of averages and charts.
-- Optional "ask Claude" helper: copy the unknown payees to a Claude chat yourself and paste the answers back. The app itself sends nothing.
+- Guided setup for new users: passphrase, statements (a standard category set is applied straight away), categories, Review, then backup and budget. A progress card on Overview leads back to it.
+- Categories with an AI: the app writes a request (payee names, sample statement text, in or out, how often; optionally rough yearly sizes) that you copy into Claude, ChatGPT or another AI chat yourself. Paste the reply back, check and edit the suggested categories, then apply. Later runs send only unsorted payees. No amounts, dates, balances, account numbers or payments to people are included, and the app itself sends nothing.
 - Share mode (eye button) hides all dollar amounts and shows percentages.
 - Excludes transfers between your own accounts from spending. Detects recurring payments and keeps a log of statements, with gap warnings.
 - Tap any group or category to drill down: trend chart by week, month, quarter or financial year (with average line and trip shading), totals for any period, a financial-year × quarter table, top payees and transactions.
