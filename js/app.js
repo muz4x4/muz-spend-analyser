@@ -8,7 +8,7 @@ import { DEFAULT_CONFIG } from './merchants.js';
 import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
 
-export const VERSION = '0.5.1';
+export const VERSION = '0.5.2';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -1636,7 +1636,7 @@ function xpSheet() {
     <div class="small muted" style="margin-bottom:10px">${fdy(from)} – ${fdy(to)} · ${plural(n, 'transaction')}</div>
     ${gaps.length ? `<div class="note" style="margin:0 0 12px"><span><b>Missing statements:</b> ${gaps.slice(0, 6).map(([a, f, t]) => `${esc(acctLabel(S.accounts[a]))} ${fdy(f)} – ${fdy(t)}`).join('; ')}${gaps.length > 6 ? ' …' : ''}. Load them first or the totals will be short. The gaps are also listed in the file.</span></div>` : ''}
     ${S.txns.some(t => ids.includes(t.acct) && t.date >= from && t.date <= to && (t._cat === UNCAT || t._flag)) ? '<div class="note" style="margin:0 0 12px"><span>Some transactions in this period are uncategorised or need checking (Review tab). They are included as they are.</span></div>' : ''}
-    <div class="btns"><button class="iconbtn" data-act="close-sheet">Cancel</button><button class="primary" data-act="xp-go"${n ? '' : ' disabled'}>Download Excel file</button></div>`;
+    <div class="btns"><button class="iconbtn" data-act="close-sheet">Cancel</button><button class="primary" data-act="xp-go">Download Excel file</button></div>`;
 }
 function xpBuild() {
   const [from, to] = xpBounds();
@@ -1999,11 +1999,22 @@ document.addEventListener('click', async e => {
       case 'xp-open': openSheet(xpSheet()); return;
       case 'xp-set': XP[el.dataset.k] = el.dataset.v; if (el.dataset.k === 'range' && el.dataset.v === 'custom' && !XP.from) { XP.from = A.first; XP.to = A.last; } $('#sheet-card').innerHTML = xpSheet(); return;
       case 'xp-go': {
-        try {
-          const r = xpBuild();
-          const ok = await saveFile(r.name, r.bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-          if (ok) { closeSheet(); toast(`Spreadsheet ready: ${plural(r.count, 'transaction')}${r.gaps ? ' · some statements missing, see the Check sheet' : ''}.`, 6000); }
-        } catch (err) { console.error(err); toast('Could not make the spreadsheet: ' + esc(err.message), 8000); }
+        let r;
+        try { r = xpBuild(); } catch (err) { console.error(err); toast('Could not make the spreadsheet: ' + esc(err.message), 10000); return; }
+        if (!r.count) { toast('No transactions for that account and period. Pick another year or account.', 6000); return; }
+        const done = `Spreadsheet ready: ${plural(r.count, 'transaction')}${r.gaps ? ' · some statements missing, see the Check sheet' : ''}.`;
+        const file = new File([r.bytes], r.name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        // iPhone/iPad: the share sheet (Mail, Save to Files). Must run straight from the tap.
+        if (navigator.share && navigator.canShare?.({ files: [file] })) {
+          try { await navigator.share({ files: [file] }); closeSheet(); toast(done, 6000); return; }
+          catch (err) { if (err.name === 'AbortError') return; console.warn('share failed', err); }
+        }
+        // Otherwise (or if sharing failed): a link you tap to save or open the file.
+        const url = URL.createObjectURL(file);
+        $('#sheet-card').innerHTML = `<h3>Your spreadsheet is ready</h3>
+          <p class="small">${esc(r.name)} · ${plural(r.count, 'transaction')}${r.gaps ? ' · some statements missing, see the Check sheet' : ''}</p>
+          <p class="small muted">Tap the button to save or open it. On iPad or iPhone it opens a preview: tap the share icon there to email it or save it to Files.</p>
+          <div class="btns"><button class="iconbtn" data-act="close-sheet">Close</button><a class="primary btnlink" href="${url}" download="${esc(r.name)}">Save the file</a></div>`;
         return;
       }
       case 'backup': {
