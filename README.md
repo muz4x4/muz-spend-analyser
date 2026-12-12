@@ -13,10 +13,12 @@ On iPhone or iPad, open the link in Safari, then choose Share → **Add to Home 
 - A quarterly statement replaces interim transactions for the same dates and keeps your edits.
 - Two-level categories (group and category) from a categories file you import, or a basic starter set.
 - Can import a spreadsheet of past transactions with their categories and trips, which is matched to statement transactions.
+- Best guesses instead of blanks: an unknown payee gets a guess from its name (a built-in list of shop words) or from the AI reply, with a confidence. Guesses count in totals and wait in Review for Keep or Change; "Keep all high-confidence" does the sure ones in one tap.
+- Trips found by distance: town names on card purchases are matched offline to a list of Australian places. Spending 100 km or more from home on 2+ days is suggested as a trip (stops in a row are one trip). Nothing is tagged until you say OK. Bills, transfers, regular payees and online shops are never tagged to a trip; fuel, meals and groceries at the destination are, as is the drive there and back.
 - Only flags problems: unknown payees (largest first) and guesses. Small unknown spending on a trip goes to "Trip – other"; items over $300 are flagged.
 - Transactions can be in a category and on a trip at once (for example, fuel on a trip).
 - One-offs count in totals but are left out of averages and charts.
-- Guided setup for new users: passphrase, statements (a standard category set is applied straight away), categories, Review, then backup and budget. A progress card on Overview leads back to it.
+- Guided setup for new users: passphrase, statements (a standard category set is applied straight away), categories, check trips (home and suggested trips), Review, then backup and budget. A progress card on Overview leads back to it.
 - Categories with an AI: the app writes a request (payee names, sample statement text, in or out, how often; optionally rough yearly sizes) that you copy into Claude, ChatGPT or another AI chat yourself. Paste the reply back, check and edit the suggested categories, then apply. Later runs send only unsorted payees. No amounts, dates, balances, account numbers or payments to people are included, and the app itself sends nothing.
 - Share mode (eye button) hides all dollar amounts and shows percentages.
 - Excludes transfers between your own accounts from spending. Detects recurring payments and keeps a log of statements, with gap warnings.
@@ -44,7 +46,8 @@ CSV with the columns `date, account, amount, description, category_id, trip_id`.
 - By default the app opens without the passphrase on the device it was set up on ("lock off"). The data key is then also wrapped by a non-extractable device key kept in the browser's storage, so the device lock screen is the protection. Anyone who can use the unlocked device can open the app. Turn the passphrase lock back on in Settings → Security (with optional auto-lock).
 - Encryption at rest protects stored files and backups taken off the device without the passphrase. It does not protect against malware or a keylogger on an unlocked device.
 - If you forget your passphrase, the data cannot be recovered. Export encrypted backups from Settings.
-- Not encrypted: the accountant spreadsheet and the exported categories file. "Search the web" sends a payee name to Google; "Sort with AI" copies payee names (no amounts, dates or account numbers) to the clipboard for you to paste.
+- Not encrypted: the accountant spreadsheet and the exported categories file. "Search the web" sends a payee name to Google; "Sort with AI" copies payee names (no amounts, dates or account numbers) to the clipboard for you to paste. The request asks the AI to search the web for unknown payees; that search is done by the AI service you paste it into, not by this app.
+- Trips are found on the device: town names on card purchases are matched to a bundled list of Australian places (no location services, no network).
 
 ## Disclaimer
 
@@ -53,3 +56,5 @@ A personal project by muz4x4, provided as-is with no warranty. It is not financi
 ## Licence
 
 MIT. See [LICENSE](LICENSE). Includes [pdf.js](https://github.com/mozilla/pdf.js) (Apache 2.0, see `vendor/pdfjs/LICENSE`).
+
+`data/places.txt` (Australian place names and locations, used offline to find trips) is from [GeoNames](https://www.geonames.org), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Filtered and simplified.
