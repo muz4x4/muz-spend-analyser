@@ -4,19 +4,28 @@
 
 export const HELP = [
   ['setup', 'Setting up (step by step)', `
-<p>A new app opens on <b>Set up</b>: six steps, one at a time. You can stop and come back; the card at the top of Overview takes you back. Already set up? Skip this.</p>
+<p>A new app starts with a welcome screen, then <b>Set up</b>: six or seven steps, one at a time. You can stop and come back; the card at the top of Overview takes you back. Already set up? Skip this.</p>
 <ol>
-<li><b>Passphrase.</b> Choose one and write it down. You need it to restore a backup; it cannot be recovered.</li>
+<li><b>Passphrase.</b> Choose one, write it down, tick <b>I've written it down</b> and tap <b>Continue to step 2</b>. You need it to restore a backup; it cannot be recovered. If Safari offers a <b>Strong Password</b>, it's saved in the Passwords app under muz4x4.github.io; tap <b>Other Options → Choose My Own Password</b> to type your own instead.</li>
 <li><b>Bank statements.</b> Download PDFs for each account from your bank (quarterly, plus an interim one for recent weeks), then tap <b>Choose PDFs</b> and pick them all. A standard set of categories is used straight away, so totals show at once.</li>
+<li><b>What do you need?</b> Turn on <b>Trips</b> and the <b>Spreadsheet for your accountant</b> if you want them. Both start off. Change them any time in <b>Settings → Features</b>.</li>
 <li><b>Categories.</b> Pick one way to start. Most people should let an AI suggest them:</li>
 </ol>
-<figure><img src="help/setup-steps.png" alt="Step 3 with the three choices; Let an AI suggest them is highlighted" loading="lazy" width="585" height="1000"><figcaption>Step 3. The AI choice builds categories that fit your household or business.</figcaption></figure>
-<ol start="4">
-<li><b>Check your trips.</b> The app guesses your home from where you spend most often and lists trips it found. Tap <b>That's right</b> or <b>Change</b> for home, then <b>OK</b>, <b>Change</b> or <b>Not a trip</b> for each trip. See <b>Trips</b> below.</li>
+<figure><img src="help/setup-steps.png" alt="The categories step with the three choices; Let an AI suggest them is highlighted" loading="lazy" width="716" height="1456"><figcaption>The categories step. The AI choice builds categories that fit your household or business.</figcaption></figure>
+<ol start="5">
+<li><b>Check your trips</b> (only if Trips is on). The app guesses your home from where you spend most often and lists trips it found. Tap <b>That's right</b> or <b>Change</b> for home, then <b>OK</b>, <b>Change</b> or <b>Not a trip</b> for each trip. See <b>Trips</b> below.</li>
 <li><b>Sort what's left</b> in <b>Review</b>: payees with no category, and best guesses to keep or change. The step shows the % sorted. Tap <b>Done for now</b> whenever you like.</li>
 <li><b>Finish.</b> Make a backup, and set a budget if you want one.</li>
 </ol>
-<p>See <b>Categories with an AI</b> below for step 3 in detail.</p>`],
+<p>See <b>Categories with an AI</b> below for step 4 in detail.</p>`],
+
+  ['features', 'Features: turning parts on or off', `
+<p><b>Settings → Features</b> turns optional parts of the app on or off. Turning one off only hides it; nothing is deleted, and turning it back on brings it all back.</p>
+<ul>
+<li><b>Trips:</b> the Trips tab, trip tags, suggested trips and the With trips / No trips switch on Overview.</li>
+<li><b>Spreadsheet for your accountant:</b> the Excel file in Settings → Data.</li>
+</ul>
+<p>If you used the app before these switches existed, the ones you were using are on.</p>`],
 
   ['security', 'Is my data safe?', `
 <p><b>Short answer:</b> your bank data stays on this device, encrypted, and the app never sends it anywhere.</p>
@@ -83,7 +92,7 @@ export const HELP = [
 </ul>`],
 
   ['ai', 'Categories with an AI (Claude, ChatGPT…)', `
-<p>An AI chat can design categories for you and sort most payees in a few minutes. Open it from setup step 3, from <b>Review → Sort with AI</b>, or from <b>Settings → Your categories</b>.</p>
+<p>An AI chat can design categories for you and sort most payees in a few minutes. Open it from the setup categories step, from <b>Review → Sort with AI</b>, or from <b>Settings → Your categories</b>.</p>
 <ol>
 <li>Describe your situation in a sentence or two (household, business, pets, cars).</li>
 <li>Tap <b>Copy request</b>, open Claude, ChatGPT or another AI chat, paste and send.</li>
