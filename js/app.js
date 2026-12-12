@@ -9,7 +9,7 @@ import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
 import { HELP } from './help.js';
 
-export const VERSION = '0.7.0';
+export const VERSION = '0.7.1';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
