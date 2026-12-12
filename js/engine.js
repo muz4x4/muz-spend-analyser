@@ -340,7 +340,9 @@ function aliasInterimPayees(txns) {
 
 /**
  * opts.locate(txns): give card purchases t._loc (place and km from home), for trips by distance.
- * opts.trip: { far, near } km. opts.guess(t): a best guess { cat, conf } from the payee's name.
+ * opts.trip: { far, near } km. opts.guess(t, biz): a best guess { cat, conf } from the payee's name.
+ * opts.biz: account numbers kept as business accounts. Their transactions use only Business categories
+ * (groups named "Business…"), and their payee choices are kept apart (key "biz:" + payee).
  */
 export function analyse(state, cfg, opts = {}) {
   const txns = state.txns;
@@ -352,6 +354,11 @@ export function analyse(state, cfg, opts = {}) {
   }
   if (opts.locate) opts.locate(txns); else for (const t of txns) t._loc = null;
   aliasInterimPayees(txns);
+  const bizAcct = opts.biz || new Set();
+  for (const t of txns) {
+    t._book = bizAcct.has(t.acct) ? 'biz' : 'home';
+    t._okey = t._book === 'biz' ? 'biz:' + t._d.mkey : t._d.mkey;
+  }
   const matched = matchLabels(txns, state.labels);
   if (!cfg) {
     for (const t of txns) Object.assign(t, { _cat: t.cents < 0 ? UNCAT : OTHER_IN, _src: 'none', _trip: null, _oneoff: false, _flag: null });
@@ -379,38 +386,48 @@ export function analyse(state, cfg, opts = {}) {
 
   // Your "Always for" texts: contains-matches, longest (most specific) first.
   const matches = (state.matches || []).filter(m => m.text && C.has(m.cat)).map(m => ({ ...m, T: norm(m.text) })).sort((a, b) => b.T.length - a.T.length);
+  // With business accounts, each side uses its own categories: Business groups for business accounts, the rest for household.
+  const BIZ = /^business/i;
+  const fits = (id, t) => {
+    const c = C.get(id);
+    if (!c) return false;
+    if (!bizAcct.size || c.cls === 'transfer' || id === UNCAT || id === OTHER_IN) return true;
+    return BIZ.test(c.group) === (t._book === 'biz');
+  };
   for (const t of txns) {
     const amount = t.cents / 100, month = +t.date.slice(5, 7);
     const l = t._label;
     const dir = t.cents < 0 ? 'o' : 'i';
+    const ok = id => fits(id, t);
     let mt;
-    const ov = overrides[t._d.mkey] || (t._d.mkey0 && overrides[t._d.mkey0]);
+    const pre = t._book === 'biz' ? 'biz:' : '';
+    const ov = overrides[pre + t._d.mkey] || (t._d.mkey0 && overrides[pre + t._d.mkey0]);
     let cat = null, src = null;
     t._why = null; t._conf = null;
     if (t.cat && C.has(t.cat)) { cat = t.cat; src = 'manual'; }
-    else if (ov && C.has(ov.cat) && (ov.sign || 'o') === (t.cents < 0 ? 'o' : 'i') && !(ov.cat === UNCAT && l && C.has(l.cat) && l.cat !== UNCAT)) { cat = ov.cat; src = ov.cat === UNCAT ? 'confirmed' : 'override'; }
-    else if (l && C.has(l.cat) && l.cat !== UNCAT) { cat = l.cat; src = 'history'; }
-    else if ((mt = matches.find(m => (m.sign || 'o') === dir && (t._P.includes(m.T) || t._F.includes(m.T))))) { cat = mt.cat; src = 'match'; }
+    else if (ov && C.has(ov.cat) && (ov.sign || 'o') === dir && !(ov.cat === UNCAT && l && ok(l.cat) && l.cat !== UNCAT)) { cat = ov.cat; src = ov.cat === UNCAT ? 'confirmed' : 'override'; }
+    else if (l && ok(l.cat) && l.cat !== UNCAT) { cat = l.cat; src = 'history'; }
+    else if ((mt = matches.find(m => (m.sign || 'o') === dir && ok(m.cat) && (t._P.includes(m.T) || t._F.includes(m.T))))) { cat = mt.cat; src = 'match'; }
     else {
       for (const r of cfg.rules) {
-        if (!(r.re.test(t._P) || r.re.test(t._F))) continue;
+        if (!ok(r.category_id) || !(r.re.test(t._P) || r.re.test(t._F))) continue;
         if (r.cond && !r.cond({ amount, month })) continue;
         cat = r.category_id; src = r.cond ? 'rule-cond' : 'rule';
         break;
       }
       if (!cat) {
-        const lc = learned.get(`${t._d.mkey}|${t.cents < 0 ? 'o' : 'i'}`);
-        if (lc) { cat = lc; src = 'learned'; }
+        const lc = learned.get(`${t._d.mkey}|${dir}`);
+        if (lc && ok(lc)) { cat = lc; src = 'learned'; }
       }
       if (!cat) {
-        const g = guesses[t._d.mkey];
-        if (g && C.has(g.cat) && (g.sign || 'o') === dir) { cat = g.cat; src = 'guess'; t._why = 'ai'; t._conf = g.conf || 'medium'; }
+        const g = guesses[t._okey];
+        if (g && ok(g.cat) && (g.sign || 'o') === dir) { cat = g.cat; src = 'guess'; t._why = 'ai'; t._conf = g.conf || 'medium'; }
       }
       if (!cat && opts.guess) {
-        const g = opts.guess(t);
-        if (g && C.has(g.cat)) { cat = g.cat; src = 'guess'; t._why = 'name'; t._conf = g.conf || 'medium'; }
+        const g = opts.guess(t, t._book === 'biz');
+        if (g && ok(g.cat)) { cat = g.cat; src = 'guess'; t._why = 'name'; t._conf = g.conf || 'medium'; }
       }
-      if (!cat && t.cents < 0 && cfg.fallback && (cfg.fallback.re.test(t._P) || cfg.fallback.re.test(t._F))) { cat = cfg.fallback.cat; src = 'guess'; t._why = 'name'; t._conf = 'medium'; }
+      if (!cat && t.cents < 0 && cfg.fallback && ok(cfg.fallback.cat) && (cfg.fallback.re.test(t._P) || cfg.fallback.re.test(t._F))) { cat = cfg.fallback.cat; src = 'guess'; t._why = 'name'; t._conf = 'medium'; }
       if (!cat) { cat = t.cents < 0 ? UNCAT : OTHER_IN; src = 'none'; }
     }
     t._cat = cat;
@@ -429,7 +446,8 @@ export function analyse(state, cfg, opts = {}) {
   const TRAVEL = /travel|holiday|accommodation|trip|camping|caravan/i;
   for (const t of txns) {
     t._tripSrc = null;
-    if (opts.trips === false) { t._trip = null; continue; } // Trips turned off: your trips are kept but not applied
+    if (opts.trips === false) { t._trip = null; continue; }
+    if (t._book === 'biz' && t.trip === undefined) { t._trip = null; continue; } // business accounts are never tagged to trips automatically // Trips turned off: your trips are kept but not applied
     if (t.trip !== undefined) { t._trip = t.trip || null; t._tripSrc = 'manual'; continue; }
     if (t._label) { t._trip = t._label.trip || null; t._tripSrc = 'history'; continue; }
     t._trip = null;
@@ -481,6 +499,22 @@ export function analyse(state, cfg, opts = {}) {
     t._class = c ? c.cls : 'living';
     t._group = c ? c.group : 'Other';
   }
+  // Money between business and household accounts: owner drawings (business to you) and owner funds in (you to the business).
+  if (bizAcct.size) {
+    const open = new Map();
+    for (const t of txns) {
+      t._owner = null;
+      if (t._class === 'transfer') { const k = Math.abs(t.cents); if (!open.has(k)) open.set(k, []); open.get(k).push(t); }
+    }
+    for (const list of open.values()) {
+      for (const a of list) {
+        if (a._owner || a.cents >= 0) continue;
+        const b = list.find(x => !x._owner && x.cents > 0 && x._book !== a._book && Math.abs(dayNum(x.date) - dayNum(a.date)) <= 3);
+        if (!b) continue;
+        a._owner = b._owner = a._book === 'biz' ? 'draw' : 'in';
+      }
+    }
+  }
   return { matched };
 }
 
@@ -493,7 +527,7 @@ export function reviewQueue(state, flag) {
   const groups = new Map();
   for (const t of state.txns) {
     if (t._flag !== flag) continue;
-    const k = t._d.mkey;
+    const k = t._okey || t._d.mkey;
     if (!groups.has(k)) groups.set(k, { key: k, txns: [], display: t._d.display, kind: t._d.kind, ref: t._d.ref, total: 0 });
     const g = groups.get(k);
     g.txns.push(t);
