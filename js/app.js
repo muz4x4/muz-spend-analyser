@@ -11,7 +11,7 @@ import { HELP } from './help.js';
 import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
 import { makeGuesser } from './guess.js';
 
-export const VERSION = '0.11.5';
+export const VERSION = '0.11.6';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -58,6 +58,21 @@ const skipped = new Set();
 const SEL = { on: false, ids: new Set(), shown: [] }; // multi-select in Transactions
 const RSEL = new Set(); // payee keys selected in Review
 const ROPEN = new Set(); // Review cards with the transaction list opened or closed by you
+// Transaction details under a payee when checking guesses or AI suggestions: open payees, and those showing all.
+const DET = new Set(), DET_ALL = new Set();
+const txFor = key => S.txns.filter(t => t._okey === key).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.seq - a.seq));
+function detList(key) {
+  const list = txFor(key);
+  const shown = DET_ALL.has(key) ? list : list.slice(0, 10);
+  const sum = list.reduce((a, t) => a + t.cents, 0);
+  return `<div class="detl">${list.length > 1 ? `<div class="muted small">${plural(list.length, 'transaction')} · ${fdy(list[list.length - 1].date)} – ${fdy(list[0].date)}${share ? '' : ` · total ${sum > 0 ? '+' : ''}${money(Math.abs(sum))}`}</div>` : ''}
+    ${shown.map(t => `<div class="rtx-b detrow" data-tx="${esc(t.id)}"><div class="rtx-1"><span>${fdy(t.pdate || t.date)}</span><b class="${t.cents > 0 ? 'in' : ''}">${share ? '•••' : (t.cents > 0 ? '+' : '') + money(Math.abs(t.cents), 2)}</b></div>
+      <div class="rtx-2">${t.type ? `${esc(t.type)} · ` : ''}${esc((t.lines || []).join(' / ') || t._d.display)}</div>
+      <div class="rtx-3">${esc(S.accounts[t.acct]?.nick || maskAcct(t.acct))}${t._trip ? ` <span class="tag trip">${esc(tripName(t._trip))}</span>` : ''}${t.note ? ` · ${esc(t.note)}` : ''}</div></div>`).join('') || '<div class="muted small">No transactions.</div>'}
+    ${list.length > shown.length ? `<button class="linkbtn small" data-act="det-all" data-k="${esc(key)}">Show all ${list.length}</button>` : ''}</div>`;
+}
+const aiPay = k => { const n = txFor(k).length; return `<div class="pay" data-detk="${esc(k)}"><span>${esc(k)}${n ? `<br>${detBtn(k, n)}` : ''}</span><button class="linkbtn small" data-act="aip-move" data-k="${esc(k)}">Move</button>${DET.has(k) ? detList(k) : ''}</div>`; };
+const detBtn = (key, n) => `<button class="linkbtn small detb" data-act="det" data-k="${esc(key)}" aria-expanded="${DET.has(key)}">${DET.has(key) ? 'Hide' : 'Show'} ${plural(n, 'transaction')}</button>`;
 const TSEL = new Set(); // transaction ids ticked in Review (for trips)
 const ALW = new Map(); // edited "Always for" text per payee: key|sign -> { text, also }
 let NC_CB = null; // what to do with a category made with "New category"
@@ -1258,7 +1273,7 @@ function guessCard(g) {
   const hi = g.filter(x => x.conf === 'high');
   return `<div class="card" id="guesses"><h2>Check these guesses (${g.length})</h2><div class="sub">Best guesses from the payee's name${g.some(x => x.why === 'ai') ? ' or from the AI' : ''}. They count in your totals now. Tap <b>Keep</b> when right, or <b>Change</b>.</div>
     ${hi.length ? `<button class="primary sm" data-act="guess-hi">Keep all high-confidence (${hi.length})</button>` : ''}
-    <table style="margin-top:8px"><tbody>${g.slice(0, 80).map((grp, i) => `<tr data-g="${i}"><td>${esc(grp.display)}<div style="margin-top:3px">${chip(grp.cat)} <span class="conf ${grp.conf}">${CONF[grp.conf] || 'Maybe'}${grp.why === 'ai' ? ' · AI' : ''}</span></div><div class="muted small">${plural(grp.txns.length, 'transaction')} · ${fdy(grp.txns[0].date)}${isPersonPay(grp.txns[0]) ? '' : ` · ${webLink(grp.display, grp.txns[0]._d.town, 'sm')}`}</div>
+    <table style="margin-top:8px"><tbody>${g.slice(0, 80).map((grp, i) => `<tr data-g="${i}"><td>${esc(grp.display)}<div style="margin-top:3px">${chip(grp.cat)} <span class="conf ${grp.conf}">${CONF[grp.conf] || 'Maybe'}${grp.why === 'ai' ? ' · AI' : ''}</span></div><div class="muted small">${detBtn(grp.key, txFor(grp.key).length)} · ${fdy(grp.txns[0].date)}${isPersonPay(grp.txns[0]) ? '' : ` · ${webLink(grp.display, grp.txns[0]._d.town, 'sm')}`}</div><div data-detk="${esc(grp.key)}">${DET.has(grp.key) ? detList(grp.key) : ''}</div>
       <div class="gbtns"><button class="iconbtn" data-act="guess-ok">${icon('check')}Keep</button><button class="iconbtn" data-act="guess-change">Change</button></div></td><td class="n">${grp.total < 0 ? '+' : ''}${money(Math.abs(grp.total))}</td></tr>`).join('')}</tbody></table>
     ${g.length > 80 ? `<p class="muted small">${g.length - 80} more after these.</p>` : ''}</div>`;
 }
@@ -2100,8 +2115,8 @@ function vAI() {
     <p class="small muted">Tap a name to rename it, the coloured label to change its type, a category to see its payees, and <b>Move</b> to put a payee somewhere else. Nothing changes until you tap <b>Apply</b>.</p>
     ${groups.map(g => `<div class="pgrp"><div class="pg-head"><button class="nameb" data-act="aip-rg" data-g="${esc(g)}"><b>${esc(g)}</b></button></div>
       ${P.cats.map((c, i) => (c.g !== g ? '' : `<details class="pcat"><summary><button class="nameb" data-act="aip-rc" data-i="${i}">${esc(c.n)}</button>${tchip(c, i)}<span class="cnt">${plural(c.keys.length, 'payee')}</span><button class="xbtn" data-act="aip-del" data-i="${i}" aria-label="Delete category">${icon('close')}</button></summary>
-        ${c.keys.length ? c.keys.map(k => `<div class="pay"><span>${esc(k)}</span><button class="linkbtn small" data-act="aip-move" data-k="${esc(k)}">Move</button></div>`).join('') : '<div class="small muted pay">No payees yet.</div>'}</details>`)).join('')}</div>`).join('')}
-    ${P.unplaced.length ? `<details class="pcat unpl"><summary><b>Left for Review</b><span class="cnt">${plural(P.unplaced.length, 'payee')}</span></summary>${P.unplaced.map(k => `<div class="pay"><span>${esc(k)}</span><button class="linkbtn small" data-act="aip-move" data-k="${esc(k)}">Move</button></div>`).join('')}</details>` : ''}
+        ${c.keys.length ? c.keys.map(k => aiPay(k)).join('') : '<div class="small muted pay">No payees yet.</div>'}</details>`)).join('')}</div>`).join('')}
+    ${P.unplaced.length ? `<details class="pcat unpl"><summary><b>Left for Review</b><span class="cnt">${plural(P.unplaced.length, 'payee')}</span></summary>${P.unplaced.map(k => aiPay(k)).join('')}</details>` : ''}
     <div class="sbtns" style="margin-top:14px"><button class="iconbtn" data-act="ai-reset">Start over</button><button class="primary" data-act="ai-apply">Apply</button></div>
     ${P.mode === 'replace' ? '<p class="small muted">Apply replaces the standard categories with these. Choices you made yourself are kept.</p>' : ''}</div></div>` : ''}`;
 }
@@ -3026,6 +3041,17 @@ document.addEventListener('click', async e => {
         await persist(); refresh(); toast(`Joined into one trip: ${esc(keep.name)}, ${fdy(keep.start)} – ${fdy(keep.end)}.`, 5000); return;
       }
       case 'join-no': (S.settings.notJoins ||= []).push(A.joins[+el.closest('[data-jn]').dataset.jn].key); await persist(); refresh(); return;
+      case 'det': case 'det-all': {
+        const k = el.dataset.k;
+        if (act === 'det-all') DET_ALL.add(k); else if (DET.has(k)) DET.delete(k); else DET.add(k);
+        const host = el.closest('[data-detk]') || document.querySelector(`[data-detk="${CSS.escape(k)}"]`);
+        if (!host) { render(); return; }
+        host.querySelector(':scope > .detl')?.remove();
+        if (DET.has(k)) host.insertAdjacentHTML('beforeend', detList(k));
+        const b = document.querySelector(`.detb[data-k="${CSS.escape(k)}"]`);
+        if (b) { const n = txFor(k).length; b.textContent = `${DET.has(k) ? 'Hide' : 'Show'} ${plural(n, 'transaction')}`; b.setAttribute('aria-expanded', DET.has(k)); }
+        return;
+      }
       case 'cat-rename': {
         const f = findCat(el.dataset.id);
         if (!f) { toast('Built-in category: rename it in your categories file.'); return; }
