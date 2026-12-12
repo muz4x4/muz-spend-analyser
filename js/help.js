@@ -106,7 +106,7 @@ export const HELP = [
 </ol>
 <figure><img src="help/ai-preview.png" alt="Suggested categories with a type label and a Move link highlighted" loading="lazy" width="585" height="870"><figcaption>× deletes a category; its payees go to Review.</figcaption></figure>
 <ul>
-<li><b>Types:</b> essential (needed), discretionary (optional), income, capital (savings, super, tax, loan principal; not spending). Budget and the essentials figures use them.</li>
+<li><b>Types:</b> essential (needed), discretionary (optional), income, capital (savings, super, tax, loan principal; not spending). Budget and the essentials figures use them. You can change essential or discretionary later (see <b>Essential or discretionary</b>).</li>
 <li><b>What is sent:</b> payee names, sample statement text, in or out, and how often. Optional rough yearly sizes. No exact amounts, dates, balances or account numbers; payments to and from people are left out. You do the copying, so nothing leaves the app by itself.</li>
 <li>Choices you made yourself are never overwritten.</li>
 <li>Later, after new statements, run it again: it sends only payees still unsorted and uses your categories.</li>
@@ -141,6 +141,18 @@ export const HELP = [
 <li>Tap <b>Save budget</b> to turn on tracking.</li>
 </ol>
 <p>The <b>Ideas</b> list suggests where savings are most likely.</p>`],
+
+  ['flex', 'Essential or discretionary', `
+<p>Each household spending category counts as <b>essential</b> (needed, such as groceries and power) or <b>discretionary</b> (optional, such as dining out). Budget uses this: essentials stay at their average when you lower your target, and discretionary categories shrink first. The Essentials and Discretionary totals on Overview use it too.</p>
+<ul>
+<li><b>To see or change one category:</b> Settings → Your categories, open a group and tap the tag next to the category. It switches between essential and discretionary.</li>
+<li>You can also tap <b>change</b> under the name on a category's page (tap a category on Overview), or tap the tag on a line in Budget.</li>
+<li><b>A whole group:</b> in Settings → Your categories, open the group and tap <b>Make all in this group: essential</b> or <b>discretionary</b>.</li>
+<li><b>Discretionary · not set</b> means the category hasn't been given a type yet. Budget treats it as discretionary. Overview shows its total on a separate “Not set” line. Tap the tag to set it.</li>
+<li>A change applies at once to all your past figures and to Budget. Amounts you set yourself in Budget stay as they are.</li>
+<li>Business categories, income, capital and transfers have no tag: they aren't household spending.</li>
+<li>Spending on a trip always counts as discretionary.</li>
+</ul>`],
 
   ['tracking', 'Tracking against the budget', `
 <ul>

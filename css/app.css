@@ -507,3 +507,7 @@ body.no-trips #tabs [data-go="trips"], body.no-trips .rtx-bar, body.no-trips .rt
 .tag.biz { color: var(--s6); background: color-mix(in srgb, var(--s6) 13%, transparent); }
 .bizaccts { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 10px; }
 body.book-biz .home-only, body.book-biz .trip-only { display: none !important; }
+button.kind { border: 0; cursor: pointer; font-family: inherit; line-height: 1.5; }
+.kind.unset { background: transparent; border: 1px dashed currentColor; }
+.countsas { font-size: 13.5px; color: var(--ink2); margin: -4px 0 12px; }
+.countsas b { color: var(--ink); text-transform: capitalize; }
