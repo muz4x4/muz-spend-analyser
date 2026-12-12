@@ -4,7 +4,7 @@
 
 export const HELP = [
   ['setup', 'Setting up (step by step)', `
-<p>A new app opens on <b>Set up</b>: five steps, one at a time. You can stop and come back; the card at the top of Overview takes you back. Already set up? Skip this.</p>
+<p>A new app opens on <b>Set up</b>: six steps, one at a time. You can stop and come back; the card at the top of Overview takes you back. Already set up? Skip this.</p>
 <ol>
 <li><b>Passphrase.</b> Choose one and write it down. You need it to restore a backup; it cannot be recovered.</li>
 <li><b>Bank statements.</b> Download PDFs for each account from your bank (quarterly, plus an interim one for recent weeks), then tap <b>Choose PDFs</b> and pick them all. A standard set of categories is used straight away, so totals show at once.</li>
@@ -12,7 +12,8 @@ export const HELP = [
 </ol>
 <figure><img src="help/setup-steps.png" alt="Step 3 with the three choices; Let an AI suggest them is highlighted" loading="lazy" width="585" height="1000"><figcaption>Step 3. The AI choice builds categories that fit your household or business.</figcaption></figure>
 <ol start="4">
-<li><b>Sort what's left</b> in <b>Review</b>. The step shows the % sorted. Tap <b>Done for now</b> whenever you like.</li>
+<li><b>Check your trips.</b> The app guesses your home from where you spend most often and lists trips it found. Tap <b>That's right</b> or <b>Change</b> for home, then <b>OK</b>, <b>Change</b> or <b>Not a trip</b> for each trip. See <b>Trips</b> below.</li>
+<li><b>Sort what's left</b> in <b>Review</b>: payees with no category, and best guesses to keep or change. The step shows the % sorted. Tap <b>Done for now</b> whenever you like.</li>
 <li><b>Finish.</b> Make a backup, and set a budget if you want one.</li>
 </ol>
 <p>See <b>Categories with an AI</b> below for step 3 in detail.</p>`],
@@ -73,7 +74,12 @@ export const HELP = [
 <ul>
 <li><b>Skip for now</b> hides a payee until next time. <b>Leave uncategorised</b> stops asking.</li>
 <li>Untick <b>Always for …</b> to change only these transactions, not the payee.</li>
-<li>Guesses (mostly cafes) are listed separately: tap <b>Change</b> if one is wrong.</li>
+</ul>
+<p><b>Check these guesses.</b> When a payee isn't known, the app makes a best guess from its name (a word like <i>Bakery</i>, <i>Tyres</i> or <i>Caltex</i>), or uses the AI's answer. Guesses count in your totals straight away, marked <b>Likely</b>, <b>Maybe</b> or <b>Unsure</b> (and <b>AI</b> if the AI made it).</p>
+<ul>
+<li><b>Keep</b> makes it your choice for that payee. <b>Change</b> picks another category.</li>
+<li><b>Keep all high-confidence</b> keeps every <b>Likely</b> AI guess in one tap. Check the others one by one.</li>
+<li>The red number on the tab counts payees to sort plus guesses to check.</li>
 </ul>`],
 
   ['ai', 'Categories with an AI (Claude, ChatGPT…)', `
@@ -86,6 +92,7 @@ export const HELP = [
 <ol start="3">
 <li>Copy the AI's whole reply, paste it into the app and tap <b>Check suggestions</b>.</li>
 <li>Check the list. Nothing changes until you tap <b>Apply</b>.</li>
+<li>The AI's answers become <b>best guesses</b>: they count straight away and wait in <b>Review → Check these guesses</b> for you to keep or change. Tap <b>Keep all high-confidence</b> for the ones the AI was sure of.</li>
 </ol>
 <figure><img src="help/ai-preview.png" alt="Suggested categories with a type label and a Move link highlighted" loading="lazy" width="585" height="870"><figcaption>× deletes a category; its payees go to Review.</figcaption></figure>
 <ul>
@@ -94,6 +101,7 @@ export const HELP = [
 <li>Choices you made yourself are never overwritten.</li>
 <li>Later, after new statements, run it again: it sends only payees still unsorted and uses your categories.</li>
 <li>If the AI changes payee names, those lines are skipped. Ask it to keep the PAYEE KEY exactly.</li>
+<li>The request asks the AI to search the web for payees it doesn't recognise and to say how sure it is (high, medium or low). Claude and ChatGPT can search the web when it's turned on in the chat. The search is done by the AI, not by this app.</li>
 </ul>`],
 
   ['overview', 'Overview and category pages', `
@@ -137,8 +145,13 @@ export const HELP = [
   ['trips', 'Trips', `
 <ul>
 <li>A trip tags spending to a holiday or trip without changing its category, so trip fuel still counts in Fuel.</li>
-<li><b>Trips → + Add a trip</b>: give it a name and first and last day. Card spending between those dates is tagged, apart from home suburbs and bills.</li>
-<li><b>Possible new trips</b> suggests runs of days spent away from your usual places.</li>
+<li><b>Trips are found from where you spent.</b> Most card purchases show a town. The app looks it up in a built-in list of Australian places (on the device, no internet) and works out how far it is from home.</li>
+<li><b>Home:</b> guessed from where you spend most often. Check it on the Trips tab (<b>That's right</b> or <b>Change</b>). Add <b>another usual place</b>, such as a holiday house or where you work, so spending there isn't a trip.</li>
+<li><b>Possible trips:</b> card spending 100 km or more from home on 2 or more days. Stops in a row are one trip unless you spent near home in between. Tap <b>OK</b> to add it, <b>Change</b> to fix the name or dates, or <b>Not a trip</b>. Nothing is tagged until you say OK. Change the distance and days under <b>A trip is → Change</b>.</li>
+<li><b>What's tagged</b> on the trip dates: card spending 100 km or more from home, such as fuel, meals and groceries there; on the first and last day, spending 30 km or more away (the drive there and back); and bookings with no town, like flights or campsites.</li>
+<li><b>What's left out:</b> phone, internet and other bills, BPAY, direct debits, transfers, payees you pay most months, spending near home, and online shops (they show their head-office city, not where you were).</li>
+<li><b>Trips → + Add a trip</b>: give it a name and first and last day.</li>
+<li>The list of places is from <b>GeoNames</b> (geonames.org), licensed CC BY 4.0.</li>
 <li><b>A stack at once:</b> in <b>Transactions</b>, pick the dates (<b>Dates…</b>), tap <b>Select several</b>, then <b>Select all shown</b>, untick any that don't belong and tap <b>Trip…</b>. Choose a trip, or <b>New trip…</b> (its dates are filled in from your selection). Use this for things the dates miss, like bookings paid weeks before or spending from another account.</li>
 <li>Use <b>With trips / No trips / Trips only</b> on Overview to see their effect.</li>
 </ul>`],
@@ -195,6 +208,8 @@ export const HELP = [
 <li><b>Spreadsheet doesn't open:</b> after <b>Download Excel file</b>, tap <b>Open</b> in the panel that appears.</li>
 <li><b>A regular payment shows as stopped:</b> load the latest interim statement.</li>
 <li><b>Totals look low:</b> check the Statements tab for gaps and load the missing statements.</li>
+<li><b>A trip is found that wasn't a trip</b> (or home is wrong): check <b>Trips → Home</b>, add another usual place, or tap <b>Not a trip</b>.</li>
+<li><b>A trip purchase isn't tagged:</b> some statements cut the town off. Tap the transaction and choose the trip, or use <b>Select several → Trip…</b>.</li>
 <li><b>Wrong category everywhere for one payee:</b> tap one of its transactions, choose the right category and keep <b>Always</b> ticked.</li>
 <li><b>Data gone after a reset or new device:</b> restore from your backup.</li>
 </ul>`],
