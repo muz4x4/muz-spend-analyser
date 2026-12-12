@@ -9,7 +9,7 @@ import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
 import { HELP } from './help.js';
 
-export const VERSION = '0.7.0';
+export const VERSION = '0.7.1';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -1438,7 +1438,7 @@ function vSetup() {
       <div class="sbtns"><button class="iconbtn" data-act="backup">Make a backup</button><button class="iconbtn" data-go="budget">Set a budget</button></div>
       <div class="sbtns"><button class="primary" data-act="su-finish">Finish setup</button></div>`,
   };
-  return `<div class="pagehead"><span class="gi" style="--c:var(--accent)">${icon('spark')}</span><div><h1>Set up</h1><div class="muted small">Five steps. You can stop and come back any time.</div></div></div>
+  return `<div class="pagehead"><span class="gi" style="--c:var(--accent)">${icon('spark')}</span><div><h1>Set up</h1><div class="muted small">Five steps. You can stop and come back any time. <button class="linkbtn" data-act="help-open" data-h="security">Is my data safe?</button></div></div></div>
   <div class="steps">${st.map(s => `<div class="sstep${s.ok ? ' ok' : ''}${s.n === cur ? ' cur' : ''}">
     <div class="sn">${s.ok ? icon('check') : s.n}</div>
     <div class="sb"><div class="st">${esc(s.t)}${s.ok && s.n === 3 ? ` <span class="muted small">· ${su.cats === 'ai' ? 'AI suggestions' : su.cats === 'file' ? 'your file' : 'standard set'} <button class="linkbtn" data-act="su-cats-again">change</button></span>` : ''}${s.ok && s.n === 2 && s.n !== cur ? ` <span class="muted small">· ${plural(S.statements.length, 'statement')} <button class="linkbtn" data-act="pick">add more</button></span>` : ''}</div>
@@ -2284,21 +2284,14 @@ document.addEventListener('click', async e => {
         let r;
         try { r = xpBuild(); } catch (err) { console.error(err); toast('Could not make the spreadsheet: ' + esc(err.message), 10000); return; }
         if (!r.count) { toast('No transactions for that account and period. Pick another year or account.', 6000); return; }
-        // Show the result first; sharing then starts from its own tap (iPad is strict about that).
+        // Show the result first; opening then starts from its own tap (iPad is strict about that).
         XPFILE = new File([r.bytes], r.name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         if (XPURL) URL.revokeObjectURL(XPURL);
         XPURL = URL.createObjectURL(XPFILE);
-        const canShare = !!(navigator.share && navigator.canShare?.({ files: [XPFILE] }));
         $('#sheet-card').innerHTML = `<h3>Your spreadsheet is ready</h3>
           <p class="small">${esc(r.name)} · ${plural(r.count, 'transaction')}${r.gaps ? ' · <b>some statements missing</b>, see the Check sheet' : ''}</p>
-          <p class="small muted">${canShare ? '<b>Share</b> opens the iPad share sheet: choose Mail to send it, or Save to Files. ' : ''}<b>Open</b> shows the file; use its share icon to email or save it.</p>
-          <div class="btns"><button class="iconbtn" data-act="close-sheet">Close</button><a class="iconbtn btnlink" href="${XPURL}" download="${esc(r.name)}" target="_blank" rel="noopener">Open</a>${canShare ? '<button class="primary" data-act="xp-share">Share…</button>' : ''}</div>`;
-        return;
-      }
-      case 'xp-share': {
-        if (!XPFILE) return;
-        try { await navigator.share({ files: [XPFILE], title: XPFILE.name }); closeSheet(); toast('Spreadsheet sent.', 4000); }
-        catch (err) { if (err.name !== 'AbortError') toast(`Sharing didn't work (${esc(err.name)}). Tap Open instead.`, 8000); else toast('Share cancelled. If no share sheet appeared, tap Open instead.', 6000); }
+          <p class="small muted">Tap <b>Open</b>. The file opens in Numbers or a preview; use its share icon to email it to your accountant or save it to Files.</p>
+          <div class="btns"><button class="iconbtn" data-act="close-sheet">Close</button><a class="primary btnlink" href="${XPURL}" download="${esc(r.name)}" target="_blank" rel="noopener">Open</a></div>`;
         return;
       }
       case 'backup': {

@@ -17,6 +17,27 @@ export const HELP = [
 </ol>
 <p>See <b>Categories with an AI</b> below for step 3 in detail.</p>`],
 
+  ['security', 'Is my data safe?', `
+<p><b>Short answer:</b> your bank data stays on this device, encrypted, and the app never sends it anywhere.</p>
+<ul>
+<li><b>Stays on this device.</b> Statements are read inside the app on your iPhone or iPad. There is no server, account or cloud copy; the developer can't see your data.</li>
+<li><b>PDFs aren't kept.</b> Only the transactions are saved. You can delete the PDFs after loading them.</li>
+<li><b>Nothing is sent over the internet.</b> The only internet use is the app downloading its own updates. Your data is never part of that, and the app's security settings block it from contacting any other website.</li>
+<li><b>Works offline.</b> Once installed, it runs in flight mode; updates arrive next time you're online.</li>
+<li><b>Encrypted on the device.</b> AES-256, the standard banks use, built into Safari. The key is protected by your passphrase.</li>
+<li><b>Backups are encrypted</b> with the passphrase you choose. Without it a backup file is unreadable, even to the developer. Lost passphrase = lost backup.</li>
+<li><b>Open code.</b> The source is public on GitHub, so anyone can check these claims.</li>
+</ul>
+<p><b>What it can't protect against</b></p>
+<ul>
+<li><b>Someone using your unlocked device.</b> By default the app opens without the passphrase and relies on your lock screen. For more protection: <b>Settings → Security</b>, turn off <b>Open without passphrase on this device</b>.</li>
+<li><b>Files you save yourself.</b> The accountant spreadsheet and the categories file are <i>not</i> encrypted. Send them only to people you trust, and delete copies you don't need.</li>
+<li><b>What you choose to share.</b> <b>Search the web</b> sends a payee's name to Google. <b>Sort with AI</b> puts payee names (no amounts, dates or account numbers) on your clipboard for you to paste into an AI chat.</li>
+<li><b>A weak passphrase.</b> Use four or more random words.</li>
+<li><b>A hacked or virus-infected device.</b> No app can fully protect against that; keep iOS up to date.</li>
+</ul>
+<p><b>Share mode</b> (the eye button) hides dollar amounts, for showing the screen to someone.</p>`],
+
   ['start', 'Installing on iPhone or iPad', `
 <ol>
 <li>Open the app in <b>Safari</b>, tap <b>Share → Add to Home Screen</b>, and from then on open it from that icon.</li>
@@ -131,7 +152,8 @@ export const HELP = [
 <li><b>Settings → Data → Spreadsheet for your accountant → Create</b>.</li>
 <li>Pick the account and a financial year (1 July – 30 June), or <b>Dates…</b>.</li>
 <li>Read any warnings about missing statements or uncategorised items, and fix them first if you can.</li>
-<li>Tap <b>Download Excel file</b>, then <b>Share…</b> and choose <b>Mail</b> or <b>Save to Files</b>. If no share sheet appears, tap <b>Open</b> and use the share icon there.</li>
+<li>Tap <b>Download Excel file</b>, then <b>Open</b>. Use the share icon in Numbers (or the preview) to email it or save it to Files.</li>
+<li>The spreadsheet is not encrypted: send it only to your accountant.</li>
 </ol>
 <ul>
 <li><b>Summary</b> has totals by category (income, expenses, capital, transfers). They are formulas, so if your accountant moves a row the totals follow.</li>
@@ -156,14 +178,6 @@ export const HELP = [
 </ol>
 <p>The backup holds everything: transactions, categories file, spreadsheet, choices and budget. It can't be opened without your passphrase.</p>`],
 
-  ['security', 'Privacy and security', `
-<ul>
-<li>Everything stays on this device. The app makes no network requests. The only exceptions are <b>Search the web</b> and the text you choose to copy into an AI chat.</li>
-<li>Stored data is encrypted. By default the app opens without the passphrase on this device and relies on the device lock screen.</li>
-<li>To ask for the passphrase every time: <b>Settings → Security</b>, turn off <b>Open without passphrase on this device</b>. Touch ID / Face ID and auto-lock then become available.</li>
-<li><b>Share mode</b> (the eye button) hides dollar amounts and shows percentages, for showing the screen to someone.</li>
-</ul>`],
-
   ['update', 'Updating the app', `
 <ol>
 <li>New versions load by themselves. To get one straight away, close the app fully (swipe it away) and open it again, twice.</li>
@@ -174,7 +188,7 @@ export const HELP = [
 <ul>
 <li><b>"The numbers don't add up" for a statement:</b> the PDF couldn't be read reliably. Try downloading it again; if it still fails, send a screenshot.</li>
 <li><b>A feature described here is missing:</b> the app hasn't updated yet. Close and reopen it twice.</li>
-<li><b>Spreadsheet doesn't download:</b> after <b>Download Excel file</b>, use <b>Share…</b>; if that does nothing, use <b>Open</b>.</li>
+<li><b>Spreadsheet doesn't open:</b> after <b>Download Excel file</b>, tap <b>Open</b> in the panel that appears.</li>
 <li><b>A regular payment shows as stopped:</b> load the latest interim statement.</li>
 <li><b>Totals look low:</b> check the Statements tab for gaps and load the missing statements.</li>
 <li><b>Wrong category everywhere for one payee:</b> tap one of its transactions, choose the right category and keep <b>Always</b> ticked.</li>
