@@ -3,7 +3,7 @@
 const VERSION = '0.4.1';
 const CACHE = 'muz-spend-' + VERSION;
 const ASSETS = [
-  './', 'index.html', 'css/app.css', 'js/app.js', 'js/store.js', 'js/parser.js', 'js/engine.js', 'js/merchants.js', 'js/icons.js',
+  './', 'index.html', 'css/app.css', 'js/app.js', 'js/store.js', 'js/parser.js', 'js/engine.js', 'js/merchants.js', 'js/icons.js', 'js/xlsx.js',
   'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
