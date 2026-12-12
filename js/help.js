@@ -144,10 +144,11 @@ export const HELP = [
 </ol>
 <p>The <b>Ideas</b> list suggests where savings are most likely.</p>`],
 
-  ['budcard', 'Budget this month (quick check on Overview)', `
-<p>Once a budget is saved, the first card on <b>Overview</b> shows how this month is going, so you can decide before you spend.</p>
+  ['budcard', 'Budget check (how this month is going)', `
+<p>Once a budget is saved, a <b>Budget check</b> bar sits at the top of <b>Overview</b>: discretionary % used and whether you're under or over pace. Tap it to open the full Budget check, so you can decide before you spend.</p>
 <ul>
 <li><b>Discretionary</b> and <b>Whole budget</b> (essentials included) at the top, then each discretionary category. The ones you usually use most often are at the top, so the order stays about the same each month.</li>
+<li><b>Too many categories?</b> Tap <b>×</b> on a category to hide it from Budget check (<b>Undo</b> appears for a few seconds). It stays in your budget and in the totals. To show it again: tap <b>N hidden · show</b> at the bottom of Budget check, or open the category's page (tap it on Overview) and tap <b>show</b> next to “Hidden from Budget check”.</li>
 <li><b>% used</b> = spent so far ÷ the month's budget. The bar turns red past 100%.</li>
 <li><b>Under or over pace</b> compares what you've spent with where you'd be by now at an even pace through the month. The small mark on each bar is that point. Regular bills count on their due dates, so a bill early in the month doesn't make you look over.</li>
 <li>Green: on or under pace. Amber: over pace but still within the month's budget. Red: over the month's budget.</li>

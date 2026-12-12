@@ -540,3 +540,19 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; app
 .dblrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--grid); font-size: 14px; }
 .dblrow input { margin-top: 3px; }
 .searchbox .ic { z-index: 1; pointer-events: none; }
+/* Budget check: slim button on Overview, hide (×) on each category */
+.bslim { display: grid; grid-template-columns: minmax(0, 1fr) auto 14px; gap: 2px 10px; align-items: center; width: 100%; text-align: left; border: 0; font: inherit; color: inherit; background: var(--surface); box-shadow: var(--shadow); border-radius: var(--r-sm); padding: 10px 14px 12px; margin: 0 0 12px; cursor: pointer; }
+.bslim .nm { font-weight: 700; font-size: 15px; }
+.bslim small { display: block; font-weight: 400; font-size: 12px; color: var(--ink2); }
+.bslim .pc { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bslim .chev { width: 14px; height: 14px; color: var(--ink3); }
+.bslim .bar { grid-column: 1 / -1; position: relative; height: 6px; border-radius: 3px; background: var(--grid); margin-top: 4px; }
+.bslim .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--good); }
+.bslim.ahead .bar i { background: var(--warn); } .bslim.ahead .pc small { color: var(--warn); }
+.bslim.over .bar i { background: var(--bad); } .bslim.over .pc, .bslim.over .pc small { color: var(--bad); }
+.bslim.ok .pc small { color: var(--good); }
+.bqwrap { display: flex; align-items: stretch; border-bottom: 1px solid var(--grid); }
+.bqwrap .bq { border-bottom: 0; flex: 1; min-width: 0; }
+.bqx { flex: none; width: 36px; border: 0; background: transparent; color: var(--ink3); font: 600 20px/1 var(--font); cursor: pointer; }
+.bqx:hover { color: var(--bad); }
+.bchid { margin-top: 10px; }
