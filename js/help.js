@@ -8,7 +8,7 @@ export const HELP = [
 <ol>
 <li><b>Passphrase.</b> Choose one, write it down, tick <b>I've written it down</b> and tap <b>Continue to step 2</b>. You need it to restore a backup; it cannot be recovered. If Safari offers a <b>Strong Password</b>, it's saved in the Passwords app under muz4x4.github.io; tap <b>Other Options → Choose My Own Password</b> to type your own instead.</li>
 <li><b>Bank statements.</b> Download PDFs for each account from your bank (quarterly, plus an interim one for recent weeks), then tap <b>Choose PDFs</b> and pick them all. A standard set of categories is used straight away, so totals show at once.</li>
-<li><b>What do you need?</b> Turn on <b>Trips</b> and the <b>Spreadsheet for your accountant</b> if you want them. Both start off. Change them any time in <b>Settings → Features</b>.</li>
+<li><b>What do you need?</b> Turn on <b>Trips</b>, the <b>Spreadsheet for your accountant</b> and <b>Business accounts</b> if you want them. All start off. Change them any time in <b>Settings → Features</b>.</li>
 <li><b>Categories.</b> Pick one way to start. Most people should let an AI suggest them:</li>
 </ol>
 <figure><img src="help/setup-steps.png" alt="The categories step with the three choices; Let an AI suggest them is highlighted" loading="lazy" width="716" height="1456"><figcaption>The categories step. The AI choice builds categories that fit your household or business.</figcaption></figure>
@@ -24,6 +24,7 @@ export const HELP = [
 <ul>
 <li><b>Trips:</b> the Trips tab, trip tags, suggested trips and the With trips / No trips switch on Overview.</li>
 <li><b>Spreadsheet for your accountant:</b> the Excel file in Settings → Data.</li>
+<li><b>Business accounts:</b> keeps a business's accounts apart from the household (see <b>Business accounts</b>).</li>
 </ul>
 <p>If you used the app before these switches existed, the ones you were using are on.</p>`],
 
@@ -194,6 +195,20 @@ export const HELP = [
 <li><b>Your payee choices</b>: payees you set with "Always" or with an AI. Tap × to remove one.</li>
 <li><b>Your "Always for" texts</b>: shortened texts that cover every payee containing them, like "AMPOL". Tap × to remove one; its payees go back to how they were.</li>
 <li>Which wins: your edit to one transaction, then payee choices, then the spreadsheet, then "Always for" texts (the longest, most specific first), then the file's rules.</li>
+</ul>`],
+
+  ['business', 'Business accounts', `
+<p>For a business with its own bank accounts (for example a sole trader). Turn on <b>Settings → Features → Business accounts</b>, then switch on each account that belongs to the business.</p>
+<ul>
+<li><b>Own categories:</b> business accounts use only categories in groups whose names start with <b>Business</b>. A standard set (sales, supplies, vehicle, phone, software, fees…) is added when you mark the first account; rename or add more in Settings → Your categories. Household accounts never use them.</li>
+<li><b>Kept apart:</b> business spending and income are left out of household spending, <b>Budget</b> and month tracking.</li>
+<li><b>Household / Business</b> switch at the top of Overview and Transactions shows one side at a time.</li>
+<li><b>Payee choices are kept apart:</b> Officeworks can be Office supplies for the business and Stationery at home. Review marks business payees with a <b>Business</b> tag and suggests business categories.</li>
+<li><b>Owner drawings</b> (business to you) and <b>Owner funds in</b> (you to the business) are found from matching transfers between the two sides. They are shown on Overview, tagged in Transactions, and named in the accountant spreadsheet. They aren't spending or income.</li>
+<li>Business accounts are never tagged to trips automatically.</li>
+<li>Money into a business account gets a best guess of your sales category, to check in Review.</li>
+<li>The accountant spreadsheet starts on the business account.</li>
+<li>With Sort with AI, business payees are sent as <b>biz:NAME</b> so the AI puts them in Business groups.</li>
 </ul>`],
 
   ['backup', 'Backups', `

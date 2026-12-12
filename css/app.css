@@ -503,3 +503,7 @@ body.no-trips #tabs [data-go="trips"], body.no-trips .rtx-bar, body.no-trips .rt
 .gate-body .primary:disabled { opacity: .45; }
 .gate-body input[type="checkbox"] { width: auto; margin: 0; flex: none; }
 .nolig { font-feature-settings: "calt" 0, "liga" 0; font-variant-ligatures: none; }
+/* v0.11.1: business accounts */
+.tag.biz { color: var(--s6); background: color-mix(in srgb, var(--s6) 13%, transparent); }
+.bizaccts { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 10px; }
+body.book-biz .home-only, body.book-biz .trip-only { display: none !important; }
