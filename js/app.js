@@ -8,7 +8,7 @@ import { DEFAULT_CONFIG } from './merchants.js';
 import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
 
-export const VERSION = '0.5.2';
+export const VERSION = '0.5.3';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -1588,6 +1588,7 @@ function findCat(id) {
 
 // ---------------------------------------------------------------- spreadsheet for the accountant
 const XP = { acct: '', range: '', from: '', to: '' };
+let XPFILE = null, XPURL = '';
 const CLASS_LABEL = { income: 'Income', living: 'Expense', capital: 'Capital & tax', transfer: 'Transfer between own accounts' };
 const CLASS_ORDER = ['income', 'living', 'capital', 'transfer'];
 const fyLong = e => `FY ${e - 1}–${String(e).slice(2)}`;
@@ -2002,19 +2003,21 @@ document.addEventListener('click', async e => {
         let r;
         try { r = xpBuild(); } catch (err) { console.error(err); toast('Could not make the spreadsheet: ' + esc(err.message), 10000); return; }
         if (!r.count) { toast('No transactions for that account and period. Pick another year or account.', 6000); return; }
-        const done = `Spreadsheet ready: ${plural(r.count, 'transaction')}${r.gaps ? ' · some statements missing, see the Check sheet' : ''}.`;
-        const file = new File([r.bytes], r.name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-        // iPhone/iPad: the share sheet (Mail, Save to Files). Must run straight from the tap.
-        if (navigator.share && navigator.canShare?.({ files: [file] })) {
-          try { await navigator.share({ files: [file] }); closeSheet(); toast(done, 6000); return; }
-          catch (err) { if (err.name === 'AbortError') return; console.warn('share failed', err); }
-        }
-        // Otherwise (or if sharing failed): a link you tap to save or open the file.
-        const url = URL.createObjectURL(file);
+        // Show the result first; sharing then starts from its own tap (iPad is strict about that).
+        XPFILE = new File([r.bytes], r.name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        if (XPURL) URL.revokeObjectURL(XPURL);
+        XPURL = URL.createObjectURL(XPFILE);
+        const canShare = !!(navigator.share && navigator.canShare?.({ files: [XPFILE] }));
         $('#sheet-card').innerHTML = `<h3>Your spreadsheet is ready</h3>
-          <p class="small">${esc(r.name)} · ${plural(r.count, 'transaction')}${r.gaps ? ' · some statements missing, see the Check sheet' : ''}</p>
-          <p class="small muted">Tap the button to save or open it. On iPad or iPhone it opens a preview: tap the share icon there to email it or save it to Files.</p>
-          <div class="btns"><button class="iconbtn" data-act="close-sheet">Close</button><a class="primary btnlink" href="${url}" download="${esc(r.name)}">Save the file</a></div>`;
+          <p class="small">${esc(r.name)} · ${plural(r.count, 'transaction')}${r.gaps ? ' · <b>some statements missing</b>, see the Check sheet' : ''}</p>
+          <p class="small muted">${canShare ? '<b>Share</b> opens the iPad share sheet: choose Mail to send it, or Save to Files. ' : ''}<b>Open</b> shows the file; use its share icon to email or save it.</p>
+          <div class="btns"><button class="iconbtn" data-act="close-sheet">Close</button><a class="iconbtn btnlink" href="${XPURL}" download="${esc(r.name)}" target="_blank" rel="noopener">Open</a>${canShare ? '<button class="primary" data-act="xp-share">Share…</button>' : ''}</div>`;
+        return;
+      }
+      case 'xp-share': {
+        if (!XPFILE) return;
+        try { await navigator.share({ files: [XPFILE], title: XPFILE.name }); closeSheet(); toast('Spreadsheet sent.', 4000); }
+        catch (err) { if (err.name !== 'AbortError') toast(`Sharing didn't work (${esc(err.name)}). Tap Open instead.`, 8000); else toast('Share cancelled. If no share sheet appeared, tap Open instead.', 6000); }
         return;
       }
       case 'backup': {
