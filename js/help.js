@@ -51,7 +51,7 @@ export const HELP = [
 <p><b>Share mode</b> (the eye button) hides dollar amounts, for showing the screen to someone.</p>`],
 
   ['demo', 'Demo: showing the app to someone', `
-<p>Want to show a friend how it works without showing your own figures? Tap <b>Show a demo</b> in Settings, or <b>Demo</b> at the top of Help. People trying the app can also tap <b>See a demo first</b> on the welcome screen.</p>
+<p>Want to show a friend how it works without showing your own figures? Tap the orange <b>Demo</b> button at the top of the screen. People trying the app can also tap <b>See a demo first</b> on the welcome screen.</p>
 <ul>
 <li>The demo is a made-up household: about three months of transactions, the standard categories, a budget and a few payees to sort in Review.</li>
 <li>An orange <b>DEMO</b> bar sits at the top of every screen, and the app's colour changes to orange, so it's always obvious.</li>
