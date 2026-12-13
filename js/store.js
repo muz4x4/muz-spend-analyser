@@ -54,13 +54,23 @@ async function prfKey(prfOutput) {
   return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: enc.encode('muz-spend-analyser'), info: enc.encode('data-key-wrap') },
     base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
-async function seal(key, bytes) {
+// Data is gzip-compressed before encryption when the browser can (CompressionStream: Safari 16.4+,
+// Chrome 80+, Firefox 113+). Compress-then-encrypt is safe here: nothing an outsider controls is
+// mixed in and no one observes sizes interactively. Older stored data has no z flag and opens as-is.
+const canZip = typeof CompressionStream === 'function' && typeof DecompressionStream === 'function';
+const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+async function seal(key, bytes, zip = false) {
+  const z = zip && canZip;
+  if (z) bytes = await pipe(bytes, new CompressionStream('gzip'));
   const iv = rand(12);
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes);
-  return { iv: b64(iv), ct: b64(ct) };
+  return z ? { iv: b64(iv), ct: b64(ct), z: 1 } : { iv: b64(iv), ct: b64(ct) };
 }
 async function open(key, box) {
-  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, key, unb64(box.ct)));
+  const bytes = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, key, unb64(box.ct)));
+  if (!box.z) return bytes;
+  if (!canZip) throw new Error('This browser is too old to open compressed data. Update iOS/Safari and try again.');
+  return pipe(bytes, new DecompressionStream('gzip'));
 }
 const importData = raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
 
@@ -106,7 +116,7 @@ export async function load() {
   return JSON.parse(dec.decode(await open(dataKey, box)));
 }
 export async function save(state) {
-  const box = await seal(dataKey, enc.encode(JSON.stringify(state)));
+  const box = await seal(dataKey, enc.encode(JSON.stringify(state)), true);
   await put('data', box);
 }
 
@@ -201,7 +211,7 @@ export async function unlockWithDevice() {
 export async function exportBackup(state, pass) {
   const salt = rand(16);
   const key = await passKey(pass, salt);
-  const box = await seal(key, enc.encode(JSON.stringify(state)));
+  const box = await seal(key, enc.encode(JSON.stringify(state)), true);
   return JSON.stringify({ app: 'muz-spend-analyser', kind: 'encrypted-backup', v: 1, created: new Date().toISOString(), salt: b64(salt), iter: ITER, ...box });
 }
 export async function importBackup(text, pass) {

@@ -575,3 +575,19 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; app
 .bqe { flex: none; width: 36px; border: 0; background: transparent; cursor: pointer; color: var(--accent); display: flex; align-items: center; justify-content: center; }
 .bqe svg { width: 17px; height: 17px; }
 .bqe:hover { color: var(--accent); opacity: .8; }
+.txnote { margin-top: 4px; font-size: 12.5px; font-weight: 400; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.txnote b { font-weight: 650; font-style: normal; }
+@media (min-width: 700px) { .txnote { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } }
+.csvform { display: grid; gap: 8px; margin: 8px 0; }
+.csvform label:not(.chk) { display: grid; gap: 3px; font-size: 13px; color: var(--ink2); }
+.csvform select { width: 100%; }
+.csvprev td:nth-child(2) { font-weight: 450; font-size: 13px; }
+.csvacct { display: grid; gap: 4px; margin: 8px 0; }
+#csva-new { display: grid; gap: 6px; }
+#csva-new[hidden] { display: none; }
+.note.ok { background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--ink); }
+.aicta.rec { border: 2px solid var(--accent); }
+.smallcard { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.smallcard .sbtns { margin: 0; }
+.q .usual { color: var(--ink2); margin-top: 2px; }
+.q .simrow { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0 2px; color: var(--ink2); }

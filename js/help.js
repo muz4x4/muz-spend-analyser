@@ -35,9 +35,10 @@ export const HELP = [
 <li><b>PDFs aren't kept.</b> Only the transactions are saved. You can delete the PDFs after loading them.</li>
 <li><b>Nothing is sent over the internet.</b> The only internet use is the app downloading its own updates. Your data is never part of that, and the app's security settings block it from contacting any other website.</li>
 <li><b>Works offline.</b> Once installed, it runs in flight mode; updates arrive next time you're online.</li>
-<li><b>Encrypted on the device.</b> AES-256, the standard banks use, built into Safari. The key is protected by your passphrase.</li>
+<li><b>Encrypted on the device.</b> AES-256, the standard banks use, built into Safari. The key is protected by your passphrase. Data is compressed before it's encrypted, so years of transactions take little space.</li>
 <li><b>Backups are encrypted</b> with the passphrase you choose. Without it a backup file is unreadable, even to the developer. Lost passphrase = lost backup.</li>
 <li><b>Open code.</b> The source is public on GitHub, so anyone can check these claims.</li>
+<li><b>Why does Safari mention muz4x4.github.io?</b> That's this app's web address: it's hosted free on GitHub Pages. When Safari offers to save your passphrase “for muz4x4.github.io”, it means this app. Nothing is sent to GitHub. Saving it is fine: it's kept encrypted in the Passwords app and can fill in with Face ID. Anyone who can unlock your phone could look it up there, so decide what suits your household, and write it down as well.</li>
 </ul>
 <p><b>What it can't protect against</b></p>
 <ul>
@@ -59,7 +60,7 @@ export const HELP = [
   ['statements', 'Loading statements', `
 <ol>
 <li>In ING online banking, download statement PDFs for each account: quarterly ones, and an interim one for recent weeks.</li>
-<li>Go to the <b>Statements</b> tab and tap <b>Choose PDFs</b>. Pick several at once, in any order.</li>
+<li>Go to the <b>Statements</b> tab and tap <b>Choose files</b>. Pick several at once, in any order: PDFs and CSV files can be mixed.</li>
 <li>Each one is checked against its running balance. If the numbers don't add up it is rejected rather than loaded wrongly.</li>
 </ol>
 <ul>
@@ -72,6 +73,19 @@ export const HELP = [
 <li>The Statements tab warns about gaps between statements.</li>
 </ul>`],
 
+  ['csv', 'CSV files (ING history and other banks)', `
+<p>Most banks let you download your transactions as a <b>CSV</b> file in online banking (usually on the website, not the phone app: look for <b>Export</b> or <b>Download</b> on an account's transaction list).</p>
+<ul>
+<li><b>ING:</b> ING doesn't make CSV statements, but its transaction download (Date, Description, Credit, Debit, Balance) can hold years of history in one file. The app recognises it automatically and reads it into the same form as the PDFs, so your payee choices still apply.</li>
+<li><b>Which account?</b> CSV files usually don't say, so you choose the account the first time (for ING, the same account as its PDFs). The next file with the same columns has it ticked for you.</li>
+<li><b>Other banks:</b> the first time, a <b>Set up this CSV</b> screen shows the columns. Choose which holds the date, description, amount (or money out and money in) and balance, and check the preview: spending shows without a +, money in with a +. If spending shows as +, tick <b>flip signs</b>. The layout is remembered for files that look the same.</li>
+<li><b>PDF statements win.</b> They're the bank's official record. Rows on dates a PDF already covers for that account are skipped, and a PDF loaded later replaces CSV rows for its dates, keeping your categories, trips and notes.</li>
+<li><b>Overlapping downloads are fine.</b> A row already loaded from an earlier file isn't added again.</li>
+<li><b>Balance check:</b> when the file has a balance column, every row is checked against it, as with PDFs. If they don't add up, you're asked before anything is loaded. Without a balance column the app can't prove nothing is missing; the Statements tab shows it as <i>not verified</i>.</li>
+<li><b>Wrong account?</b> If an ING file doesn't line up with that account's PDF transactions on the same dates, nothing is added and you're told.</li>
+<li>Large files are fine: 9,000+ transactions load in a few seconds.</li>
+</ul>`],
+
   ['review', 'Review: giving payees a category', `
 <p>Review lists payees the app doesn't know yet, biggest first. The red number on the tab is how many are left.</p>
 <ol>
@@ -82,9 +96,18 @@ export const HELP = [
 </ol>
 <p><b>The transactions</b> are listed on each card. Tap one to see everything about it: full statement text, account, <b>Search the web</b>, and to add a <b>note</b>, a <b>trip</b> or mark it a <b>one-off</b>. To put several on a trip, tick them (or <b>Select all</b>) and tap <b>Trip for … ticked</b>.</p>
 <p><b>Cover more with one choice:</b> tap the text after <b>Always for</b> (the ✎) and shorten it, e.g. <b>AMPOL</b> instead of <b>AMPOL TARINGA</b>. You'll see how many transactions and payees it matches before you save. Payees you sorted yourself are kept unless you tick <b>Also change ones I chose before</b>. The same box is in a transaction's details when you tick <b>Always</b>.</p>
-<p>Lots left? <b>Sort with AI</b> at the top sends the unsorted payees to an AI chat (see <b>Categories with an AI</b>).</p>
+<p><b>Getting through a long list quickly</b> (a first setup often has 100–200 payees):</p>
+<ol>
+<li><b>Share a household file first.</b> If someone in your household already uses the app, import their categories file (they export it from <b>Settings → Categories</b>). Their payee rules sort your matching transactions automatically.</li>
+<li><b>Then Sort with AI.</b> It places most payees in one go; Review only has the leftovers. With 30 or more waiting, Review shows it as recommended.</li>
+<li><b>Keep all high-confidence</b> guesses in one tap, then check the rest.</li>
+<li><b>Watch “Sorted: % of spending”.</b> It counts money, not transactions, and payees are listed biggest first. Once it's over 95%, what's left is small: you can stop, and the rest counts as <i>Uncategorised</i> until you get to it.</li>
+<li><b>Small payees</b> (seen once or twice, under $20 each) can go in <b>One category for all…</b>, or be put aside with <b>Later</b>.</li>
+<li><b>Similar payees</b>, such as the same chain in different towns, get the same category in one tap: untick <b>Same category for … similar payees</b> on the card if they're different.</li>
+<li>Each card says what's usual for that payee, such as <i>Usually about $15 · about weekly</i>, which often tells you what it is without opening the transactions.</li>
+</ol>
 <ul>
-<li><b>Skip for now</b> hides a payee until next time. <b>Leave uncategorised</b> stops asking.</li>
+<li><b>Later</b> puts a payee aside (it stays aside after you close the app). <b>Show them</b> at the bottom of Review brings them back. <b>Leave uncategorised</b> stops asking.</li>
 <li>Untick <b>Always for …</b> to change only these transactions, not the payee.</li>
 <li><b>Check these guesses:</b> not sure what a payee is? Tap <b>Show transactions</b> under it to see each date, amount, the full statement text and the account (the full text often names the business or town). Tap a transaction for all its details, or <b>Search the web</b>.</li>
 </ul>
