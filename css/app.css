@@ -572,3 +572,6 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; app
 .detrow .rtx-1 b.in { color: var(--good); }
 .detrow .rtx-2 { font-size: 12.5px; overflow-wrap: anywhere; }
 .detrow .rtx-3 { font-size: 11.5px; color: var(--ink2); }
+.bqe { flex: none; width: 36px; border: 0; background: transparent; cursor: pointer; color: var(--accent); display: flex; align-items: center; justify-content: center; }
+.bqe svg { width: 17px; height: 17px; }
+.bqe:hover { color: var(--accent); opacity: .8; }

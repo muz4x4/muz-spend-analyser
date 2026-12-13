@@ -123,6 +123,8 @@ export const HELP = [
 <li>Filter by account, and with or without trips.</li>
 <li><b>Living spending</b> leaves out transfers, capital, tax and one-offs, so it shows normal spending.</li>
 <li>Tap any group or category to open its page: a trend chart (Week, Month, Quarter or FY), totals, a financial year × quarter table, top payees and transactions.</li>
+<li>The <b>On trips</b> tile shows only when there's trip spending in the period, and the <b>One-offs</b> tiles only when there are one-offs. Charts show a trip line only when there's trip spending.</li>
+<li>Charts are lines by default. To use bars instead: <b>Settings → Features → Charts</b>. Tap a point (or bar) for its figures. Budget tracking is always a line.</li>
 <li>The back arrow returns to where you were.</li>
 </ul>`],
 
@@ -150,6 +152,7 @@ export const HELP = [
 <ul>
 <li><b>Discretionary</b> and <b>Whole budget</b> (essentials included) at the top, then each discretionary category. The ones you usually use most often are at the top, so the order stays about the same each month.</li>
 <li><b>Too many categories?</b> Tap <b>×</b> on a category to hide it from Budget check (<b>Undo</b> appears for a few seconds). It stays in your budget and in the totals. To show it again: tap <b>N hidden · show</b> at the bottom of Budget check, or open the category's page (tap it on Overview) and tap <b>show</b> next to “Hidden from Budget check”.</li>
+<li><b>Change a budget here:</b> tap <b>✎</b> on a category and type the new monthly amount. Your monthly total goes up or down by the difference; every other category keeps its amount. Leave it blank to go back to the automatic amount. It's the same as setting your own amount on the Budget page, so moving the Budget slider won't change it.</li>
 <li><b>% used</b> = spent so far ÷ the month's budget. The bar turns red past 100%.</li>
 <li><b>Under or over pace</b> compares what you've spent with where you'd be by now at an even pace through the month. The small mark on each bar is that point. Regular bills count on their due dates, so a bill early in the month doesn't make you look over.</li>
 <li>Green: on or under pace. Amber: over pace but still within the month's budget. Red: over the month's budget.</li>

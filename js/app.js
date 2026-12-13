@@ -11,7 +11,7 @@ import { HELP } from './help.js';
 import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
 import { makeGuesser } from './guess.js';
 
-export const VERSION = '0.11.6';
+export const VERSION = '0.11.7';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -346,7 +346,27 @@ function vHelp() {
   <p class="muted small" id="help-none" hidden>Nothing matches. Try another word.</p></div>
   <p class="muted small" style="text-align:center;margin-top:14px">Muz Spend Analyser v${VERSION}</p>`;
 }
-function render() {
+// Redraw a container but leave the element matching keepSel (and its .searchbox) in place,
+// so a search field keeps focus and the iPhone/iPad keyboard stays up while you type.
+function patchAround(root, html, keepSel) {
+  const tpl = document.createElement('div'); tpl.innerHTML = html;
+  const liveIn = root.querySelector(keepSel), newIn = tpl.querySelector(keepSel);
+  let ln = liveIn?.closest('.searchbox') || liveIn, nn = newIn?.closest('.searchbox') || newIn;
+  const depth = (n, top) => { let d = 0; while (n && n !== top) { n = n.parentNode; d++; } return n ? d : -1; };
+  if (!ln || !nn || !root.contains(ln) || depth(ln, root) !== depth(nn, tpl)) { root.innerHTML = html; return; }
+  for (;;) {
+    const lp = ln.parentNode, np = nn.parentNode;
+    for (const c of [...lp.childNodes]) if (c !== ln) c.remove();
+    const kids = [...np.childNodes], at = kids.indexOf(nn);
+    for (const c of kids.slice(0, at)) lp.insertBefore(c, ln);
+    for (const c of kids.slice(at + 1)) lp.appendChild(c);
+    if (lp === root) break;
+    for (const a of [...lp.attributes]) if (!np.hasAttribute(a.name)) lp.removeAttribute(a.name);
+    for (const a of [...np.attributes]) lp.setAttribute(a.name, a.value);
+    ln = lp; nn = np;
+  }
+}
+function render(keep) {
   if (!S) return;
   document.body.classList.toggle('no-trips', !FEAT('trips'));
   // Household and business are kept apart: the other side's money counts as neither spending nor income here.
@@ -358,7 +378,8 @@ function render() {
   const tab = view === 'cat' || view === 'bcheck' ? 'overview' : view;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === tab || (b.dataset.act === 'menu' && ['recurring', 'statements', 'settings', 'help', 'setup', 'ai'].includes(tab))));
   const v = { bcheck: vBcheck, overview: vOverview, review: vReview, tx: vTx, budget: vBudget, cat: vCat, trips: vTrips, recurring: vRecurring, statements: vStatements, settings: vSettings, help: vHelp, setup: vSetup, ai: vAI }[view];
-  $('#view').innerHTML = v();
+  const html = v();
+  if (keep) patchAround($('#view'), html, keep); else $('#view').innerHTML = html;
   for (const k in LQ) if (LQ[k] && document.getElementById(k)) lqApply(k);
   afterRender();
 }
@@ -503,6 +524,11 @@ function vOverview() {
   const ownCard = own.length ? `<div class="card"><h2>Between business and household</h2><div class="sub">Transfers between the business's accounts and yours. Not spending or income.</div>
     <div class="setrow"><div>Owner drawings<div class="d">Business to you</div></div><b>${money(own.filter(t => t._owner === 'draw').reduce((a, t) => a + Math.abs(t.cents), 0), 0)}</b></div>
     <div class="setrow"><div>Owner funds in<div class="d">You to the business</div></div><b>${money(own.filter(t => t._owner === 'in').reduce((a, t) => a + Math.abs(t.cents), 0), 0)}</b></div></div>` : '';
+  const tilesHtml = tripTotal > 0 || oneoffs.length ? `<div class="grid g3">
+    ${tripTotal > 0 ? `<div class="card tile trip-only" style="--c:var(--trip)"><div class="lbl"><span class="dot"></span>On trips</div><div class="val">${share ? pct(tripTotal, total) : money(tripTotal, 0)}</div><div class="delta">${plural(tripIds.size, 'trip')}${share ? '' : ` · ${pct(tripTotal, total)} of spending`}</div></div>` : ''}
+    ${oneoffs.length ? `<div class="card tile" style="--c:var(--s4)"><div class="lbl"><span class="dot"></span>One-offs</div><div class="val">${share ? pct(oneoffTotal, total) : money(oneoffTotal, 0)}</div><div class="delta">${plural(oneoffs.length, 'item')} · not in averages</div></div>
+    <div class="card tile" style="--c:var(--s3)"><div class="lbl"><span class="dot"></span>Total incl. one-offs</div><div class="val">${share ? '' : money(total, 0)}</div><div class="delta">Excludes transfers, super, tax & capital</div></div>` : ''}
+  </div>` : '';
   return `${SU().done ? '' : setupCardSmall()}${doublesNote('ov')}${budSlim()}${filtersBar()}${ownCard}
   ${unknown.length && !share ? `<div class="note"><span>${plural(unknown.length, 'transaction')} (${money(unknown.reduce((s, t) => s - t.cents, 0))}) in this period still need a category.</span><button class="linkbtn" data-go="review">Review now</button></div>` : ''}
   <div class="hero">
@@ -514,20 +540,15 @@ function vOverview() {
       ${change != null && !share ? `<div><b>${change > 0 ? '▲' : '▼'} ${Math.abs(Math.round(change * 100))}%</b><span>vs previous ${months < 1.5 ? 'period' : Math.round(months) + ' months'}</span></div>` : ''}
     </div>
   </div>
-  <div class="grid g3">
-    <div class="card tile trip-only" style="--c:var(--trip)"><div class="lbl"><span class="dot"></span>On trips</div><div class="val">${share ? pct(tripTotal, total) : money(tripTotal, 0)}</div><div class="delta">${plural(tripIds.size, 'trip')}${share ? '' : ` · ${pct(tripTotal, total)} of spending`}</div></div>
-    <div class="card tile" style="--c:var(--s4)"><div class="lbl"><span class="dot"></span>One-offs</div><div class="val">${share ? pct(oneoffTotal, total) : money(oneoffTotal, 0)}</div><div class="delta">${plural(oneoffs.length, 'item')} · not in averages</div></div>
-    <div class="card tile" style="--c:var(--s3)"><div class="lbl"><span class="dot"></span>Total incl. one-offs</div><div class="val">${share ? '' : money(total, 0)}</div><div class="delta">Excludes transfers, super, tax & capital</div></div>
-  </div>
+  ${tilesHtml}
   <div class="grid g2">
     <div class="card"><h2>Spending by group</h2><div class="sub">Tap a group for its categories, trends and totals</div>
       ${groups.map(g => `<div class="catrow" data-open="group" data-id="${esc(g.name)}" style="--c:var(${gColor(g.name)})">
           <span class="gi">${gIcon(g.name)}</span><span class="nm">${esc(g.name)}</span><div class="track"><div class="bar" style="width:${(g.total / maxG * 100).toFixed(1)}%"></div></div>
           <span class="amt">${share ? pct(g.total, total) : `${money(g.total, 0)}<span class="pct">${pct(g.total, total)}</span>`}</span>${icon('chev')}</div>`).join('') || '<p class="muted">No spending in this period.</p>'}
     </div>
-    <div class="card"><h2>${days > 190 ? 'Monthly' : 'Weekly'} spending</h2><div class="sub">At home vs on trips${oneoffTotal ? ', without one-offs' : ''}</div>
+    <div class="card"><h2>${days > 190 ? 'Monthly' : 'Weekly'} spending</h2><div class="sub">${tripTotal > 0 ? 'At home vs on trips' : 'All spending'}${oneoffTotal ? ', without one-offs' : ''}</div>
       ${barChart(regular, from, to, days > 190)}
-      <div class="legend"><span style="--c:var(--home)"><i></i>At home</span><span style="--c:var(--trip)"><i></i>On a trip</span></div>
     </div>
   </div>
   <div class="grid g2">
@@ -629,6 +650,8 @@ function buckets(spend, from, to, gran) {
   return list;
 }
 function drawBars(list, gran, { avg = null, target = null, color = 'var(--home)', trip = true } = {}) {
+  trip = trip && list.some(b => b.trip > 0);
+  const lines = (S.settings.chart || 'lines') === 'lines';
   const sumAll = list.reduce((s, b) => s + b.home + b.trip, 0);
   const W = 520, H = 230, L = share ? 8 : 48, R = 8, T = 12, B = 26;
   const mx = Math.max(1, ...list.map(b => b.home + b.trip), avg || 0, target || 0);
@@ -647,18 +670,32 @@ function drawBars(list, gran, { avg = null, target = null, color = 'var(--home)'
     const x = L + i * bw + (bw - w) / 2;
     const r = Math.min(6, w / 2);
     const tot = b.home + b.trip;
-    if (b.home > 0) s += seg(x, y(b.home), w, y(0) - y(b.home), b.trip > 0 && trip ? 0 : r, color);
-    if (b.trip > 0 && trip) s += seg(x, y(tot), w, y(b.home) - y(tot) - (b.home > 0 ? 2 : 0), r, 'var(--trip)');
+    if (!lines && b.home > 0) s += seg(x, y(b.home), w, y(0) - y(b.home), b.trip > 0 && trip ? 0 : r, color);
+    if (!lines && b.trip > 0 && trip) s += seg(x, y(tot), w, y(b.home) - y(tot) - (b.home > 0 ? 2 : 0), r, 'var(--trip)');
     const lbl = bucketLabel(b.k, gran, i);
     if (i % every === 0) s += `<text x="${x + w / 2}" y="${H - 7}" text-anchor="middle">${lbl}</text>`;
     const val = v => (share ? pct(v, sumAll) + ' of period' : money(v, 0));
     const tip = `${gran === 'week' ? 'Week of ' + fd(b.k) : lbl}: <b>${val(tot)}</b>${b.trip && trip ? `<br>On trips ${val(b.trip)}` : ''}`;
     s += `<rect x="${L + i * bw}" y="${T}" width="${bw}" height="${H - T - B}" fill="transparent" data-tip="${esc(tip)}"/>`;
   });
+  if (lines && list.length) {
+    const cx = i => L + i * bw + bw / 2;
+    const path = f => list.map((b, i) => `${i ? 'L' : 'M'}${cx(i).toFixed(1)},${y(f(b)).toFixed(1)}`).join(' ');
+    const tot = b => b.home + b.trip;
+    s += `<path d="${path(tot)} L${cx(list.length - 1).toFixed(1)},${y(0)} L${cx(0).toFixed(1)},${y(0)} Z" fill="${color}" opacity=".12"/>`;
+    s += `<path d="${path(tot)}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (trip) s += `<path d="${path(b => b.trip)}" fill="none" stroke="var(--trip)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const dot = list.length <= 40;
+    list.forEach((b, i) => {
+      if (dot || list.length === 1) s += `<circle cx="${cx(i).toFixed(1)}" cy="${y(tot(b)).toFixed(1)}" r="3" fill="${color}"/>`;
+      if (trip && b.trip > 0 && dot) s += `<circle cx="${cx(i).toFixed(1)}" cy="${y(b.trip).toFixed(1)}" r="2.5" fill="var(--trip)"/>`;
+    });
+  }
   const line = (v, col, lbl) => (v ? `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-width="2" stroke-dasharray="6 5"/>${share ? '' : `<text x="${W - R}" y="${y(v) - 6}" text-anchor="end" style="fill:${col};font-weight:600">${lbl} ${money(v, 0)}</text>`}` : '');
   s += line(avg, 'var(--ink2)', 'avg');
   s += line(target, 'var(--good)', 'budget');
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spending chart">${s}</svg>`;
+  const legend = `<div class="legend"><span style="--c:${color}"><i></i>${lines ? (trip ? 'All spending' : 'Spending') : (trip ? 'At home' : 'Spending')}</span>${trip ? `<span style="--c:var(--trip)"><i></i>${lines ? 'On trips' : 'On a trip'}</span>` : ''}</div>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spending chart">${s}</svg>${legend}`;
 }
 function barChart(spend, from, to, monthly) {
   return drawBars(buckets(spend, from, to, monthly ? 'month' : 'week'), monthly ? 'month' : 'week');
@@ -727,8 +764,7 @@ function vCat() {
     </div>
     <div class="card"><div class="hrow"><div><h2>Trend</h2><div class="sub">${total !== regTotal ? 'Without one-offs · ' : ''}dashed line = average per ${gran === 'year' ? 'year' : gran}</div></div>
       <div class="seg">${[['week', 'Week'], ['month', 'Month'], ['quarter', 'Quarter'], ['year', 'FY']].map(([v, l]) => `<button class="${gran === v ? 'on' : ''}" data-act="cp-gran" data-v="${v}">${l}</button>`).join('')}</div></div>
-      ${drawBars(bl, gran, { avg, color: `var(${gColor(group)})` })}
-      <div class="legend"><span style="--c:var(${gColor(group)})"><i></i>At home</span><span style="--c:var(--trip)"><i></i>On a trip</span></div></div>
+      ${drawBars(bl, gran, { avg, color: `var(${gColor(group)})` })}</div>
     ${subs}
     <div class="grid g2">
       <div class="card"><h2>By financial year and quarter</h2><div class="sub">All your data · Q1 = Jul–Sep · without one-offs</div>
@@ -768,7 +804,7 @@ function pickCategory({ title = 'Choose a category', current = '', suggest = [],
     $('#picker').classList.remove('hidden');
   });
 }
-function drawPicker() {
+function drawPicker(keep) {
   const { title, current, suggest, extra, all, q } = PK;
   const used = mostUsed(9).filter(id => !suggest.includes(id));
   const order = { living: 0, income: 1, capital: 2, transfer: 3 };
@@ -776,7 +812,7 @@ function drawPicker() {
   for (const c of [...CFG.cats.values()].sort((a, b) => (order[a.cls] ?? 9) - (order[b.cls] ?? 9))) { if (!byG.has(c.group)) byG.set(c.group, []); byG.get(c.group).push(c); }
   const ql = q.trim().toLowerCase();
   const found = ql ? [...CFG.cats.values()].filter(c => (c.name + ' ' + c.group).toLowerCase().includes(ql)) : [];
-  $('#picker-card').innerHTML = `<div class="grab"></div><button class="x" data-act="pick-cancel" aria-label="Close">${icon('close')}</button>
+  const html = `<div class="grab"></div><button class="x" data-act="pick-cancel" aria-label="Close">${icon('close')}</button>
     <h3>${esc(title)}</h3>
     <div class="searchbox">${icon('search')}<input type="search" id="pk-q" placeholder="Search categories" value="${esc(q)}" autocomplete="off"></div>
     ${ql ? `<div class="ctiles">${found.map(c => ctile(c.id, c.id === current ? 'on' : '')).join('')}<button class="ctile more" data-act="pick-new">${icon('plus')}<span>New category “${esc(q.trim())}”</span></button></div>` : `
@@ -784,8 +820,10 @@ function drawPicker() {
     ${suggest.length ? `<h4>Suggested</h4><div class="ctiles">${suggest.map(id => ctile(id, (id === current ? 'on ' : '') + 'sug')).join('')}</div>` : ''}
     <h4>Most used</h4><div class="ctiles">${used.map(id => ctile(id, id === current ? 'on' : '')).join('')}${all ? '' : `<button class="ctile more" data-act="pick-all">${icon('more')}<span>All categories</span></button>`}<button class="ctile more" data-act="pick-new">${icon('plus')}<span>New category</span></button></div>
     ${all ? [...byG.entries()].map(([g, list]) => `<h4 class="gh">${esc(g)}${list[0].cls !== 'living' ? ` · ${esc(list[0].cls)}, not spending` : ''}</h4><div class="ctiles">${list.map(c => ctile(c.id, c.id === current ? 'on' : '')).join('')}</div>`).join('') : ''}`}`;
+  if (keep) return patchAround($('#picker-card'), html, '#pk-q');
+  $('#picker-card').innerHTML = html;
   const inp = $('#pk-q');
-  inp.oninput = () => { PK.q = inp.value; const pos = inp.selectionStart; drawPicker(); const i2 = $('#pk-q'); i2.focus(); i2.setSelectionRange(pos, pos); };
+  inp.oninput = () => { PK.q = inp.value; drawPicker(true); };
 }
 function closePicker(v) {
   $('#picker').classList.add('hidden');
@@ -1104,14 +1142,14 @@ function vBcheck() {
   const row = (key, name, ids, big) => {
     const f = D.fig(ids), o = f.o;
     return `<div class="bqwrap"><button class="bq${big ? ' big' : ''} ${f.st}" data-act="bq-tx" data-k="${esc(key)}"><span class="nm">${esc(name)}<small>${share ? '' : `${money(o.spent, 0)} of ${money(o.month, 0)} · ${f.left >= 0 ? money(f.left, 0) + ' left' : money(-f.left, 0) + ' over'}`}</small></span>
-      <span class="pc">${f.pc}<small>${f.paceTxt}</small></span><span class="bar"><i style="width:${Math.min(100, f.used === Infinity ? 100 : f.used * 100).toFixed(1)}%"></i>${D.current && o.month ? `<em style="left:${Math.min(100, o.expect / o.month * 100).toFixed(1)}%"></em>` : ''}</span></button>${big ? '' : `<button class="bqx" data-act="bc-hide" data-id="${esc(key)}" aria-label="Hide ${esc(name)} from Budget check">×</button>`}</div>`;
+      <span class="pc">${f.pc}<small>${f.paceTxt}</small></span><span class="bar"><i style="width:${Math.min(100, f.used === Infinity ? 100 : f.used * 100).toFixed(1)}%"></i>${D.current && o.month ? `<em style="left:${Math.min(100, o.expect / o.month * 100).toFixed(1)}%"></em>` : ''}</span></button>${big || share ? '' : `<button class="bqe" data-act="bc-amt" data-id="${esc(key)}" aria-label="Change budget for ${esc(name)}">${icon('edit')}</button>`}${big ? '' : `<button class="bqx" data-act="bc-hide" data-id="${esc(key)}" aria-label="Hide ${esc(name)} from Budget check">×</button>`}</div>`;
   };
   const shown = D.flexIds.filter(id => !hid.has(id));
   const hidden = D.flexIds.filter(id => hid.has(id));
   return `${head}<div class="card bqcard"><div class="sub" style="margin-bottom:6px">${MON[+D.mo.slice(5) - 1]} ${D.mo.slice(0, 4)} · ${D.current ? `day ${D.T.asOf} of ${D.T.dim}, as at ${fd(A.last)}` : 'whole month'} · one-offs not counted</div>
     ${row('*flex', 'Discretionary', D.flexIds, true)}
     ${row('*all', 'Whole budget', D.allIds, true)}
-    <div class="sub" style="margin:12px 0 2px">Discretionary categories · tap one for its transactions · × hides it here</div>
+    <div class="sub" style="margin:12px 0 2px">Discretionary categories · tap one for its transactions · ✎ changes its budget · × hides it here</div>
     ${shown.map(id => row(id, lineName(id), [id])).join('') || '<div class="small muted">No categories shown.</div>'}
     ${hidden.length ? `<div class="bchid"><button class="linkbtn" data-act="bc-hidlist">${hidden.length} hidden · ${BC_HID ? 'close' : 'show'}</button>
       ${BC_HID ? hidden.map(id => `<div class="setrow"><div>${esc(lineName(id))}</div><button class="iconbtn" data-act="bc-show" data-id="${esc(id)}">Show</button></div>`).join('') : ''}</div>` : ''}
@@ -2234,6 +2272,7 @@ function tripSettingsCard() {
 function featuresCard(inSetup) {
   return `<div class="card">${inSetup ? '' : '<h2>Features</h2>'}<div class="sub">${inSetup ? 'Turn on the parts you want. You can change these any time in Settings → Features.' : 'Turn parts of the app on or off. Turning one off hides it; nothing is deleted.'}</div>
     ${FEATURES.map(([k, t, d]) => `<div class="setrow"><div>${esc(t)}<div class="d">${esc(d)}</div></div><button class="switch" role="switch" aria-checked="${FEAT(k)}" data-act="feat" data-k="${k}" aria-label="${esc(t)}"></button></div>`).join('')}
+    ${inSetup ? '' : `<div class="setrow"><div>Charts<div class="d">How spending charts are drawn. Budget tracking is always a line.</div></div><div class="seg">${[['lines', 'Lines'], ['bars', 'Bars']].map(([v, l]) => `<button class="${(S.settings.chart || 'lines') === v ? 'on' : ''}" data-act="chart" data-v="${v}">${l}</button>`).join('')}</div></div>`}
     ${bizAccountsHtml()}</div>`;
 }
 function vSettings() {
@@ -2338,10 +2377,10 @@ function toast(html, ms = 2600) {
 function hideToast() { $('#toast').classList.add('hidden'); }
 function openSheet(html) { $('#sheet-card').innerHTML = html; $('#sheet').classList.remove('hidden'); }
 function closeSheet() { TRIP_AFTER = null; $('#sheet').classList.add('hidden'); $('#sheet-card').innerHTML = ''; if (SAVE_RES) { const r = SAVE_RES; SAVE_RES = null; r(false); } }
-function ask({ title, label, type = 'password', confirm = false, note = '', value = '', allowEmpty = false }) {
+function ask({ title, label, type = 'password', confirm = false, note = '', value = '', allowEmpty = false, inputmode = '' }) {
   return new Promise(res => {
     openSheet(`<h3>${esc(title)}</h3>${note ? `<p class="small muted">${note}</p>` : ''}
-      <input type="${type}" id="ask1" placeholder="${esc(label)}" value="${esc(value)}" autocomplete="off">
+      <input type="${type}" id="ask1" placeholder="${esc(label)}" value="${esc(value)}" autocomplete="off"${inputmode ? ` inputmode="${inputmode}"` : ''}${type === 'number' ? ' min="0" step="any"' : ''}>
       ${confirm ? `<input type="${type}" id="ask2" placeholder="Repeat" autocomplete="off">` : ''}
       <div class="err small" id="askerr" style="color:var(--bad)"></div>
       <div class="btns"><button class="iconbtn" id="ask-cancel">Cancel</button><button class="primary" id="ask-ok">OK</button></div>`);
@@ -2660,6 +2699,7 @@ document.addEventListener('click', async e => {
         return;
       case 'lock': return lockNow();
       case 'share': setShare(!share); render(); return;
+      case 'chart': S.settings.chart = el.dataset.v; await persist(); render(); return;
       case 'pick': $('#file').click(); return;
       case 'skip': { const q = el.closest('.q'); skipped.add(A.unknown[+q.dataset.q].key); refresh(); return; }
       case 'unskip': skipped.clear(); refresh(); return;
@@ -2993,6 +3033,26 @@ document.addEventListener('click', async e => {
       }
       case 'bq-back': go(TF.bud?.back || 'bcheck'); return;
       case 'bc-back': go('overview'); return;
+      case 'bc-amt': {
+        // Change one category's monthly budget from Budget check. The monthly total moves by the
+        // difference; every other category keeps its amount.
+        const id = el.dataset.id;
+        const P = budgetPlan(S.budget?.target);
+        const l = P.lines.find(x => x.id === id);
+        const old = l ? l.amt : 0;
+        const v = await ask({ title: lineName(id), label: 'Dollars per month (blank = automatic)', type: 'number', inputmode: 'decimal', value: String(Math.round(old / 100)), note: `Now ${money(old, 0)} a month${l?.set != null ? ' (your amount)' : ' (automatic)'}. Your monthly total changes by the difference; other categories stay the same. Leave blank to go back to automatic.`, allowEmpty: true });
+        if (v === null) return;
+        const n = parseFloat(String(v).replace(/[$,\s]/g, ''));
+        S.budget ||= {}; S.budget.set ||= {};
+        let amt;
+        if (v === '' || isNaN(n) || n < 0) { delete S.budget.set[id]; amt = !l ? 0 : l.flex ? Math.round(l.base * P.k / 100) * 100 : l.base; }
+        else { amt = Math.round(n * 100); S.budget.set[id] = amt; }
+        S.budget.target = Math.max(0, P.target + amt - old);
+        budgetTarget = null;
+        await persist(); render();
+        if (amt !== old) toast(`${esc(lineName(id))}: ${money(amt, 0)} a month. Monthly budget now ${money(S.budget.target, 0)}.`, 4000);
+        return;
+      }
       case 'bc-hidlist': BC_HID = !BC_HID; render(); return;
       case 'bc-hide': case 'bc-show': {
         const id = el.dataset.id, hide = act === 'bc-hide';
@@ -3213,9 +3273,7 @@ document.addEventListener('input', e => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
       TF.q = e.target.value; TF.limit = 150;
-      const pos = e.target.selectionStart;
-      render();
-      const el = document.querySelector('[data-tf="q"]'); el.focus(); el.setSelectionRange(pos, pos);
+      render('[data-tf="q"]');
     }, 250);
   }
 });
