@@ -597,7 +597,14 @@ header.top { flex-wrap: wrap; row-gap: 8px; }
 .brand { min-width: 0; flex: 1 1 0; }
 header.top .sp { display: none; }
 .brand .name { overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 400px) { .hbtn { width: 44px; height: 44px; } .hbtn .ic { width: 23px; height: 23px; } header.top { gap: 6px; } }
+/* v0.12.2: header buttons bigger again; Demo button orange, left of the others; name hidden on phones */
+.hbtn { width: 52px; height: 52px; border-radius: 15px; }
+.hbtn .ic { width: 27px; height: 27px; }
+#demobtn { width: auto; padding: 0 14px; background: #e8590c; color: #fff; font: 700 15px var(--font); letter-spacing: .02em; }
+body.demo #demobtn { display: none; }
+@media (max-width: 600px) { .brand .name { display: none; } #share[aria-pressed="true"] { width: 52px; padding: 0; } #share span { display: none; } }
+@media (max-width: 400px) { .hbtn { width: 48px; height: 48px; border-radius: 14px; } .hbtn .ic { width: 25px; height: 25px; } #demobtn { padding: 0 11px; font-size: 14px; } #share[aria-pressed="true"] { width: 48px; } header.top { gap: 6px; } }
+@media (max-width: 340px) { .hbtn { width: 44px; height: 44px; } #demobtn { padding: 0 9px; font-size: 13px; } #share[aria-pressed="true"] { width: 44px; } header.top { gap: 5px; } }
 /* Demo mode: impossible to miss */
 .demobar { order: -1; flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #e8590c; color: #fff; border-radius: 12px; padding: 8px 8px 8px 14px; font-size: 13.5px; box-shadow: var(--shadow); }
 .demobar.hidden { display: none; }
