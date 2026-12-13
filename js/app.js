@@ -1,5 +1,6 @@
 import * as store from './store.js';
 import { parseStatement } from './parser.js';
+import { parseCSV, readRows, isIngLog, ING_LAYOUT, signature, guessLayout } from './csv.js';
 import {
   analyse, prepareConfig, labelsFromCSV, reviewQueue, findRecurring, suggestTrips, inRollup, spendOf,
   dayNum, isoFromDay, UNCAT, TRIP_OTHER, OTHER_IN, norm,
@@ -11,7 +12,7 @@ import { HELP } from './help.js';
 import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
 import { makeGuesser } from './guess.js';
 
-export const VERSION = '0.11.7';
+export const VERSION = '0.12.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -54,7 +55,8 @@ function webLink(name, town, cls = '') {
   return `<a class="weblink ${cls}" href="https://www.google.com/search?q=${encodeURIComponent(q)}" target="_blank" rel="noopener noreferrer">${icon('search')}<span>Search the web</span></a>`;
 }
 const open = new Set(); // expanded groups on Overview
-const skipped = new Set();
+// Payees put aside with "Later" stay out of Review (saved, so they stay aside after a restart) until you show them again.
+const skipped = { has: k => !!S?.settings.later?.includes(k), get size() { return S?.settings.later?.length || 0; }, add(k) { (S.settings.later ||= []).includes(k) || S.settings.later.push(k); }, clear() { S.settings.later = []; } };
 const SEL = { on: false, ids: new Set(), shown: [] }; // multi-select in Transactions
 const RSEL = new Set(); // payee keys selected in Review
 const ROPEN = new Set(); // Review cards with the transaction list opened or closed by you
@@ -180,7 +182,6 @@ function tripSuggestions() {
     .map(s => ({ ...s, name: `${s.name} ${MON[+s.start.slice(5, 7) - 1]} ${s.start.slice(0, 4)}` }));
 }
 function refresh() {
-  DBL = null;
   const run = () => {
     const geo = placesReady() && homes().length;
     return analyse(S, CFG, { locate: geo ? txns => locate(txns, homes()) : null, trip: geo ? { far: S.settings.trip.km, near: S.settings.trip.near } : null, regular: regularPayees, guess: guesser(), trips: FEAT('trips'), biz: bizSet() });
@@ -254,6 +255,7 @@ function passphraseForm() {
     <p class="small" style="text-align:left">It locks your data on this device and opens your backups. Use a few words you'll remember, like <i>purple kettle mountain</i>.</p>
     <input type="password" id="p1" placeholder="Passphrase (at least 8 characters)" autocomplete="new-password">
     <input type="password" id="p2" placeholder="Repeat passphrase" autocomplete="new-password">
+    <p class="small gate-note" style="text-align:left">Safari may offer to save this for <b class="nolig">muz4x4.github.io</b>. That's this app's web address (it's hosted free on GitHub Pages; nothing is sent to GitHub). Tap <b>Save</b> if you'd like it to fill in with Face ID next time.</p>
     <details class="small gate-note"><summary>iPhone offered a “Strong Password”?</summary>
       <p>Safari may fill in a strong password and save it in the <b>Passwords</b> app under <b class="nolig">muz4x4.github.io</b>. That works: it's saved there and fills in next time. If you'd rather type your own, tap <b>Other Options</b> → <b>Choose My Own Password</b> above the keyboard. Either way, write it down too.</p></details>
     <div class="warn">⚠️ A forgotten passphrase can't be recovered, and your data and backups would be lost. Write it down somewhere safe.</div>
@@ -416,7 +418,7 @@ function setupCard() {
       <span><button class="primary sm" data-act="import-config">Import file</button> ${S.config ? '' : '<button class="iconbtn" data-act="basic-config">Use basic set</button>'}</span></div>
     <div class="setrow"><div><b>2. Transaction spreadsheet</b> (optional, CSV)<div class="d">Gives past transactions exactly the categories and trips you agreed. Columns: date, account, amount, description, category_id, trip_id.${S.labels.length ? ` Loaded: ${plural(S.labels.length, 'row')} ✓` : ''}</div></div>
       <button class="iconbtn" data-act="import-labels">Import CSV</button></div>
-    <div class="setrow"><div><b>3. Bank statements</b><div class="d">Quarterly or interim ING PDFs, any order.${S.statements.length ? ` Loaded: ${plural(S.statements.length, 'statement')} ✓` : ''}</div></div>
+    <div class="setrow"><div><b>3. Bank statements</b><div class="d">ING PDFs (quarterly or interim) or CSV downloads, any order.${S.statements.length ? ` Loaded: ${plural(S.statements.length, 'statement')} ✓` : ''}</div></div>
       <button class="iconbtn" data-go="statements">Add PDFs</button></div>
   </div>`;
 }
@@ -779,7 +781,7 @@ function vCat() {
       <table class="txlist"><tbody>${recent.map(txRow).join('')}</tbody></table></div>`;
 }
 const txRow = t => `<tr class="click${SEL.on && SEL.ids.has(t.id) ? ' sel' : ''}" data-tx="${esc(t.id)}"><td>${SEL.on ? `<span class="tick" aria-hidden="true">${icon('check')}</span>` : ''}${fd(t.pdate)}<div class="small">${t.pdate.slice(0, 4)}</div></td>
-  <td>${esc(t._d.display)}${t._trip ? `<span class="tag trip">${esc(tripName(t._trip))}</span>` : ''}${t._owner ? `<span class="tag">${OWNER[t._owner]}</span>` : ''}${t._oneoff ? '<span class="tag">one-off</span>' : ''}${t._recurring ? `<span class="tag">${t._recurring.toLowerCase()}</span>` : ''}${t._src === 'rule-cond' || t._flag === 'guess' ? '<span class="tag warn">check</span>' : ''}${t.note ? '<span class="tag">note</span>' : ''}<div style="margin-top:4px">${chip(t._cat)}</div></td>
+  <td>${esc(t._d.display)}${t._trip ? `<span class="tag trip">${esc(tripName(t._trip))}</span>` : ''}${t._owner ? `<span class="tag">${OWNER[t._owner]}</span>` : ''}${t._oneoff ? '<span class="tag">one-off</span>' : ''}${t._recurring ? `<span class="tag">${t._recurring.toLowerCase()}</span>` : ''}${t._src === 'rule-cond' || t._flag === 'guess' ? '<span class="tag warn">check</span>' : ''}<div style="margin-top:4px">${chip(t._cat)}</div>${t.note ? `<div class="txnote"><b>Note:</b> <i>${esc(t.note)}</i></div>` : ''}</td>
   <td class="n${t.cents > 0 ? ' in' : ''}">${share ? '•••' : (t.cents > 0 ? '+' : '') + money(Math.abs(t.cents), 2)}</td></tr>`;
 
 // ---------------------------------------------------------------- category picker (tiles)
@@ -1283,25 +1285,29 @@ function quick(onTrip, biz = false) {
 function vReview() {
   if (!CFG) return setupCard();
   const q = A.unknown, g = A.guesses;
-  const allOut = S.txns.filter(t => t._class === 'living' && t.cents < 0).length;
-  const flagged = S.txns.filter(t => t._flag === 'unknown').length;
-  const pctDone = allOut ? Math.round((allOut - flagged) / allOut * 100) : 100;
+  const SM = sortedMoney(), pctDone = SM.pct;
+  const small = smallPayees();
   if (!q.length && !g.length) return `<div class="card empty"><p>✅ Nothing to review. Every money-out transaction has a category.</p>${unknownIncome().length ? `<p class="small">${plural(unknownIncome().length, 'payee')} paying you money are in “Refunds &amp; other receipts”. <button class="linkbtn" data-go="ai">Sort them with an AI</button></p>` : ''}${skipped.size ? '<button class="iconbtn" data-act="unskip">Show skipped</button>' : ''}</div>`;
   const shown = q.slice(0, 20);
   for (const k of [...RSEL]) if (!q.some(g => g.key === k)) RSEL.delete(k);
+  const bigList = q.length >= 30;
   return `${q.length ? `<div class="note"><span>${plural(q.length, 'payee')} need a category, biggest first. One tap covers every transaction from that payee, now and in future statements. Tick several with ✓ to give them one category.</span></div>
-  <div class="small muted">${pctDone}% of spending transactions have a category</div><div class="progress"><span style="width:${pctDone}%"></span></div>
-  <div class="card aicta"><div><b>Faster: let an AI sort them</b><div class="muted small">Copy the payees into Claude, ChatGPT or another AI, paste its answer back, check it, apply.</div></div><button class="iconbtn" data-go="ai">${icon('spark')}Sort with AI</button></div>
+  <div class="small muted"><b>Sorted: ${pctDone}% of spending</b>${share ? '' : ` · ${money(SM.left, 0)} left`} in ${plural(q.length, 'payee')}</div><div class="progress"><span style="width:${pctDone}%"></span></div>
+  ${pctDone >= 95 ? `<div class="note ok"><span>The rest is small: under 5% of your spending. You can stop here. Unsorted payees stay in Review and count in your totals as <i>Uncategorised</i>.</span></div>` : ''}
+  <div class="card aicta${bigList ? ' rec' : ''}"><div><b>${bigList ? `Recommended: let an AI sort these ${q.length}` : 'Faster: let an AI sort them'}</b><div class="muted small">Copy the payees into Claude, ChatGPT or another AI, paste its answer back, check it, apply.${bigList ? ' Most get placed in one go; Review then only has the leftovers.' : ''}</div></div><button class="${bigList ? 'primary sm' : 'iconbtn'}" data-go="ai">${icon('spark')}Sort with AI</button></div>
+  ${small.length >= 5 ? `<div class="card smallcard"><div><b>${plural(small.length, 'small payee')}</b><div class="muted small">Seen once or twice, under $20 each${share ? '' : `, ${money(small.reduce((a, g) => a + g.total, 0), 0)} in total`}. Sort them together, or put them aside.</div></div><div class="sbtns"><button class="iconbtn" data-act="small-cat">One category for all…</button><button class="iconbtn" data-act="small-later">Later</button></div></div>` : ''}
   ${shown.map((grp, i) => {
     const onTrip = grp.txns.some(t => t._trip);
     return `<div class="q${RSEL.has(grp.key) ? ' sel' : ''}" data-q="${i}" data-key="${esc(grp.key)}">
-    <div class="top"><button class="tick" data-act="rsel" aria-label="Select ${esc(grp.display)}" aria-pressed="${RSEL.has(grp.key)}">${icon('check')}</button><div style="flex:1;min-width:0"><div class="merch">${esc(grp.display)}${bookOf(grp.key) === 'biz' ? ' <span class="tag biz">Business</span>' : ''}</div><div>${isPersonPay(grp.txns[0]) ? '' : webLink(grp.display, grp.txns[0]._d.town, 'sm')}</div><div class="muted small">${esc(grp.txns[0].type || (grp.kind === 'payment' ? 'Payment' : 'Purchase'))} · ${plural(grp.txns.length, 'transaction')} · ${grp.txns.length > 1 ? `${fdy(grp.txns[grp.txns.length - 1].date)} – ` : ''}${fdy(grp.txns[0].date)}${onTrip ? ` · on trip: ${esc(tripName(grp.txns.find(t => t._trip)._trip))}` : ''}</div></div><div class="amt">${money(grp.total)}</div></div>
+    <div class="top"><button class="tick" data-act="rsel" aria-label="Select ${esc(grp.display)}" aria-pressed="${RSEL.has(grp.key)}">${icon('check')}</button><div style="flex:1;min-width:0"><div class="merch">${esc(grp.display)}${bookOf(grp.key) === 'biz' ? ' <span class="tag biz">Business</span>' : ''}</div><div>${isPersonPay(grp.txns[0]) ? '' : webLink(grp.display, grp.txns[0]._d.town, 'sm')}</div><div class="muted small">${esc(grp.txns[0].type || (grp.kind === 'payment' ? 'Payment' : 'Purchase'))} · ${plural(grp.txns.length, 'transaction')} · ${grp.txns.length > 1 ? `${fdy(grp.txns[grp.txns.length - 1].date)} – ` : ''}${fdy(grp.txns[0].date)}${onTrip ? ` · on trip: ${esc(tripName(grp.txns.find(t => t._trip)._trip))}` : ''}</div>${usualLine(grp) ? `<div class="usual small">Usually ${usualLine(grp)}</div>` : ''}</div><div class="amt">${money(grp.total)}</div></div>
+    ${(() => { const sim = similarPayees(grp); return sim.length ? `<label class="chk simrow small"><input type="checkbox" class="simchk" checked> Same category for ${plural(sim.length, 'similar payee')}: ${sim.slice(0, 3).map(g => esc(g.display)).join(', ')}${sim.length > 3 ? ` and ${sim.length - 3} more` : ''}</label>` : ''; })()}
     ${rvTxList(grp)}
     <div class="ctiles">${quick(onTrip, bookOf(grp.key) === 'biz').map(id => ctile(id).replace('data-pickv', 'data-pick')).join('')}<button class="ctile more" data-act="pick-more">${icon('more')}<span>More…</span></button><button class="ctile more" data-act="rv-new">${icon('plus')}<span>New category</span></button></div>
-    <div class="rule">${alwLine(grp.key, 'o')} · <button class="linkbtn" data-act="skip">Skip for now</button> · <button class="linkbtn" data-pick="${UNCAT}">Leave uncategorised</button></div>
+    <div class="rule">${alwLine(grp.key, 'o')} · <button class="linkbtn" data-act="skip">Later</button> · <button class="linkbtn" data-pick="${UNCAT}">Leave uncategorised</button></div>
   </div>`;
   }).join('')}
   ${q.length > shown.length ? `<p class="muted small" style="text-align:center">${q.length - shown.length} more payees after these.</p>` : ''}
+  ${skipped.size ? `<p class="muted small" style="text-align:center">${plural(skipped.size, 'payee')} put aside for later · <button class="linkbtn small" data-act="unskip">Show them</button></p>` : ''}
   ${RSEL.size ? bulkBar('review', rselInfo()) : ''}` : ''}
   ${g.length ? guessCard(g) : ''}`;
 }
@@ -1315,20 +1321,53 @@ function guessCard(g) {
       <div class="gbtns"><button class="iconbtn" data-act="guess-ok">${icon('check')}Keep</button><button class="iconbtn" data-act="guess-change">Change</button></div></td><td class="n">${grp.total < 0 ? '+' : ''}${money(Math.abs(grp.total))}</td></tr>`).join('')}</tbody></table>
     ${g.length > 80 ? `<p class="muted small">${g.length - 80} more after these.</p>` : ''}</div>`;
 }
-async function assignGroup(grp, id, always) {
+async function assignGroup(grp, id, always, also = []) {
   const a = ALW.get(grp.key + '|o');
-  if (always && a && id !== UNCAT && norm(a.text) !== norm(grp.key)) {
+  if (always && a && id !== UNCAT && norm(a.text) !== norm(grp.key) && !also.length) {
     for (const t of grp.txns) delete t.cat;
     ALW.delete(grp.key + '|o');
     return applyMatch(a.text, 'o', id, a.also);
   }
-  if (always) {
-    S.overrides[grp.key] = { cat: id, sign: 'o', created: new Date().toISOString() };
-    for (const t of grp.txns) delete t.cat;
-  } else for (const t of grp.txns) t.cat = id;
+  for (const g of [grp, ...also]) {
+    if (always) {
+      S.overrides[g.key] = { cat: id, sign: 'o', created: new Date().toISOString() };
+      for (const t of g.txns) delete t.cat;
+    } else for (const t of g.txns) t.cat = id;
+  }
   await persist();
-  toast(`${esc(grp.display)} → ${esc(catName(id))}${always ? ' (remembered)' : ''}`);
+  toast(`${esc(grp.display)}${also.length ? ` and ${plural(also.length, 'similar payee')}` : ''} → ${esc(catName(id))}${always ? ' (remembered)' : ''}`);
   refresh();
+}
+// ---------------------------------------------------------------- faster review (v0.12)
+// Brand words too general to group payees by (one word that covers very different things).
+const NOBRAND = new Set(['ST', 'OF', 'AND', 'AT', 'IN', 'MY', 'TO', 'PP', 'ON', 'NO', 'DE', 'LA', 'EL', 'LE', 'THE', 'CAFE', 'SQ', 'SP', 'PAYPAL', 'ZLR', 'ZIP', 'AFTERPAY', 'UBER', 'AMAZON', 'APPLE', 'GOOGLE', 'MICROSOFT', 'EBAY', 'SHOP', 'STORE', 'HOTEL', 'BAR',
+  'NEW', 'BIG', 'MR', 'MRS', 'MS', 'MISS', 'DR', 'TRANSFER', 'FROM', 'PTY', 'BEST', 'GOOD', 'GREAT', 'LITTLE', 'ROYAL', 'AUSTRALIA', 'AUSTRALIAN', 'QUEENSLAND', 'BRISBANE', 'CITY', 'GOLD', 'SUNSHINE', 'NORTH', 'SOUTH', 'EAST', 'WEST', 'CLUB', 'PARK', 'KITCHEN']);
+const brandOf = key => { const w = String(key).replace(/^BIZ:/, '').split(' ')[0].replace(/[^A-Z0-9]/g, ''); return w.length >= 2 && !NOBRAND.has(w) && !/^\d+$/.test(w) ? w : ''; };
+/** Other payees in Review that look like the same business ("BP YEPPOON", "BP EXPRESS ROCKHAMPTON" style chains), card purchases only. */
+function similarPayees(grp) {
+  const b = grp.kind === 'card' ? brandOf(grp.key) : '';
+  if (!b) return [];
+  return A.unknown.filter(g => g !== grp && g.kind === 'card' && brandOf(g.key) === b && bookOf(g.key) === bookOf(grp.key));
+}
+/** "about $15 · about weekly", from a payee's transactions. */
+function usualLine(grp) {
+  const n = grp.txns.length;
+  if (n < 2) return '';
+  const a = grp.txns.map(t => Math.abs(t.cents)).sort((x, y) => x - y);
+  const med = a[n >> 1], lo = a[0], hi = a[n - 1];
+  const amt = hi <= lo * 1.3 ? `about ${money(med, 0)}` : `${money(lo, 0)}–${money(hi, 0)}`;
+  const days = dayNum(grp.txns[0].date) - dayNum(grp.txns[n - 1].date);
+  const gap = days / (n - 1);
+  const freq = n < 3 ? '' : gap <= 10 ? 'about weekly' : gap <= 20 ? 'about fortnightly' : gap <= 45 ? 'about monthly' : gap <= 120 ? 'every few months' : 'now and then';
+  return share ? freq : [amt, freq].filter(Boolean).join(' · ');
+}
+/** Payees seen once or twice for under $20 in total: quick to sort together or leave for later. */
+const smallPayees = () => A.unknown.filter(g => g.txns.length <= 2 && g.total > 0 && g.total < 2000 && bookOf(g.key) !== 'biz');
+/** Share of money-out spending (not transactions) that has a category. */
+function sortedMoney() {
+  let all = 0, left = 0;
+  for (const t of S.txns) if (t._class === 'living' && t.cents < 0) { all -= t.cents; if (t._flag === 'unknown') left -= t.cents; }
+  return { pct: all ? Math.floor((all - left) / all * 100) : 100, left };
 }
 
 // ---------------------------------------------------------------- review: transactions, trips, "Always for" text (v0.8)
@@ -1680,10 +1719,10 @@ function vStatements() {
   }
   const lab = S.labels.length;
   return `<div class="drop" id="drop">
-      <strong>Add bank statement PDFs</strong><br>
-      <span class="small">Quarterly and interim ING statements (transaction updates). A quarterly statement, or a newer transaction update, replaces interim transactions for the same dates, so loading an update again is safe.</span><br>
-      <button class="primary" data-act="pick" style="margin-top:10px">Choose PDFs</button>
-      <div class="small" style="margin-top:8px">PDFs are read on this device and not kept. Only the transactions are saved (encrypted). Large files: add about 4 at a time.</div>
+      <strong>Add statements</strong><br>
+      <span class="small"><b>ING PDF statements</b> (quarterly and interim transaction updates), or a <b>CSV</b> transaction download from ING or any other bank. PDF statements are the official record: where a PDF and a CSV cover the same dates, the PDF is used.</span><br>
+      <button class="primary" data-act="pick" style="margin-top:10px">Choose files</button>
+      <div class="small" style="margin-top:8px">Files are read on this device and not kept. Only the transactions are saved (encrypted). Large PDFs: add about 4 at a time.</div>
     </div>
     ${lastImport ? `<div class="card"><h2>Last upload</h2>${lastImport.map(r => `<div style="padding:6px 0;border-bottom:1px solid var(--grid)"><b>${r.ok ? '✅' : r.skip ? '↩︎' : '⚠️'} ${esc(r.file)}</b><div class="small ${r.ok ? 'muted' : ''}" style="white-space:pre-line">${esc(r.msg)}</div></div>`).join('')}</div>` : ''}
     ${!CFG ? setupCard() : ''}
@@ -1693,13 +1732,13 @@ function vStatements() {
     ${gaps.length ? `<div class="note">⚠️ Gaps between statements:<br>${gaps.join('<br>')}</div>` : ''}
     <div class="card"><h2>Statements loaded</h2><div class="sub">Newest first</div>
     ${st.length ? `<table><thead><tr><th>Period</th><th>Account</th><th class="n">Txns</th><th></th></tr></thead><tbody>
-      ${st.map(s => `<tr><td>${fdy(s.from)} – ${fdy(s.to)}${s.interim ? ' <span class="tag">interim</span>' : ''}<div class="muted small">Uploaded ${localDate(s.imported)} · ${s.checked ? 'balances verified ✓' : 'not verified'}${s.replaced ? ` · ${s.replaced} replaced by a newer statement` : ''}</div></td>
-        <td>${esc(S.accounts[s.acct]?.nick || s.product)}<div class="muted small">${maskAcct(s.acct)}</div></td><td class="n">${S.txns.filter(t => t.stmt === s.id).length}</td>
+      ${st.map(s => `<tr><td>${fdy(s.from)} – ${fdy(s.to)}${s.interim ? ' <span class="tag">interim</span>' : ''}${s.csv ? ' <span class="tag">CSV</span>' : ''}<div class="muted small">Uploaded ${localDate(s.imported)} · ${s.checked ? 'balances verified ✓' : 'not verified'}${s.replaced ? ` · ${s.replaced} replaced by a newer statement` : ''}</div></td>
+        <td>${esc(S.accounts[s.acct]?.nick || s.product)}<div class="muted small">${S.accounts[s.acct]?.csvOnly ? 'CSV' : maskAcct(s.acct)}</div></td><td class="n">${S.txns.filter(t => t.stmt === s.id).length}</td>
         <td class="n"><button class="iconbtn" data-act="del-stmt" data-id="${esc(s.id)}" aria-label="Remove statement">✕</button></td></tr>`).join('')}
     </tbody></table>` : '<p class="muted">None yet.</p>'}
     </div>
     ${Object.keys(S.accounts).length ? `<div class="card"><h2>Your accounts</h2><div class="sub">Transfers between these are not spending</div>
-      <table><tbody>${Object.values(S.accounts).map(a => `<tr><td>${esc(a.bank)} ${esc(a.product)}${a.nick ? ` · ${esc(a.nick)}` : ''}</td><td class="muted">${maskAcct(a.num)}</td><td class="n">${plural(S.txns.filter(t => t.acct === a.num).length, 'txn')}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+      <table><tbody>${Object.values(S.accounts).map(a => `<tr><td>${esc(a.bank)} ${esc(a.product)}${a.nick ? ` · ${esc(a.nick)}` : ''}</td><td class="muted">${a.csvOnly ? 'CSV' : maskAcct(a.num)}</td><td class="n">${plural(S.txns.filter(t => t.acct === a.num).length, 'txn')}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
 }
 
 // PDF reading. Runs pdf.js on the main thread (no background worker): statements are
@@ -1832,7 +1871,10 @@ function findDoubles() {
   for (const g of groups.values()) {
     if (g.length < 2) continue;
     const cand = [];
-    for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
+    // Sorted by date, so each transaction is only compared with others a few days either side.
+    g.sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+    const dn = g.map(t => dayNum(t.date));
+    for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length && dn[j] - dn[i] <= 3; j++) {
       const a = g[i], b = g[j];
       if (a.stmt === b.stmt) continue;
       const sa = stm.get(a.stmt), sb = stm.get(b.stmt);
@@ -1858,7 +1900,11 @@ function findDoubles() {
   }
   return pairs.sort((x, y) => (x.drop.date < y.drop.date ? 1 : -1));
 }
-const doubles = () => (DBL ||= findDoubles());
+// The double-count check only depends on which transactions and statements exist, not on
+// categories or notes, so it is recomputed only when those change (imports, deletes, restores).
+const dblKey = () => `${S.txns.length}|${S.statements.length}|${S.txns.reduce((m, t) => Math.max(m, t.seq || 0), 0)}|${S.statements.map(x => x.id).join(',').length}`;
+let DBLK = '';
+const doubles = () => { const k = dblKey(); if (!DBL || k !== DBLK) { DBL = findDoubles(); DBLK = k; } return DBL; };
 function doublesSheet() {
   const P = doubles();
   if (!P.length) { toast('No transactions counted twice ✓'); return; }
@@ -1896,19 +1942,20 @@ function addStatement(r, fileName) {
   const sid = `${acct}|${h.from}|${h.to}${interim ? '|interim' : ''}`;
   const ids = new Set(S.txns.map(t => t.id));
   let seq = S.txns.reduce((m, t) => Math.max(m, t.seq || 0), 0);
-  const quarterlyCovers = d => S.statements.some(s => s.acct === acct && !s.interim && d >= s.from && d <= s.to);
+  const quarterlyCovers = d => S.statements.some(s => s.acct === acct && !s.interim && !s.csv && d >= s.from && d <= s.to);
   // An interim statement (transaction update) is a complete list for its dates, and can be loaded again later
   // with newer lines. The newest one for an account wins for its dates; an older one only fills days no newer one covers.
   const newer = interim ? S.statements.filter(s => s.acct === acct && s.interim && s.to > h.to) : [];
   const newerCovers = d => newer.some(s => d >= s.from && d <= s.to);
   // A quarterly statement, or a newer transaction update, replaces interim transactions for the same account and dates.
-  const replaced = S.txns.filter(t => t.acct === acct && t.src === 'interim' && t.date >= h.from && t.date <= h.to && !(interim && (newerCovers(t.date) || quarterlyCovers(t.date))));
+  // A PDF statement always takes priority over CSV rows for the same account and dates.
+  const replaced = S.txns.filter(t => t.acct === acct && t.date >= h.from && t.date <= h.to && (t.src === 'csv' || (t.src === 'interim' && !(interim && (newerCovers(t.date) || quarterlyCovers(t.date))))));
   const before = new Set(replaced.map(t => t.id));
   if (replaced.length) {
     const gone = new Set(replaced);
     S.txns = S.txns.filter(t => !gone.has(t));
     for (const t of replaced) ids.delete(t.id);
-    for (const s of S.statements) if (s.interim && s.acct === acct && s.id !== sid) s.replaced = (s.replaced || 0) + replaced.filter(t => t.stmt === s.id).length;
+    for (const s of S.statements) if ((s.interim || s.csv) && s.acct === acct && s.id !== sid) s.replaced = (s.replaced || 0) + replaced.filter(t => t.stmt === s.id).length;
   }
   if (interim) S.statements = S.statements.filter(s => s.id !== sid); // the same dates loaded again: the new copy takes its place
   let added = 0, covered = 0;
@@ -1943,9 +1990,149 @@ function addStatement(r, fileName) {
   return {
     ok: true,
     msg: `${S.accounts[acct].nick || h.product || 'Account'} ${maskAcct(acct)} · ${fdy(h.from)} – ${fdy(h.to)}${interim ? ' (interim)' : ''} · ${plural(r.txns.length, 'transaction')} · balances verified ✓` +
-      (replaced.length ? `\nReplaced ${plural(replaced.length, 'transaction')} from an earlier ${interim ? 'transaction update' : 'interim statement'} with the ${added} in this one (${added - kept} new or changed)${carried ? `; your changes to ${carried} carried across` : ''}.` : `\n${plural(added, 'transaction')} added.`) +
+      (replaced.length ? `\nReplaced ${plural(replaced.length, 'transaction')} from an earlier ${replaced.every(t => t.src === 'csv') ? 'CSV file' : interim ? 'transaction update' : 'interim statement'} with the ${added} in this one (${added - kept} new or changed)${carried ? `; your changes to ${carried} carried across` : ''}.` : `\n${plural(added, 'transaction')} added.`) +
       (covered ? `\n${covered} already covered by ${newer.length ? 'a newer statement' : 'a quarterly statement'}, so skipped.` : ''),
   };
+}
+
+// ---------------------------------------------------------------- CSV files (v0.12)
+const hashStr = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+const acctName = num => { const a = S.accounts[num]; return a ? `${a.nick || a.product || 'Account'}${a.csvOnly ? '' : ' ' + maskAcct(num)}` : num; };
+/** Add rows read from a CSV file. PDF statements win: rows on dates a PDF already covers for this account are skipped. */
+function addCsv(r, acct, fileName, label) {
+  const pdfCovers = d => S.statements.some(s => s.acct === acct && !s.csv && d >= s.from && d <= s.to);
+  // Wrong account? Where a PDF covers the same dates, most rows should line up with its transactions exactly.
+  const overlap = r.txns.filter(t => pdfCovers(t.date));
+  if (overlap.length >= 5 && r.hasBalance) {
+    const keys = new Set(S.txns.filter(t => t.acct === acct && t.src !== 'csv').map(t => `${t.date}|${t.cents}|${t.balance}`));
+    const hits = overlap.filter(t => keys.has(`${t.date}|${t.cents}|${t.balance}`)).length;
+    if (hits < overlap.length / 2) return { ok: false, msg: `This file doesn't match the statements already loaded for ${acctName(acct)}: only ${hits} of ${overlap.length} transactions on the same dates line up. Was the right account chosen? Nothing was added.` };
+  }
+  const sid = `${acct}|${r.from}|${r.to}|csv|${Date.now().toString(36)}`;
+  const ids = new Set(S.txns.map(t => t.id));
+  let seq = S.txns.reduce((m, t) => Math.max(m, t.seq || 0), 0);
+  const occ = new Map();
+  let added = 0, covered = 0, dup = 0;
+  for (const t of r.txns) {
+    if (pdfCovers(t.date)) { covered++; continue; }
+    // The same row in a later download gets the same id, so loading overlapping files never counts it twice.
+    const k = `${t.date}|${t.cents}|${txText(t)}`;
+    const n = occ.get(k) || 0; occ.set(k, n + 1);
+    const id = `${acct}|${t.date}|c${hashStr(k)}|${t.cents}|${t.balance ?? ''}|${n}`;
+    if (ids.has(id)) { dup++; continue; }
+    ids.add(id);
+    const { row, ...rest } = t;
+    S.txns.push({ ...rest, id, acct, stmt: sid, seq: ++seq, src: 'csv' });
+    added++;
+  }
+  const head = `${acctName(acct)} · ${fdy(r.from)} – ${fdy(r.to)} · ${esc(label)}`;
+  const check = r.hasBalance ? (r.problems.length ? `⚠️ ${plural(r.problems.length, 'balance problem')}` : 'balances verified ✓') : 'no balance column, so not verified';
+  const extra = (covered ? `\n${plural(covered, 'row')} on dates your PDF statements already cover, so skipped (the PDF is the official record).` : '') + (dup ? `\n${plural(dup, 'row')} already loaded from an earlier file.` : '');
+  if (!added) return { skip: true, msg: `${head} · nothing new to add.${extra}` };
+  S.statements.push({ id: sid, acct, product: S.accounts[acct]?.product || 'Account', from: r.from, to: r.to, count: r.txns.length, added, imported: new Date().toISOString(), file: fileName, checked: r.hasBalance && !r.problems.length, csv: true, layout: label });
+  return { ok: true, msg: `${head} · ${plural(added, 'transaction')} added · ${check}${extra}` };
+}
+
+/** Ask which columns hold what, with a live preview. Resolves to a layout, or null if cancelled. */
+function csvLayoutSheet(rows, L, fileName) {
+  return new Promise(res => {
+    const n = Math.max(...rows.slice(0, 30).map(r => r.length));
+    const cols = [...Array(n).keys()];
+    const draw = () => {
+      const label = c => (L.header ? rows[0][c] || `Column ${c + 1}` : `Column ${c + 1}${rows[0][c] ? ` (${rows[0][c].slice(0, 16)})` : ''}`);
+      const sel = (id, v, none) => `<select id="${id}">${none ? `<option value="">${none}</option>` : ''}${cols.map(c => `<option value="${c}"${v === c ? ' selected' : ''}>${esc(label(c))}</option>`).join('')}</select>`;
+      const split = L.amount == null;
+      const r = readRows(rows, L);
+      const prev = r.ok ? r.txns.slice(-6).reverse() : [];
+      openSheet(`<h3>Set up this CSV</h3>
+        <p class="small muted">${esc(fileName)} · ${plural(rows.length - (L.header ? 1 : 0), 'row')}. Match the columns once; the app remembers this layout for files that look the same.</p>
+        <div class="csvform">
+          <label class="chk"><input type="checkbox" id="cl-h"${L.header ? ' checked' : ''}> First row is headings</label>
+          <label>Date ${sel('cl-date', L.date)}</label>
+          <label>Date format <select id="cl-fmt">${[['dmy', 'Day/month/year'], ['mdy', 'Month/day/year'], ['ymd', 'Year-month-day']].map(([v, l]) => `<option value="${v}"${L.dateFmt === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label>Description ${sel('cl-desc', L.desc[0])}</label>
+          <label>Add to description ${sel('cl-desc2', L.desc[1] ?? null, 'Nothing')}</label>
+          <label>Amounts <select id="cl-mode"><option value="one"${split ? '' : ' selected'}>One column (minus = money out)</option><option value="split"${split ? ' selected' : ''}>Separate money out and money in</option></select></label>
+          ${split ? `<label>Money out ${sel('cl-dr', L.debit, 'None')}</label><label>Money in ${sel('cl-cr', L.credit, 'None')}</label>` : `<label>Amount ${sel('cl-amt', L.amount)}</label>`}
+          <label>Balance ${sel('cl-bal', L.balance, 'No balance column')}</label>
+          <label class="chk"><input type="checkbox" id="cl-flip"${L.flip ? ' checked' : ''}> Spending shows as a positive number (flip signs)</label>
+        </div>
+        <h4>Preview: newest ${prev.length}</h4>
+        ${r.ok ? `<table class="txlist csvprev"><tbody>${prev.map(t => `<tr><td>${fd(t.date)}<div class="small">${t.date.slice(0, 4)}</div></td><td>${esc(t.lines.join(' '))}</td><td class="n${t.cents > 0 ? ' in' : ''}">${t.cents > 0 ? '+' : ''}${money(Math.abs(t.cents), 2)}</td></tr>`).join('')}</tbody></table>
+          <p class="small ${r.hasBalance && r.problems.length ? 'err' : 'muted'}">${plural(r.txns.length, 'transaction')}, ${fdy(r.from)} – ${fdy(r.to)}${r.bad.length ? ` · ${plural(r.bad.length, 'row')} skipped (no date or amount)` : ''} · ${r.hasBalance ? (r.problems.length ? `⚠️ balances don't add up on ${plural(r.problems.length, 'row')}: check the amount and balance columns, or flip signs` : 'balances add up ✓') : 'no balance column, so the app can\'t check nothing is missing'}</p>
+          <p class="small muted">Check: money you spent shows without a +, money in shows +.</p>` : `<p class="err small">${esc(r.error)}</p>`}
+        <div class="btns"><button class="iconbtn" id="cl-cancel">Cancel</button><button class="primary" id="cl-ok"${r.ok ? '' : ' disabled'}>Use this layout</button></div>`);
+      $('#cl-cancel').onclick = () => { closeSheet(); res(null); };
+      $('#cl-ok').onclick = () => { closeSheet(); res(L); };
+      $('#sheet-card').onchange = e => {
+        const v = id => { const x = $('#' + id); return x && x.value !== '' ? +x.value : null; };
+        L.header = $('#cl-h').checked; L.flip = $('#cl-flip').checked; L.dateFmt = $('#cl-fmt').value;
+        L.date = v('cl-date'); L.desc = [v('cl-desc'), v('cl-desc2')].filter(x => x != null);
+        if (e.target.id === 'cl-mode') {
+          if (e.target.value === 'split') { L.amount = null; L.debit ??= cols.find(c => c !== L.date && c !== L.balance) ?? 0; L.credit ??= L.debit; }
+          else { L.amount = L.debit ?? cols.find(c => c !== L.date) ?? 0; L.debit = L.credit = null; }
+        } else if (L.amount != null) L.amount = v('cl-amt');
+        else { L.debit = v('cl-dr'); L.credit = v('cl-cr'); }
+        L.balance = v('cl-bal');
+        draw();
+      };
+    };
+    draw();
+  });
+}
+
+/** Which account the CSV belongs to (CSV files rarely say). Resolves to an account number, or null. */
+function csvAccountSheet(def, fileName, ing) {
+  return new Promise(res => {
+    const accts = Object.values(S.accounts);
+    const pick = def && S.accounts[def] ? def : accts.length === 1 && ing ? accts[0].num : '';
+    openSheet(`<h3>Which account is this?</h3>
+      <p class="small muted">${esc(fileName)}. CSV files usually don't include the account number, so choose it once; next time this one is ticked for you.${ing ? ' For an ING file, choose the same account as its PDF statements.' : ''}</p>
+      <div class="csvacct">${accts.map(a => `<label class="chk"><input type="radio" name="csva" value="${esc(a.num)}"${a.num === pick ? ' checked' : ''}> ${esc(acctName(a.num))}${a.bank ? ` <span class="muted small">${esc(a.bank)}</span>` : ''}</label>`).join('')}
+      <label class="chk"><input type="radio" name="csva" value=""${pick ? '' : ' checked'}> A new account</label></div>
+      <div id="csva-new"${pick ? ' hidden' : ''}><input type="text" id="csva-name" placeholder="Name, e.g. CommBank Everyday" autocomplete="off"><input type="text" id="csva-bank" placeholder="Bank (optional)" autocomplete="off"><input type="text" id="csva-num" inputmode="numeric" placeholder="Account number (optional)" autocomplete="off"></div>
+      <div class="err small" id="csva-err"></div>
+      <div class="btns"><button class="iconbtn" id="csva-cancel">Cancel</button><button class="primary" id="csva-ok">Continue</button></div>`);
+    $('#sheet-card').onchange = e => { if (e.target.name === 'csva') $('#csva-new').hidden = !!e.target.value; };
+    $('#csva-cancel').onclick = () => { closeSheet(); res(null); };
+    $('#csva-ok').onclick = () => {
+      const v = document.querySelector('input[name=csva]:checked')?.value;
+      if (v) { closeSheet(); res(v); return; }
+      const name = $('#csva-name').value.trim();
+      if (!name) { $('#csva-err').textContent = 'Give the account a name.'; return; }
+      const digits = $('#csva-num').value.replace(/\D/g, '');
+      let num = digits || 'csv-' + Date.now().toString(36);
+      if (S.accounts[num]) num += '-' + Date.now().toString(36).slice(-3);
+      S.accounts[num] = { num, product: name, nick: name, bank: $('#csva-bank').value.trim(), bsb: '', csvOnly: !digits };
+      closeSheet(); res(num);
+    };
+  });
+}
+
+async function importCsv(f, stage) {
+  stage('Reading CSV');
+  const rows = parseCSV(await f.text());
+  if (rows.length < 2) return { ok: false, msg: 'This CSV file has no transactions in it.' };
+  const ing = isIngLog(rows);
+  const sig = signature(rows);
+  const saved = (S.settings.csvLayouts ||= {});
+  hideToast();
+  let L = ing ? { ...ING_LAYOUT, acct: saved[sig]?.acct } : saved[sig] ? { ...saved[sig] } : null;
+  if (!L) { L = await csvLayoutSheet(rows, guessLayout(rows), f.name); if (!L) return { skip: true, msg: 'Cancelled: the columns weren\'t set up.' }; }
+  const acct = await csvAccountSheet(L.acct, f.name, ing);
+  if (!acct) return { skip: true, msg: 'Cancelled: no account chosen.' };
+  L.acct = acct;
+  stage(`Checking ${plural(rows.length - 1, 'row')}`);
+  await new Promise(r => setTimeout(r, 30));
+  const r = readRows(rows, L);
+  if (!r.ok) return { ok: false, msg: r.error };
+  if (r.problems.length) {
+    hideToast();
+    if (!(await confirmBox('Balances don\'t add up', `${plural(r.problems.length, 'row')} in this file don't add up with the balance column. First: ${esc(r.problems[0])}<br><br>Some transactions may be missing from the file. Load it anyway?`, 'Load anyway'))) return { skip: true, msg: 'Not loaded: balances didn\'t add up.' };
+  }
+  saved[sig] = { ...L, name: L.name || (ing ? 'ING transaction log' : 'CSV') };
+  stage(`Adding ${plural(r.txns.length, 'transaction')}`);
+  return addCsv(r, acct, f.name, ing ? 'ING CSV' : 'CSV');
 }
 
 async function importFiles(files) {
@@ -1955,12 +2142,13 @@ async function importFiles(files) {
   for (const [n, f] of files.entries()) {
     const stage = msg => toast(`<span class="spinner"></span>${files.length > 1 ? `File ${n + 1} of ${files.length} · ` : ''}${esc(msg)}…`, 0);
     try {
+      if (/\.csv$/i.test(f.name) || /csv|comma-separated/i.test(f.type)) { results.push({ file: f.name, ...(await importCsv(f, stage)) }); continue; }
       const r = parseStatement(await readPdf(f, stage));
       if (!r.ok) { results.push({ file: f.name, ok: false, msg: r.error }); continue; }
       results.push({ file: f.name, ...addStatement(r, f.name) });
     } catch (e) {
       console.error(e);
-      results.push({ file: f.name, ok: false, msg: `Could not read this PDF. ${e.message || e}\nTechnical detail: ${e.name || 'Error'}${e.stack ? ' · ' + String(e.stack).split('\n')[1]?.trim() : ''}` });
+      results.push({ file: f.name, ok: false, msg: `Could not read this ${/\.csv$/i.test(f.name) ? 'CSV' : 'PDF'}. ${e.message || e}\nTechnical detail: ${e.name || 'Error'}${e.stack ? ' · ' + String(e.stack).split('\n')[1]?.trim() : ''}` });
     }
   }
   lastImport = results;
@@ -1976,7 +2164,7 @@ async function importFiles(files) {
   hideToast();
   refresh();
   const ok = results.filter(r => r.ok).length;
-  toast(ok ? `Loaded ${plural(ok, 'statement')}.${A.unknown.length ? ` ${plural(A.unknown.length, 'payee')} to review.` : ''}` : 'No new statements loaded.', 4000);
+  toast(ok ? `Loaded ${plural(ok, 'file')}.${A.unknown.length ? ` ${plural(A.unknown.length, 'payee')} to review.` : ''}` : 'No new statements loaded.', 4000);
 }
 
 // ---------------------------------------------------------------- guided setup (v0.7)
@@ -2005,25 +2193,26 @@ function setupCardSmall() {
 function vSetup() {
   const su = SU();
   const { st, cur } = setupSteps();
-  const pctSorted = (() => { const out = S.txns.filter(t => t._class === 'living' && t.cents < 0); return out.length ? Math.round(out.filter(t => t._flag !== 'unknown').length / out.length * 100) : 0; })();
   const more = id => `<button class="linkbtn small" data-act="help-open" data-h="${id}">More help</button>`;
   const body = {
-    stmts: `<p>Download statement PDFs for each account from your bank's website: the quarterly ones, plus an <b>interim</b> statement for the most recent weeks. Save them in the Files app.</p>
-      <p>Then tap <b>Choose PDFs</b> and select them all at once. Each one is checked against the bank balance.</p>
+    stmts: `<p><b>ING:</b> download statement PDFs for each account from ING's website: the quarterly ones, plus an <b>interim</b> statement for the most recent weeks. For years of history in one go, you can also download a <b>CSV</b> of transactions.</p>
+      <p><b>Other banks:</b> download a <b>CSV</b> of transactions from online banking. The first time, you match its columns once.</p>
+      <p>Save the files in the Files app, then tap <b>Choose files</b> and select them all at once. Each one is checked against the bank balance where the file has one.</p>
       ${S.statements.length ? `<p class="okline">${icon('check')} ${plural(S.statements.length, 'statement')} loaded · ${plural(S.txns.length, 'transaction')}</p>` : ''}
-      <div class="sbtns"><button class="primary" data-act="pick">Choose PDFs</button>${more('statements')}</div>`,
+      <div class="sbtns"><button class="primary" data-act="pick">Choose files</button>${more('statements')}</div>`,
     need: `${featuresCard(true)}<div class="sbtns"><button class="primary" data-act="su-need">Continue</button></div>`,
     cats: `<p>Categories sort your spending, like <i>Food › Groceries</i>. Pick one way to start; you can change names and categories later.</p>
       <div class="choices">
         <button class="choice rec" data-act="su-ai">${icon('spark')}<b>Let an AI suggest them <span class="tag">Recommended</span></b><span>Copy a request into Claude, ChatGPT or another AI, paste its reply, check it, apply. About 10 minutes.</span></button>
         <button class="choice" data-act="su-standard">${icon('overview')}<b>Use the standard set</b><span>34 everyday categories that already know common shops.</span></button>
-        <button class="choice" data-act="su-file">${icon('upload')}<b>Import a categories file</b><span>If you already have one.</span></button>
+        <button class="choice" data-act="su-file">${icon('upload')}<b>Import a categories file</b><span>Someone in your household already set up? Ask them for theirs: in their app, <b>Settings → Categories → Export</b>. Their payee rules sort your matching transactions straight away, which can save most of the sorting.</span></button>
       </div>${more('ai')}`,
     trips: `<p>Trips are found from where you spent: card spending ${S.settings.trip.km} km or more from home on ${S.settings.trip.days} or more days. Check your home, then say OK to the trips that are right. Nothing is tagged until you do.</p>
       ${homeCard(true)}${tripSuggestCard()}${placesReady() && !A.suggestions.length ? '<p class="small muted">No trips found. You can add one any time on the Trips tab.</p>' : ''}
       <div class="sbtns"><button class="primary" data-act="su-tripsdone">Done</button>${more('trips')}</div>`,
     sort: `<p>Some payees still need a category, and some have a best guess for you to check. The <b>Review</b> tab lists them, biggest first. One tap covers every transaction from that payee.</p>
-      <p class="okline">${pctSorted}% of spending sorted · ${plural(A.unknown.length, 'payee')} to go${A.guesses.length ? ` · ${plural(A.guesses.length, 'guess')} to check`.replace('guesss', 'guesses') : ''}</p>
+      ${A.unknown.length >= 30 ? `<p><b>${plural(A.unknown.length, 'payee')} is a lot to do one by one.</b> Start with <button class="linkbtn" data-go="ai">Sort with AI</button>: it places most of them in one go, and Review only has the leftovers.</p>` : ''}
+      <p class="okline">${sortedMoney().pct}% of spending sorted · ${plural(A.unknown.length, 'payee')} to go${A.guesses.length ? ` · ${plural(A.guesses.length, 'guess')} to check`.replace('guesss', 'guesses') : ''}</p>
       <div class="sbtns"><button class="primary" data-go="review">Go to Review</button><button class="iconbtn" data-act="su-reviewdone">Done for now</button>${more('review')}</div>`,
     finish: `<p>You're set up. Two things worth doing now:</p>
       <div class="sbtns"><button class="iconbtn" data-act="backup">Make a backup</button><button class="iconbtn" data-go="budget">Set a budget</button></div>
@@ -2614,7 +2803,7 @@ function afterRender() {
   if (drop) {
     drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
     drop.ondragleave = () => drop.classList.remove('over');
-    drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); importFiles([...e.dataTransfer.files].filter(f => /pdf$/i.test(f.name) || f.type === 'application/pdf')); };
+    drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); importFiles([...e.dataTransfer.files].filter(f => /\.(pdf|csv)$/i.test(f.name) || /pdf|csv/i.test(f.type))); };
   }
 }
 
@@ -2655,7 +2844,8 @@ document.addEventListener('click', async e => {
   const pick = e.target.closest('[data-pick]');
   if (pick) {
     const q = pick.closest('.q');
-    return assignGroup(A.unknown[+q.dataset.q], pick.dataset.pick, q.querySelector('.always').checked);
+    const grp = A.unknown[+q.dataset.q];
+    return assignGroup(grp, pick.dataset.pick, q.querySelector('.always').checked, q.querySelector('.simchk')?.checked ? similarPayees(grp) : []);
   }
   const el = e.target.closest('[data-act]');
   if (!el) return;
@@ -2701,8 +2891,16 @@ document.addEventListener('click', async e => {
       case 'share': setShare(!share); render(); return;
       case 'chart': S.settings.chart = el.dataset.v; await persist(); render(); return;
       case 'pick': $('#file').click(); return;
-      case 'skip': { const q = el.closest('.q'); skipped.add(A.unknown[+q.dataset.q].key); refresh(); return; }
-      case 'unskip': skipped.clear(); refresh(); return;
+      case 'skip': { const q = el.closest('.q'); skipped.add(A.unknown[+q.dataset.q].key); await persist(); refresh(); return; }
+      case 'unskip': skipped.clear(); await persist(); refresh(); return;
+      case 'small-later': { for (const g of smallPayees()) skipped.add(g.key); await persist(); refresh(); toast('Small payees put aside for later. They still count in totals as uncategorised.', 4000); return; }
+      case 'small-cat': {
+        const list = smallPayees();
+        const id = await pickCategory({ title: `One category for ${plural(list.length, 'small payee')}` });
+        if (!id) return;
+        for (const g of list) { S.overrides[g.key] = { cat: id, sign: 'o', created: new Date().toISOString() }; for (const t of g.txns) delete t.cat; }
+        await persist(); toast(`${plural(list.length, 'payee')} → ${esc(catName(id))} (remembered)`, 4000); refresh(); return;
+      }
       case 'more': TF.limit += 300; render(); return;
       case 'sel-toggle': SEL.on = !SEL.on; SEL.ids.clear(); render(); return;
       case 'sel-all': for (const id of SEL.shown) SEL.ids.add(id); render(); return;
@@ -2767,7 +2965,7 @@ document.addEventListener('click', async e => {
       case 'pick-more': {
         const q = el.closest('.q'); const grp = A.unknown[+q.dataset.q];
         const id = await pickCategory({ title: grp.display, suggest: quick(grp.txns.some(t => t._trip), bookOf(grp.key) === 'biz') });
-        if (id) return assignGroup(grp, id, q.querySelector('.always').checked);
+        if (id) return assignGroup(grp, id, q.querySelector('.always').checked, q.querySelector('.simchk')?.checked ? similarPayees(grp) : []);
         return;
       }
       case 'guess-change': {
