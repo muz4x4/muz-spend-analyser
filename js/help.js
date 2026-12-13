@@ -50,6 +50,16 @@ export const HELP = [
 </ul>
 <p><b>Share mode</b> (the eye button) hides dollar amounts, for showing the screen to someone.</p>`],
 
+  ['demo', 'Demo: showing the app to someone', `
+<p>Want to show a friend how it works without showing your own figures? Tap <b>Show a demo</b> in Settings, or <b>Demo</b> at the top of Help. People trying the app can also tap <b>See a demo first</b> on the welcome screen.</p>
+<ul>
+<li>The demo is a made-up household: about three months of transactions, the standard categories, a budget and a few payees to sort in Review.</li>
+<li>An orange <b>DEMO</b> bar sits at the top of every screen, and the app's colour changes to orange, so it's always obvious.</li>
+<li>Tap anything. Nothing in the demo is saved, and backups, restores, imports, exports and loading statements are switched off.</li>
+<li><b>Exit demo</b> brings your own data straight back, on the screen you were using. Your data stays encrypted and untouched the whole time. Closing the app during a demo is fine too: it opens on your own data next time.</li>
+<li>Exit demo doesn't ask for your passphrase. If you hand your phone around, keep that in mind, or tap the eye button to hide amounts first.</li>
+</ul>`],
+
   ['start', 'Installing on iPhone or iPad', `
 <ol>
 <li>Open the app in <b>Safari</b>, tap <b>Share → Add to Home Screen</b>, and from then on open it from that icon.</li>
@@ -286,20 +296,29 @@ export const HELP = [
 </ul>`],
 
   ['backup', 'Backups', `
+<p><b>Why:</b> your data lives only on this device. There's no cloud copy and no account. If this phone or iPad is lost, replaced or reset, or Safari clears its storage, a backup is the only way to get your categories, choices, notes, trips and budget back. The app reminds you on Overview after a lot of work (loading statements, sorting with AI, about 25 review changes, saving a budget) or after a month with changes. <b>Later</b> waits a week, or until you've done more.</p>
+<h4>Making a backup</h4>
 <ol>
-<li><b>Settings → Data → Export encrypted backup</b>. Enter a passphrase (your usual one is fine), tap <b>Save</b>, then <b>Download</b>. The file goes to the Files app → <b>Downloads</b> (in iCloud Drive), which keeps it safe if this iPad is lost.</li>
-<li>Do it after loading statements or a big review session, and at least monthly.</li>
-<li>To restore on a new or reset device: <b>Settings → Data → Restore from backup</b>, then enter your passphrase.</li>
+<li><b>Settings → Data → Export encrypted backup</b> (or <b>Back up now</b> on the reminder).</li>
+<li>Enter a passphrase for the file. Your usual one is fine. Without it the file can't be opened, by anyone, including the developer.</li>
+<li>Tap <b>Save</b>, then <b>Download</b>. The file goes to the Files app → <b>Downloads</b> in iCloud Drive, which keeps it safe if this device is lost.</li>
 </ol>
-<p>The backup holds everything: transactions, categories file, spreadsheet, choices and budget. It can't be opened without your passphrase.</p>
+<p>The backup holds everything: transactions, categories file, payee choices and rules, notes, trips, budget, saved CSV layouts, spreadsheet and settings. It's encrypted (AES-256) and compressed, so even years of data make a small file.</p>
+<p><b>Nothing leaves your device</b> unless you move the file yourself. The app never uploads it.</p>
+<h4>Restoring</h4>
+<ol>
+<li><b>Settings → Data → Restore from backup</b>, pick the file and enter the passphrase it was made with (even if this device uses a different one).</li>
+<li>Everything comes back, except two settings that belong to the device: <b>Face ID unlock</b> and <b>open without passphrase</b>. Switch them on again in Settings → Security if you use them.</li>
+</ol>
 <h4>Moving your data to another device (iPhone to iPad, or a new phone)</h4>
 <ol>
 <li>On the device that has your data: <b>Settings → Data → Export encrypted backup</b>. Save the file to iCloud Drive, or AirDrop it to the other device.</li>
 <li>On the other device: open the app (install it from the same address), create a passphrase, then <b>Settings → Data → Restore from backup</b>, pick the file and enter the backup's passphrase.</li>
 </ol>
 <ul>
-<li><b>A restore replaces everything</b> on that device with the backup. It's a copy, not a sync: changes made on one device don't reach the other.</li>
+<li><b>A restore replaces everything</b> on that device with the backup. It's a copy, not a sync or a merge: changes made on one device don't reach the other.</li>
 <li>If you use two devices, pick one to work on. To switch, back up on the one you've been using and restore on the other. Working on both means changes on one are lost at the next restore.</li>
+<li>Backups made with this version need this version or newer to open, so update the app on both devices first (it updates itself when online).</li>
 <li>Nothing is sent over the internet by the app. The file moves only the way you choose (iCloud Drive, AirDrop, a cable).</li>
 </ul>`],
 
