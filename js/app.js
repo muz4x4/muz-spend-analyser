@@ -11,8 +11,9 @@ import { buildXlsx } from './xlsx.js';
 import { HELP } from './help.js';
 import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
 import { makeGuesser } from './guess.js';
+import { demoData } from './demo.js';
 
-export const VERSION = '0.12.0';
+export const VERSION = '0.12.1';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -132,7 +133,76 @@ function migrate(s) {
   s.schema = SCHEMA;
   return s;
 }
-async function persist() { await store.save(strip(S)); }
+async function persist() { if (DEMO) return; await store.save(strip(S)); } // the demo is never saved
+
+// ---------------------------------------------------------------- demo mode (v0.12.1)
+// A made-up household for showing the app to friends. Your own data stays encrypted on the device and
+// untouched in memory; nothing done in the demo is saved, and anything that would change or export data is off.
+let DEMO = false, REAL = null;
+const DEMO_BLOCK = new Set(['backup', 'restore', 'pick', 'import-config', 'export-config', 'import-labels', 'del-labels', 'erase', 'change-pass', 'bio-on', 'bio-off', 'lock-toggle', 'basic-config', 'su-file']);
+function demoUI(on) {
+  document.body.classList.toggle('demo', on);
+  $('#demobar').classList.toggle('hidden', !on);
+  document.title = on ? 'Demo · Muz Spend Analyser' : 'Muz Spend Analyser';
+}
+function enterDemo() {
+  if (DEMO) return;
+  const fromGate = !S;
+  REAL = S ? { S, view } : null;
+  const st = migrate(null);
+  Object.assign(st, demoData(localISO()));
+  st.config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+  // The default categories have no rent; the demo renter needs one.
+  (st.config.taxonomy.living.Home ||= []).unshift({ id: 'home.rent', name: 'Rent', notes: '' });
+  st.config.rules.unshift({ priority: 1, category_id: 'home.rent', pattern: 'REALTY RENT' });
+  st.settings.setup = { done: true };
+  st.settings.lockChoice = 'off';
+  S = st; DEMO = true; DBL = null; budgetTarget = null; budgetMonth = null;
+  loadConfig();
+  demoUI(true);
+  if (fromGate) { $('#gate').classList.add('hidden'); $('#app').classList.remove('hidden'); updateLockUI(); }
+  refresh();
+  S.budget = { saved: new Date().toISOString(), target: Math.round(budgetPlan(null).total * 0.92 / 10000) * 10000, set: {} };
+  setShare(false);
+  go('overview');
+  toast('Demo: made-up data. Tap anything; nothing is saved. <b>Exit demo</b> is at the top.', 5000);
+}
+// ---------------------------------------------------------------- backup reminders (v0.12.1)
+// After significant work (loading files, AI sorting, a budget, finishing setup, about 25 review changes, or
+// a month with changes) a card on Overview suggests a backup. "Later" waits a week or for more changes.
+const BK = () => (S.settings.bk ||= { n: 0, big: 0 });
+function noteWork(n = 1, big = false) { if (DEMO || !S) return; const b = BK(); b.n += n; if (big) b.big++; }
+function backupDue() {
+  if (DEMO || !S?.txns.length) return false;
+  const b = BK(), now = Date.now();
+  const old = S.settings.lastBackup && now - Date.parse(S.settings.lastBackup) > 30 * 864e5;
+  const want = b.big > 0 || b.n >= 25 || (old && b.n > 0);
+  const snoozed = b.until && now < Date.parse(b.until) && b.n - (b.sn || 0) < 25 && b.big === (b.sb || 0);
+  return want && !snoozed;
+}
+function backupCard() {
+  if (!backupDue()) return '';
+  const last = S.settings.lastBackup;
+  return `<div class="card bkcard"><div class="bkhead">${icon('lock')}<div><b>Time for a backup</b><div class="small">You've done a lot since ${last ? `your last backup (${localDate(last)})` : 'you started, and there\'s no backup yet'}. Your data lives only on this device, so a backup is your safety copy if it's lost, replaced or reset.</div></div></div>
+    <div class="sbtns"><button class="primary sm" data-act="backup">Back up now</button><button class="iconbtn" data-act="bk-later">Later</button><button class="linkbtn small" data-act="bk-why">Why?</button><button class="linkbtn small" data-act="help-open" data-h="backup">More help</button></div></div>`;
+}
+function backupWhy() {
+  return `<h3>Why back up?</h3>
+    <p><b>Your data lives only on this device.</b> There's no cloud copy and no account. If this phone or iPad is lost, replaced or reset, or Safari clears its storage, a backup is the only way to get your categories, choices, notes and budget back.</p>
+    <p><b>How it works.</b> A backup is one file, encrypted with a passphrase you choose (your usual one is fine). Save it to the Files app: iCloud Drive keeps it safe if the device is lost. Without the passphrase nobody can open it, including the developer.</p>
+    <p><b>Nothing leaves your device</b> unless you move the file yourself. The app never uploads it.</p>
+    <p><b>Restoring.</b> Settings → Data → <b>Restore from backup</b>, pick the file, enter its passphrase. Everything comes back. Two settings belong to the device, so you switch them on again: Face ID unlock, and opening without the passphrase.</p>
+    <p><b>Moving to another device</b> (phone to iPad, or a new phone): back up on one, open the app on the other, then restore the file there (via iCloud Drive or AirDrop). A restore <b>replaces</b> what's on that device: it's a copy, not a sync.</p>
+    <div class="btns"><button class="iconbtn" data-act="help-open" data-h="backup">More help</button><button class="primary" data-act="backup">Back up now</button></div>`;
+}
+function exitDemo() {
+  if (!DEMO) return;
+  DEMO = false; demoUI(false);
+  if (!REAL) { location.reload(); return; }
+  S = REAL.S; const back = REAL.view; REAL = null; DBL = null; budgetTarget = null; budgetMonth = null;
+  loadConfig(); refresh(); go(back);
+  toast('Back to your own data.');
+}
 
 function loadConfig() {
   CFG = null;
@@ -246,7 +316,8 @@ function welcome() {
         <li>${icon('help')}<span>Help is under the <b>?</b> button at the top of every screen.</span></li>
       </ul>
     </div>
-    <button class="primary" data-act="gate-start">Get started</button>`;
+    <button class="primary" data-act="gate-start">Get started</button>
+    <button class="iconbtn demo-start" data-act="demo-start">See a demo first (made-up data)</button>`;
 }
 function passphraseForm() {
   $('#gate-body').innerHTML = `
@@ -314,6 +385,7 @@ function updateLockUI() {
 }
 
 function lockNow() {
+  if (DEMO) { DEMO = false; demoUI(false); if (REAL) S = REAL.S; REAL = null; }
   showGate.manual = true;
   S = null; A = null; CFG = null;
   store.lock();
@@ -343,6 +415,7 @@ function setShare(on) {
 // ---------------------------------------------------------------- render
 function vHelp() {
   return `<div class="pagehead"><span class="gi" style="--c:var(--accent)">${icon('help')}</span><div><h1>Help</h1><div class="muted small">How Muz Spend works. Tap a heading to open it.</div></div></div>
+  ${DEMO ? '' : `<div class="card demo-cta"><div><b>Show someone how it works</b><div class="muted small">A demo with made-up transactions, categories and a budget. Your own data stays hidden and untouched.</div></div><button class="iconbtn" data-act="demo-start">Demo</button></div>`}
   <div class="searchbox" style="margin-bottom:12px">${icon('search')}<input type="search" id="help-q" placeholder="Search help…" autocomplete="off"></div>
   <div class="card help">${HELP.map(([id, title, body]) => `<details name="help" data-h="${id}"><summary>${esc(title)}${icon('chev', 'chev')}</summary><div class="hb">${body}</div></details>`).join('')}
   <p class="muted small" id="help-none" hidden>Nothing matches. Try another word.</p></div>
@@ -531,7 +604,7 @@ function vOverview() {
     ${oneoffs.length ? `<div class="card tile" style="--c:var(--s4)"><div class="lbl"><span class="dot"></span>One-offs</div><div class="val">${share ? pct(oneoffTotal, total) : money(oneoffTotal, 0)}</div><div class="delta">${plural(oneoffs.length, 'item')} · not in averages</div></div>
     <div class="card tile" style="--c:var(--s3)"><div class="lbl"><span class="dot"></span>Total incl. one-offs</div><div class="val">${share ? '' : money(total, 0)}</div><div class="delta">Excludes transfers, super, tax & capital</div></div>` : ''}
   </div>` : '';
-  return `${SU().done ? '' : setupCardSmall()}${doublesNote('ov')}${budSlim()}${filtersBar()}${ownCard}
+  return `${SU().done ? '' : setupCardSmall()}${backupCard()}${doublesNote('ov')}${budSlim()}${filtersBar()}${ownCard}
   ${unknown.length && !share ? `<div class="note"><span>${plural(unknown.length, 'transaction')} (${money(unknown.reduce((s, t) => s - t.cents, 0))}) in this period still need a category.</span><button class="linkbtn" data-go="review">Review now</button></div>` : ''}
   <div class="hero">
     <div class="lbl">${BIZON() && BOOK === 'biz' ? 'Business spending' : 'Living spending'}${oneoffTotal ? ' (without one-offs)' : ''}</div>
@@ -1328,6 +1401,7 @@ async function assignGroup(grp, id, always, also = []) {
     ALW.delete(grp.key + '|o');
     return applyMatch(a.text, 'o', id, a.also);
   }
+  noteWork(1 + also.length);
   for (const g of [grp, ...also]) {
     if (always) {
       S.overrides[g.key] = { cat: id, sign: 'o', created: new Date().toISOString() };
@@ -2137,6 +2211,7 @@ async function importCsv(f, stage) {
 
 async function importFiles(files) {
   if (!files.length) return;
+  if (DEMO) { toast('Not available in the demo. Exit demo to load your own statements.', 4000); return; }
   const results = [];
   toast(`<span class="spinner"></span>Starting…`, 0);
   for (const [n, f] of files.entries()) {
@@ -2152,6 +2227,7 @@ async function importFiles(files) {
     }
   }
   lastImport = results;
+  if (results.some(r => r.ok)) noteWork(0, true);
   try {
     await persist();
   } catch (e) {
@@ -2470,7 +2546,7 @@ function vSettings() {
   if (CFG) for (const c of CFG.cats.values()) { if (!byGroup.has(c.group)) byGroup.set(c.group, []); byGroup.get(c.group).push(c); }
   const used = new Set(S.txns.map(t => t._cat));
   const cw = capWrong();
-  return `${featuresCard()}${tripSettingsCard()}<div class="card"><h2>Categories</h2>
+  return `${DEMO ? '' : `<div class="card demo-cta"><div><b>Demo</b><div class="muted small">Show friends how the app works with made-up data. Your own data stays hidden and untouched; <b>Exit demo</b> brings it straight back.</div></div><button class="primary sm" data-act="demo-start">Show a demo</button></div>`}${featuresCard()}${tripSettingsCard()}<div class="card"><h2>Categories</h2>
     ${cw.length ? `<div class="note"><span>⚠️ ${cw.length === 1 ? 'This looks' : 'These look'} like investments or trading but ${cw.length === 1 ? "isn't" : "aren't"} Capital, so ${cw.length === 1 ? 'it counts' : 'they count'} as ${[...new Set(cw.map(c => (c.cls === 'living' ? 'spending' : c.cls)))].join(' or ')}: <b>${cw.map(c => esc(c.name)).join(', ')}</b>. To fix: tap <b>+ Add category</b> and add one as <b>Capital</b>, then delete ${cw.length === 1 ? 'this one' : 'these'} and move ${cw.length === 1 ? 'its' : 'their'} transactions to it.</span></div>` : ''}
     ${CFG ? `<div class="setrow"><div>Categories file<div class="d">Version ${esc(S.config.version || '—')} · ${CFG.cats.size} categories · ${CFG.rules.length} rules · ${S.trips.length} trips</div></div>
       <span><button class="iconbtn" data-act="import-config">Replace</button> <button class="iconbtn" data-act="export-config">Export</button></span></div>` : `<div class="setrow"><div>Categories file<div class="d">None yet</div></div><span><button class="primary sm" data-act="import-config">Import</button> <button class="iconbtn" data-act="basic-config">Use basic set</button></span></div>`}
@@ -2498,8 +2574,8 @@ function vSettings() {
   </div>
   <div class="card"><h2>Data</h2>
     ${FEAT('accountant') ? '<div class="setrow"><div>Spreadsheet for your accountant<div class="d">Excel file for one account and financial year: every transaction with its category, and totals by category.</div></div><button class="iconbtn" data-act="xp-open">Create</button></div>' : ''}
-    <div class="setrow"><div>Export encrypted backup<div class="d">${S.settings.lastBackup ? `Last backup ${localDate(S.settings.lastBackup)}` : 'No backup yet'}. Includes your categories file, spreadsheet and choices. Needs a passphrase to open.</div></div><button class="iconbtn" data-act="backup">Export</button></div>
-    <div class="setrow"><div>Restore from backup<div class="d">Replaces all data on this device with the backup.</div></div><button class="iconbtn" data-act="restore">Import</button></div>
+    <div class="setrow"><div>Export encrypted backup<div class="d">${S.settings.lastBackup ? `Last backup ${localDate(S.settings.lastBackup)}` : 'No backup yet'}. Includes everything: transactions, categories, choices, notes, budget. Encrypted with a passphrase; it never leaves the device unless you move it. <button class="linkbtn small" data-act="bk-why">Why back up?</button> · <button class="linkbtn small" data-act="help-open" data-h="backup">More help</button></div></div><button class="iconbtn" data-act="backup">Export</button></div>
+    <div class="setrow"><div>Restore from backup<div class="d">Replaces all data on this device with the backup (a copy, not a merge). Also how you move your data to another phone or iPad. Afterwards, switch Face ID and “open without passphrase” on again if you use them.</div></div><button class="iconbtn" data-act="restore">Import</button></div>
     <div class="setrow"><div>Storage<div class="d" id="storage">${plural(S.txns.length, 'transaction')} · ${plural(S.statements.length, 'statement')} · ${plural(Object.keys(S.overrides).length, 'payee choice')}</div></div></div>
     <div class="setrow"><div>Reset app<div class="d">Erases everything on this device (statements, categories, spreadsheet, choices, keys) so you can start again.</div></div><button class="iconbtn danger" data-act="erase">Reset</button></div>
   </div>
@@ -2850,6 +2926,9 @@ document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
   const act = el.dataset.act;
+  if (DEMO && DEMO_BLOCK.has(act)) { toast('Not available in the demo. Nothing here is saved or exported; <b>Exit demo</b> to use your own data.', 4500); return; }
+  if (act === 'demo-start') { enterDemo(); return; }
+  if (act === 'demo-exit') { exitDemo(); return; }
   try {
     switch (act) {
       case 'create': {
@@ -2899,6 +2978,7 @@ document.addEventListener('click', async e => {
         const id = await pickCategory({ title: `One category for ${plural(list.length, 'small payee')}` });
         if (!id) return;
         for (const g of list) { S.overrides[g.key] = { cat: id, sign: 'o', created: new Date().toISOString() }; for (const t of g.txns) delete t.cat; }
+        noteWork(1);
         await persist(); toast(`${plural(list.length, 'payee')} → ${esc(catName(id))} (remembered)`, 4000); refresh(); return;
       }
       case 'more': TF.limit += 300; render(); return;
@@ -2908,6 +2988,7 @@ document.addEventListener('click', async e => {
       case 'rsel': { const k = el.closest('.q').dataset.key; RSEL.has(k) ? RSEL.delete(k) : RSEL.add(k); render(); return; }
       case 'rsel-clear': RSEL.clear(); render(); return;
       case 'bulk-apply': {
+        noteWork(1);
         const mode = el.dataset.mode, makeDefault = $('#bulk-default')?.checked;
         const id = await pickCategory({ title: mode === 'tx' ? `Category for ${plural(SEL.ids.size, 'transaction')}` : `Category for ${plural(RSEL.size, 'payee')}` });
         if (!id) return;
@@ -2954,6 +3035,7 @@ document.addEventListener('click', async e => {
       case 'alw-edit': alwSheet(el.dataset.k, el.dataset.s); return;
       case 'alw-reset': ALW.delete(el.dataset.k + '|' + el.dataset.s); closeSheet(); render(); return;
       case 'alw-save': {
+        noteWork(1);
         const text = $('#alw-text').value.trim(), k = el.dataset.k, sg = el.dataset.s;
         const m = matchInfo(text, sg, bookOf(k));
         if (m.short || !m.payees.some(p => p.key === k)) { $('#alw-info').innerHTML = alwInfoHtml(text, sg, k); return; }
@@ -2969,6 +3051,7 @@ document.addEventListener('click', async e => {
         return;
       }
       case 'guess-change': {
+        noteWork(1);
         const grp = A.guesses[+el.closest('[data-g]').dataset.g];
         const id = await pickCategory({ title: grp.display, current: grp.txns[0]._cat });
         if (!id) return;
@@ -2994,6 +3077,7 @@ document.addEventListener('click', async e => {
         openSheet(`<div class="grab"></div><h3>More</h3><div class="menu-list">${[...(SU().done ? [] : [['setup', 'Finish setting up', 'spark']]), ['recurring', 'Recurring payments'], ['statements', 'Statements'], ['settings', 'Settings'], ['help', 'Help']].map(([v, l, ic]) => `<button data-go="${v}">${icon(ic || v)}${l}</button>`).join('')}</div>`);
         return;
       case 'bud-save':
+        noteWork(0, true);
         S.budget = { ...(S.budget || {}), target: budgetPlan(budgetTarget).sum, saved: new Date().toISOString() };
         budgetTarget = null; await persist(); render(); toast('Budget saved. Tracking is on.'); return;
       case 'bud-reset':
@@ -3032,15 +3116,17 @@ document.addEventListener('click', async e => {
         else { await store.enableDevice(); lockOff = true; S.settings.lockChoice = 'off'; toast('The app now opens without a passphrase on this device.', 5000); }
         await persist(); updateLockUI(); render(); return;
       case 'close-sheet': closeSheet(); return;
-      case 'tx-save': return saveTx(el.dataset.id);
+      case 'tx-save': noteWork(1); return saveTx(el.dataset.id);
       case 'tx-reset': { const t = S.txns.find(x => x.id === el.dataset.id); for (const k of ['cat', 'trip', 'oneoff']) delete t[k]; await persist(); closeSheet(); refresh(); return; }
       case 'guess-ok': {
+        noteWork(1);
         const grp = A.guesses[+el.closest('[data-g]').dataset.g];
         S.overrides[grp.key] = { cat: grp.cat, sign: grp.txns[0].cents < 0 ? 'o' : 'i', via: 'kept', created: new Date().toISOString() };
         delete S.guesses[grp.key];
         await persist(); refresh(); return;
       }
       case 'guess-hi': {
+        noteWork(1);
         const hi = A.guesses.filter(x => x.conf === 'high');
         for (const grp of hi) { S.overrides[grp.key] ||= { cat: grp.cat, sign: grp.txns[0].cents < 0 ? 'o' : 'i', via: 'kept', created: new Date().toISOString() }; delete S.guesses[grp.key]; }
         await persist(); refresh(); toast(`Kept ${plural(hi.length, 'guess')}.`.replace('guesss', 'guesses')); return;
@@ -3067,7 +3153,7 @@ document.addEventListener('click', async e => {
       case 'su-need': SU().need = true; await persist(); refresh(); window.scrollTo(0, 0); return;
       case 'su-tripsdone': SU().trips = true; if (S.settings.home) delete S.settings.home.guessed; await persist(); render(); window.scrollTo(0, 0); return;
       case 'su-reviewdone': SU().reviewDone = true; await persist(); render(); window.scrollTo(0, 0); return;
-      case 'su-finish': SU().done = true; await persist(); toast('Setup finished. Help is under the ? button any time.', 5000); go('overview'); return;
+      case 'su-finish': SU().done = true; noteWork(0, true); await persist(); toast('Setup finished. Help is under the ? button any time.', 5000); go('overview'); return;
       case 'su-skip':
         if (!(await confirmBox('Skip setup?', 'You can still do everything from the tabs. The standard categories stay loaded. Trips and the accountant spreadsheet are off; turn them on in Settings → Features.', 'Skip'))) return;
         SU().done = true; SU().cats ||= 'standard'; await persist(); go('overview'); return;
@@ -3094,6 +3180,7 @@ document.addEventListener('click', async e => {
       }
       case 'ai-reset': SU().preview = null; await persist(); render(); return;
       case 'ai-apply': {
+        noteWork(0, true);
         const P = SU().preview;
         if (P.mode === 'replace' && !(await confirmBox('Use these categories?', `${nCats(P.cats.length)} replace the standard set. Choices you made yourself are kept. You can rename or add categories later in Settings.`, 'Apply'))) return;
         return aiApply();
@@ -3382,11 +3469,13 @@ document.addEventListener('click', async e => {
         const text = await store.exportBackup(strip(S), p);
         hideToast();
         if (await saveFile(`muz-spend-backup-${localISO()}.json`, text, 'application/json', { title: 'Backup ready', note: 'Tap <b>Save</b>, then <b>Download</b>. It goes to the Files app → <b>Downloads</b>. Move it to iCloud Drive (or keep it there) so it survives losing this iPad. It opens only with the passphrase you just chose.' })) {
-          S.settings.lastBackup = new Date().toISOString(); await persist(); render(); toast('Backup saved to Files → Downloads.', 6000);
+          S.settings.lastBackup = new Date().toISOString(); S.settings.bk = { n: 0, big: 0 }; await persist(); render(); toast('Backup saved to Files → Downloads.', 6000);
         }
         return;
       }
       case 'restore': $('#backup-file').click(); return;
+      case 'bk-later': { const b = BK(); b.until = new Date(Date.now() + 7 * 864e5).toISOString(); b.sn = b.n; b.sb = b.big; await persist(); render(); toast('OK, a reminder again in a week, or after more changes.'); return; }
+      case 'bk-why': openSheet(backupWhy()); return;
       case 'erase': {
         const typed = await ask({ title: 'Reset app', label: 'Type RESET to confirm', type: 'text', note: 'This permanently deletes all statements, categories, spreadsheet, choices and keys from this device. Export a backup first if you might want them back.' });
         if (typed === 'RESET') { await store.erase(); location.reload(); }
@@ -3437,7 +3526,7 @@ document.addEventListener('change', async e => {
     if (!p) return;
     try {
       const data = await store.importBackup(await file.text(), p);
-      if (!(await confirmBox('Replace data?', `The backup has ${data.txns?.length || 0} transactions and ${data.statements?.length || 0} statements. This replaces everything currently on this device.`, 'Replace'))) return;
+      if (!(await confirmBox('Replace data?', `The backup has ${data.txns?.length || 0} transactions and ${data.statements?.length || 0} statements. This replaces everything currently on this device (it doesn't merge). Afterwards, switch Face ID and “open without passphrase” on again in Settings if you use them.`, 'Replace'))) return;
       S = migrate(data); delete S._migrated; S.appVersion = VERSION;
       loadConfig(); await persist(); refresh(); toast('Backup restored.');
     } catch (err) { toast(esc(err.message), 5000); }
