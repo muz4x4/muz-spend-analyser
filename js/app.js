@@ -13,7 +13,7 @@ import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, re
 import { makeGuesser } from './guess.js';
 import { demoData } from './demo.js';
 
-export const VERSION = '0.12.1';
+export const VERSION = '0.12.2';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -415,7 +415,6 @@ function setShare(on) {
 // ---------------------------------------------------------------- render
 function vHelp() {
   return `<div class="pagehead"><span class="gi" style="--c:var(--accent)">${icon('help')}</span><div><h1>Help</h1><div class="muted small">How Muz Spend works. Tap a heading to open it.</div></div></div>
-  ${DEMO ? '' : `<div class="card demo-cta"><div><b>Show someone how it works</b><div class="muted small">A demo with made-up transactions, categories and a budget. Your own data stays hidden and untouched.</div></div><button class="iconbtn" data-act="demo-start">Demo</button></div>`}
   <div class="searchbox" style="margin-bottom:12px">${icon('search')}<input type="search" id="help-q" placeholder="Search help…" autocomplete="off"></div>
   <div class="card help">${HELP.map(([id, title, body]) => `<details name="help" data-h="${id}"><summary>${esc(title)}${icon('chev', 'chev')}</summary><div class="hb">${body}</div></details>`).join('')}
   <p class="muted small" id="help-none" hidden>Nothing matches. Try another word.</p></div>
@@ -810,17 +809,16 @@ function vCat() {
       ${list.map(([id, v]) => `<div class="catrow" data-open="cat" data-id="${esc(id)}" style="--c:var(${gColor(group)})"><span class="gi">${gIcon(group)}</span><span class="nm">${esc(catName(id))}</span>
         <div class="track"><div class="bar" style="width:${(Math.max(0, v) / mx * 100).toFixed(1)}%"></div></div><span class="amt">${share ? pct(v, total) : `${money(v, 0)}<span class="pct">${pct(v, total)}</span>`}</span>${icon('chev')}</div>`).join('') || '<p class="muted">No spending in this period.</p>'}</div>`;
   }
-  // FY × quarter table and calendar years (all dates, same account/trip filters, without one-offs)
+  // Year × quarter table: calendar years, Q1 = Jan–Mar (all dates, same account/trip filters, without one-offs)
   const allReg = all.filter(t => !t._oneoff);
-  const fyQ = new Map(), cal = new Map();
+  const yQ = new Map();
   for (const t of allReg) {
-    const fy = fyOf(t.date), fq = ((qOf(t.date) + 1) % 4) + 1; // Jul–Sep = Q1
-    if (!fyQ.has(fy)) fyQ.set(fy, [0, 0, 0, 0]);
-    fyQ.get(fy)[fq - 1] += spendOf(t);
-    const y = t.date.slice(0, 4); cal.set(y, (cal.get(y) || 0) + spendOf(t));
+    const y = t.date.slice(0, 4);
+    if (!yQ.has(y)) yQ.set(y, [0, 0, 0, 0]);
+    yQ.get(y)[qOf(t.date) - 1] += spendOf(t);
   }
   const cell = v => (share ? '' : v ? money(v, 0) : '–');
-  const fyRows = [...fyQ.entries()].sort((a, b) => b[0] - a[0]);
+  const yRows = [...yQ.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1));
   // payees
   const byM = new Map();
   for (const t of reg) { const k = t._d.mkey; if (!byM.has(k)) byM.set(k, { name: t._d.display, total: 0, n: 0 }); const m = byM.get(k); m.total += spendOf(t); m.n++; }
@@ -842,11 +840,9 @@ function vCat() {
       ${drawBars(bl, gran, { avg, color: `var(${gColor(group)})` })}</div>
     ${subs}
     <div class="grid g2">
-      <div class="card"><h2>By financial year and quarter</h2><div class="sub">All your data · Q1 = Jul–Sep · without one-offs</div>
+      <div class="card"><h2>By year and quarter</h2><div class="sub">All your data · Q1 = Jan–Mar · without one-offs</div>
         <table><thead><tr><th></th><th class="n">Q1</th><th class="n">Q2</th><th class="n">Q3</th><th class="n">Q4</th><th class="n">Total</th></tr></thead><tbody>
-        ${fyRows.map(([fy, q]) => `<tr><td><b>${fyLabel(fy)}</b></td>${q.map(v => `<td class="n">${cell(v)}</td>`).join('')}<td class="n"><b>${share ? '' : money(q.reduce((a, b) => a + b, 0), 0)}</b></td></tr>`).join('')}</tbody></table>
-        <div class="sub" style="margin:12px 0 4px">Calendar years</div>
-        <table><tbody>${[...cal.entries()].sort().reverse().map(([y, v]) => `<tr><td>${y}</td><td class="n">${share ? '' : money(v, 0)}</td></tr>`).join('')}</tbody></table></div>
+        ${yRows.map(([y, q]) => `<tr><td><b>${y}</b></td>${q.map(v => `<td class="n">${cell(v)}</td>`).join('')}<td class="n"><b>${share ? '' : money(q.reduce((a, b) => a + b, 0), 0)}</b></td></tr>`).join('')}</tbody></table></div>
       <div class="card"><h2>Top payees</h2><div class="sub">In this period</div>
         <table><tbody>${topM.map(m => `<tr class="click" data-search="${esc(m.name)}"><td>${esc(m.name)}<div class="muted small">${plural(m.n, 'transaction')}</div></td><td class="n">${share ? pct(m.total, regTotal) : money(m.total, 0)}</td></tr>`).join('') || '<tr><td class="muted">None.</td></tr>'}</tbody></table></div>
     </div>
@@ -2546,7 +2542,7 @@ function vSettings() {
   if (CFG) for (const c of CFG.cats.values()) { if (!byGroup.has(c.group)) byGroup.set(c.group, []); byGroup.get(c.group).push(c); }
   const used = new Set(S.txns.map(t => t._cat));
   const cw = capWrong();
-  return `${DEMO ? '' : `<div class="card demo-cta"><div><b>Demo</b><div class="muted small">Show friends how the app works with made-up data. Your own data stays hidden and untouched; <b>Exit demo</b> brings it straight back.</div></div><button class="primary sm" data-act="demo-start">Show a demo</button></div>`}${featuresCard()}${tripSettingsCard()}<div class="card"><h2>Categories</h2>
+  return `${featuresCard()}${tripSettingsCard()}<div class="card"><h2>Categories</h2>
     ${cw.length ? `<div class="note"><span>⚠️ ${cw.length === 1 ? 'This looks' : 'These look'} like investments or trading but ${cw.length === 1 ? "isn't" : "aren't"} Capital, so ${cw.length === 1 ? 'it counts' : 'they count'} as ${[...new Set(cw.map(c => (c.cls === 'living' ? 'spending' : c.cls)))].join(' or ')}: <b>${cw.map(c => esc(c.name)).join(', ')}</b>. To fix: tap <b>+ Add category</b> and add one as <b>Capital</b>, then delete ${cw.length === 1 ? 'this one' : 'these'} and move ${cw.length === 1 ? 'its' : 'their'} transactions to it.</span></div>` : ''}
     ${CFG ? `<div class="setrow"><div>Categories file<div class="d">Version ${esc(S.config.version || '—')} · ${CFG.cats.size} categories · ${CFG.rules.length} rules · ${S.trips.length} trips</div></div>
       <span><button class="iconbtn" data-act="import-config">Replace</button> <button class="iconbtn" data-act="export-config">Export</button></span></div>` : `<div class="setrow"><div>Categories file<div class="d">None yet</div></div><span><button class="primary sm" data-act="import-config">Import</button> <button class="iconbtn" data-act="basic-config">Use basic set</button></span></div>`}
