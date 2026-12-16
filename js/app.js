@@ -15,7 +15,7 @@ import { demoData } from './demo.js';
 import { pdfFacts, pdfKind, csvFacts, csvLooksLikeTransactions, STATUS } from './check.js';
 import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSample, maskedCsvSample, aiRequest as fmtRequest, formatSummary } from './formats.js';
 
-export const VERSION = '0.15.1';
+export const VERSION = '0.15.2';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -326,6 +326,7 @@ function welcome() {
       <ul>
         <li>${icon('lock')}<span>Everything stays on this device, encrypted. Nothing is sent anywhere.</span></li>
         <li>${icon('spark')}<span>Setting up takes about 15 minutes, one step at a time. You can stop and come back.</span></li>
+        <li>${icon('review')}<span>Optional: use your own AI chat (e.g. free Google Gemini) to sort payees faster. You talk to it directly; only its category suggestions come back into the app.</span></li>
         <li>${icon('help')}<span>Want the details first? <b>How it works</b> below opens the full help. Later it's under the <b>?</b> button at the top of every screen.</span></li>
       </ul>
     </div>
@@ -1399,7 +1400,7 @@ function vReview() {
   return `${q.length ? `<div class="note"><span>${plural(q.length, 'payee')} need a category, biggest first. One tap covers every transaction from that payee, now and in future statements. Tick several with ✓ to give them one category.</span></div>
   <div class="small muted"><b>Sorted: ${pctDone}% of spending</b>${share ? '' : ` · ${money(SM.left, 0)} left`} in ${plural(q.length, 'payee')}</div><div class="progress"><span style="width:${pctDone}%"></span></div>
   ${pctDone >= 95 ? `<div class="note ok"><span>The rest is small: under 5% of your spending. You can stop here. Unsorted payees stay in Review and count in your totals as <i>Uncategorised</i>.</span></div>` : ''}
-  <div class="card aicta${bigList ? ' rec' : ''}"><div><b>${bigList ? `Recommended: let an AI sort these ${q.length}` : 'Faster: let an AI sort them'}</b><div class="muted small">Copy the payees into Claude, ChatGPT or another AI, paste its answer back, check it, apply.${bigList ? ' Most get placed in one go; Review then only has the leftovers.' : ''}</div></div><button class="${bigList ? 'primary sm' : 'iconbtn'}" data-go="ai">${icon('spark')}Sort with AI</button></div>
+  <div class="card aicta${bigList ? ' rec' : ''}"><div><b>${bigList ? `Recommended: let an AI sort these ${q.length}` : 'Faster: let an AI sort them'}</b><div class="muted small">Copy the payees into your own AI chat (e.g. Gemini, ChatGPT), paste its answer back, check it, apply.${bigList ? ' Most get placed in one go; Review then only has the leftovers.' : ''}</div></div><button class="${bigList ? 'primary sm' : 'iconbtn'}" data-go="ai">${icon('spark')}Sort with AI</button></div>
   ${small.length >= 5 ? `<div class="card smallcard"><div><b>${plural(small.length, 'small payee')}</b><div class="muted small">Seen once or twice, under $20 each${share ? '' : `, ${money(small.reduce((a, g) => a + g.total, 0), 0)} in total`}. Sort them together, or put them aside.</div></div><div class="sbtns"><button class="iconbtn" data-act="small-cat">One category for all…</button><button class="iconbtn" data-act="small-later">Later</button></div></div>` : ''}
   ${shown.map((grp, i) => {
     const onTrip = grp.txns.some(t => t._trip);

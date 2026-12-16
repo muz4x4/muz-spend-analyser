@@ -8,8 +8,9 @@ export const HELP = [
 <ol>
 <li><b>You download statements</b> from your bank's website or app: PDF statements or CSV transaction files, for each account (and credit card, if you want card purchases broken down).</li>
 <li><b>You load them into the app.</b> It reads every transaction on the device and checks the balances add up, so nothing is missed or misread. A file it can't check isn't loaded, and the app says why.</li>
-<li><b>Each payee gets a category</b> (Groceries, Fuel, Rent…). Many are sorted automatically from the payee's name; you sort the rest once in <b>Review</b>, optionally with help from an AI chat. Every later statement uses your choices.</li>
-<li><b>Money moved between your own accounts</b> (including paying off a credit card) is a transfer, not spending, so it isn't counted twice.</li>
+<li><b>Each payee gets a category</b> (Groceries, Fuel, Rent…). Many are sorted automatically from the payee's name. For the rest, you can use <b>your own AI chat</b> to suggest categories, or sort them by hand in <b>Review</b>. Every later statement uses your choices.</li>
+<li><b>You stay in control.</b> Your data stays on your device, under your control. If you use an AI, you talk directly with your own AI account (for example free Google Gemini), separately from this app. The app copies a list of payees for you to paste in, and you decide whether to send it. Only the AI's answer comes back into the app: which category each payee belongs to. You check it before it's applied. See <b>Using your own AI chat</b>.</li>
+<li><b>Money moved between your own accounts</b> is a transfer, not spending, so it isn't counted twice. That includes paying off a credit card, and moving money between your accounts at different banks (the same amount out of one and into the other within 3 days, both described as a transfer). You can change any of these in Review.</li>
 <li><b>You see the results:</b> Overview (spending by category and month), History (every transaction, searchable), Budget, and Trips if you turn them on.</li>
 <li><b>You keep a backup.</b> The data lives only on this device, so make an encrypted backup file now and then (the app reminds you).</li>
 </ol>
@@ -59,7 +60,8 @@ export const HELP = [
 <ul>
 <li><b>Someone using your unlocked device.</b> By default the app opens without the passphrase and relies on your lock screen. For more protection: <b>Settings → Security</b>, turn off <b>Open without passphrase on this device</b>.</li>
 <li><b>Files you save yourself.</b> The accountant spreadsheet and the categories file are <i>not</i> encrypted. Send them only to people you trust, and delete copies you don't need.</li>
-<li><b>What you choose to share.</b> <b>Search the web</b> sends a payee's name to Google. <b>Sort with AI</b> puts payee names (no amounts, dates or account numbers) on your clipboard for you to paste into an AI chat. <b>Set up with AI</b> copies a masked sample of a statement's layout (names, numbers and amounts hidden); you can read it first.</li>
+<li><b>Using an AI is optional and stays in your hands.</b> You talk to your own AI account directly; the app never contacts it. <b>Sort with AI</b> puts payee names (no amounts, dates or account numbers) on your clipboard for you to paste, and only the AI's category suggestions come back into the app.</li>
+<li><b>What you choose to share.</b> <b>Search the web</b> sends a payee's name to Google. <b>Set up with AI</b> copies a masked sample of a statement's layout (names, numbers and amounts hidden); you can read it first.</li>
 <li><b>A weak passphrase.</b> Use four or more random words.</li>
 <li><b>A hacked or virus-infected device.</b> No app can fully protect against that; keep iOS up to date.</li>
 </ul>
@@ -198,11 +200,28 @@ export const HELP = [
 <li>The red number on the tab counts payees to sort plus guesses to check.</li>
 </ul>`],
 
-  ['ai', 'Categories with an AI (Claude, ChatGPT…)', `
+  ['yourai', 'Using your own AI chat', `
+<p><b>You stay in control.</b> This app has no AI built in and never contacts one. You talk directly with your own AI account, in its own app or website. It's a separate service, between you and that company.</p>
+<ol>
+<li>In <b>Review</b>, tap <b>Sort with AI</b>. The app copies a request to your clipboard: payee names and a sample of their statement text. No exact amounts, dates, balances or account numbers, and payments to and from people are left out.</li>
+<li>Open your AI chat and paste it in. You can read it first and decide whether to send it.</li>
+<li>The AI replies with a category for each payee. Copy its whole reply.</li>
+<li>Paste it into the app. <b>Only this result is loaded</b>: the category matches. You check them in a preview before tapping <b>Apply</b>, and they then wait in <b>Review</b> for you to keep or change.</li>
+</ol>
+<ul>
+<li><b>Which AI?</b> Any works. If you don't have one, <b>Google Gemini</b> is a good free choice: sign in at gemini.google.com or in the Gemini app with a Google account. ChatGPT, Microsoft Copilot and Claude work just as well.</li>
+<li><b>Your AI account's privacy setting.</b> On free plans, the AI company may use your chats to improve its AI unless you turn that off: in Gemini, <i>Gemini Apps Activity</i>; in ChatGPT, <i>Improve the model for everyone</i>.</li>
+<li><b>Reply cut short?</b> Free plans limit how much you can paste. Try again later, or sort some payees by hand first so the list is shorter.</li>
+<li><b>Prefer no AI?</b> Sort payees by hand in <b>Review</b> instead.</li>
+<li><b>New bank layouts work the same way.</b> The app copies a masked sample (names, numbers and amounts hidden). Your AI replies with a description of the columns, and only that description is loaded back.</li>
+</ul>
+<p>Step by step, with pictures: <b>Categories with an AI</b> below.</p>`],
+
+  ['ai', 'Categories with an AI (Gemini, ChatGPT…)', `
 <p>An AI chat can design categories for you and sort most payees in a few minutes. Open it from the setup categories step, from <b>Review → Sort with AI</b>, or from <b>Settings → Your categories</b>.</p>
 <ol>
 <li>Describe your situation in a sentence or two (household, business, pets, cars).</li>
-<li>Tap <b>Copy request</b>, open Claude, ChatGPT or another AI chat, paste and send.</li>
+<li>Tap <b>Copy request</b>, open your own AI chat (Google Gemini, ChatGPT, Copilot, Claude or another), paste and send.</li>
 </ol>
 <figure><img src="help/ai-copy.png" alt="The describe box and the Copy request button, highlighted" loading="lazy" width="585" height="747"></figure>
 <ol start="3">
