@@ -17,7 +17,7 @@ import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSam
 import { suggestPassphrase } from './words.js';
 import { device } from './device.js';
 
-export const VERSION = '0.15.5';
+export const VERSION = '0.15.6';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -369,7 +369,7 @@ function welcome() {
       <ul>
         <li>${icon('lock')}<span>Everything stays on this device, encrypted. Nothing is sent anywhere.</span></li>
         <li>${icon('spark')}<span>Setting up takes about 15 minutes, one step at a time. You can stop and come back.</span></li>
-        <li>${icon('review')}<span>Optional: use your own AI chat (e.g. free Google Gemini) to sort payees faster. You talk to it directly; only its category suggestions come back into the app.</span></li>
+        <li>${icon('review')}<span>Optional: use <b>your own AI chat</b> (e.g. free Google Gemini) to sort payees faster. You talk to it directly; only its category suggestions come back into the app.</span></li>
         <li>${icon('help')}<span>Want the details first? <b>How it works</b> below opens the full help. Later it's under the <b>?</b> button at the top of every screen.</span></li>
       </ul>
     </div>
@@ -1454,7 +1454,7 @@ function vReview() {
   return `${q.length ? `<div class="note"><span>${plural(q.length, 'payee')} need a category, biggest first. One tap covers every transaction from that payee, now and in future statements. Tick several with ✓ to give them one category.</span></div>
   <div class="small muted"><b>Sorted: ${pctDone}% of spending</b>${share ? '' : ` · ${money(SM.left, 0)} left`} in ${plural(q.length, 'payee')}</div><div class="progress"><span style="width:${pctDone}%"></span></div>
   ${pctDone >= 95 ? `<div class="note ok"><span>The rest is small: under 5% of your spending. You can stop here. Unsorted payees stay in Review and count in your totals as <i>Uncategorised</i>.</span></div>` : ''}
-  <div class="card aicta${bigList ? ' rec' : ''}"><div><b>${bigList ? `Recommended: let an AI sort these ${q.length}` : 'Faster: let an AI sort them'}</b><div class="muted small">Copy the payees into your own AI chat (e.g. Gemini, ChatGPT), paste its answer back, check it, apply.${bigList ? ' Most get placed in one go; Review then only has the leftovers.' : ''}</div></div><button class="${bigList ? 'primary sm' : 'iconbtn'}" data-go="ai">${icon('spark')}Sort with AI</button></div>
+  <div class="card aicta${bigList ? ' rec' : ''}"><div><b>${bigList ? `Recommended: let an AI sort these ${q.length}` : 'Faster: let an AI sort them'}</b><div class="muted small">Copy the payees into <b>your own AI chat</b> (e.g. Gemini, ChatGPT), paste its answer back, check it, apply.${bigList ? ' Most get placed in one go; Review then only has the leftovers.' : ''}</div></div><button class="${bigList ? 'primary sm' : 'iconbtn'}" data-go="ai">${icon('spark')}Sort with AI</button></div>
   ${small.length >= 5 ? `<div class="card smallcard"><div><b>${plural(small.length, 'small payee')}</b><div class="muted small">Seen once or twice, under $20 each${share ? '' : `, ${money(small.reduce((a, g) => a + g.total, 0), 0)} in total`}. Sort them together, or put them aside.</div></div><div class="sbtns"><button class="iconbtn" data-act="small-cat">One category for all…</button><button class="iconbtn" data-act="small-later">Later</button></div></div>` : ''}
   ${shown.map((grp, i) => {
     const onTrip = grp.txns.some(t => t._trip);
@@ -1882,7 +1882,7 @@ function vStatements() {
   const lab = S.labels.length;
   return `<div class="drop" id="drop">
       <strong>Add statements</strong><br>
-      <span class="small"><b>PDF statements or CSV downloads from any bank or credit card.</b> ING is read straight away; other banks are set up once with your own AI chat. PDF statements are the official record: where a PDF and a CSV cover the same dates, the PDF is used.</span><br>
+      <span class="small"><b>PDF statements or CSV downloads from any bank or credit card.</b> ING is read straight away; other banks are set up once with <b>your own AI chat</b>. PDF statements are the official record: where a PDF and a CSV cover the same dates, the PDF is used.</span><br>
       <button class="primary" data-act="pick" style="margin-top:10px">Choose files</button>
       <div class="small" style="margin-top:8px">Files are read on this device and not kept. Only the transactions are saved (encrypted). Large PDFs: add about 4 at a time.</div>
     </div>
@@ -2513,14 +2513,14 @@ function vSetup() {
   const body = {
     stmts: `<p><b>Any bank, PDF or CSV.</b> Download statements for each account (and credit card, if you want card purchases broken down) from your bank's website or app. PDF statements are best: they're the official record and the app checks every balance.</p>
       <p><b>ING</b> statements are read straight away. Download the quarterly PDFs plus an <b>interim</b> one for recent weeks. A CSV download can add years of history in one go.</p>
-      <p><b>Other banks and credit cards</b> (CBA, ANZ, Westpac, NAB, Amex…): the first statement from each is set up once with your own AI chat. The app copies a masked sample with names, numbers and amounts hidden. You paste it into your AI, then paste its short reply back. After that, statements like it load straight away. CSV downloads work too: you match the columns once.</p>
+      <p><b>Other banks and credit cards</b> (CBA, ANZ, Westpac, NAB, Amex…): the first statement from each is set up once with <b>your own AI chat</b>. The app copies a masked sample with names, numbers and amounts hidden. You paste it into your AI, then paste its short reply back. After that, statements like it load straight away. CSV downloads work too: you match the columns once.</p>
       <div class="small devbox">${devTips('files')}</div>
       ${S.statements.length ? `<p class="okline">${icon('check')} ${plural(S.statements.length, 'statement')} loaded · ${plural(S.txns.length, 'transaction')}</p>` : ''}
       <div class="sbtns"><button class="primary" data-act="pick">Choose files</button>${more('statements')}</div>`,
     need: `${featuresCard(true)}<div class="sbtns"><button class="primary" data-act="su-need">Continue</button></div>`,
     cats: `<p>Categories sort your spending, like <i>Food › Groceries</i>. Pick one way to start; you can change names and categories later.</p>
       <div class="choices">
-        <button class="choice rec" data-act="su-ai">${icon('spark')}<b>Let an AI suggest them <span class="tag">Recommended</span></b><span>Copy a request into your own AI chat (e.g. Gemini, ChatGPT), paste its reply, check it, apply. About 10 minutes.</span></button>
+        <button class="choice rec" data-act="su-ai">${icon('spark')}<b>Let an AI suggest them <span class="tag">Recommended</span></b><span>Copy a request into <b>your own AI chat</b> (e.g. Gemini, ChatGPT), paste its reply, check it, apply. About 10 minutes.</span></button>
         <button class="choice" data-act="su-standard">${icon('overview')}<b>Use the standard set</b><span>34 everyday categories that already know common shops.</span></button>
         <button class="choice" data-act="su-file">${icon('upload')}<b>Import a categories file</b><span>Someone in your household already set up? Ask them for theirs: in their app, <b>Settings → Categories → Export</b>. Their payee rules sort your matching transactions straight away, which can save most of the sorting.</span></button>
       </div>${more('ai')}`,
@@ -2647,7 +2647,7 @@ function vAI() {
     <textarea id="ai-desc" rows="3" placeholder="e.g. Couple in Brisbane, two kids, two cars. I run a small physio business (sole trader, not registered for GST).">${esc(su.desc || '')}</textarea>
     <label class="small"><input type="checkbox" id="ai-sizes"${su.sizes ? ' checked' : ''}> Include rough yearly sizes (like “$100–500”), not exact amounts. Helps the AI tell small and large costs apart.</label></div></div>
   <div class="card aistep">${num(2, 'Copy the request and ask the AI')}
-    <p class="small">Tap <b>Copy request</b>, open your own AI chat (e.g. Gemini, ChatGPT, Claude), paste it and send.</p>
+    <p class="small">Tap <b>Copy request</b>, open <b>your own AI chat</b> (e.g. Gemini, ChatGPT, Claude), paste it and send.</p>
     <div class="sbtns"><button class="primary" data-act="ai-copy">${icon('spark')}Copy request</button></div>
     <details class="small muted"><summary>What is sent?</summary>Only payee names, an example of each one's statement text, whether money goes in or out and how often${su.sizes ? ', and a rough yearly size' : ''}. No exact amounts, dates, balances or account numbers. Payments to and from people are left out.</details></div></div>
   <div class="card aistep">${num(3, 'Paste the AI’s reply')}
