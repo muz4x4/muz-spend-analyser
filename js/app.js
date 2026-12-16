@@ -13,7 +13,7 @@ import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, re
 import { makeGuesser } from './guess.js';
 import { demoData } from './demo.js';
 
-export const VERSION = '0.12.2';
+export const VERSION = '0.12.3';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -868,15 +868,15 @@ const ctile = (id, cls = '') => {
   return `<button class="ctile ${cls}" data-pickv="${esc(id)}" style="--c:var(${col})">${gIcon(c.group)}<span>${esc(c.name)}</span><span class="g">${esc(c.group)}</span></button>`;
 };
 let PK = null;
-function pickCategory({ title = 'Choose a category', current = '', suggest = [], extra = [] } = {}) {
+function pickCategory({ title = 'Choose a category', current = '', suggest = [], extra = [], noNew = false, all = false } = {}) {
   return new Promise(res => {
-    PK = { res, title, current, suggest: suggest.filter(id => CFG.cats.has(id)), extra, all: false, q: '' };
+    PK = { res, title, current, suggest: suggest.filter(id => CFG.cats.has(id)), extra, noNew, all, q: '' };
     drawPicker();
     $('#picker').classList.remove('hidden');
   });
 }
 function drawPicker(keep) {
-  const { title, current, suggest, extra, all, q } = PK;
+  const { title, current, suggest, extra, noNew, all, q } = PK;
   const used = mostUsed(9).filter(id => !suggest.includes(id));
   const order = { living: 0, income: 1, capital: 2, transfer: 3 };
   const byG = new Map();
@@ -886,10 +886,11 @@ function drawPicker(keep) {
   const html = `<div class="grab"></div><button class="x" data-act="pick-cancel" aria-label="Close">${icon('close')}</button>
     <h3>${esc(title)}</h3>
     <div class="searchbox">${icon('search')}<input type="search" id="pk-q" placeholder="Search categories" value="${esc(q)}" autocomplete="off"></div>
-    ${ql ? `<div class="ctiles">${found.map(c => ctile(c.id, c.id === current ? 'on' : '')).join('')}<button class="ctile more" data-act="pick-new">${icon('plus')}<span>New category “${esc(q.trim())}”</span></button></div>` : `
+    ${ql ? `<div class="ctiles">${found.map(c => ctile(c.id, c.id === current ? 'on' : '')).join('')}${noNew ? '' : `<button class="ctile more" data-act="pick-new">${icon('plus')}<span>New category “${esc(q.trim())}”</span></button>`}</div>${found.length || !noNew ? '' : '<p class="muted small">No category matches.</p>'}` : `
+    <div class="catacts"><button class="catact" data-act="${all ? 'pick-fewer' : 'pick-all'}">${icon('more')}<span>${all ? 'Fewer categories' : 'All categories'}</span></button>${noNew ? '' : `<button class="catact" data-act="pick-new">${icon('plus')}<span>New category</span></button>`}</div>
     ${extra.length ? `<div class="ctiles">${extra.map(([v, l, ic]) => `<button class="ctile${v === current ? ' on' : ''}" data-pickv="${esc(v)}" style="--c:var(--accent)">${icon(ic || 'other')}<span>${esc(l)}</span></button>`).join('')}</div>` : ''}
     ${suggest.length ? `<h4>Suggested</h4><div class="ctiles">${suggest.map(id => ctile(id, (id === current ? 'on ' : '') + 'sug')).join('')}</div>` : ''}
-    <h4>Most used</h4><div class="ctiles">${used.map(id => ctile(id, id === current ? 'on' : '')).join('')}${all ? '' : `<button class="ctile more" data-act="pick-all">${icon('more')}<span>All categories</span></button>`}<button class="ctile more" data-act="pick-new">${icon('plus')}<span>New category</span></button></div>
+    <h4>Most used</h4><div class="ctiles">${used.map(id => ctile(id, id === current ? 'on' : '')).join('')}</div>
     ${all ? [...byG.entries()].map(([g, list]) => `<h4 class="gh">${esc(g)}${list[0].cls !== 'living' ? ` · ${esc(list[0].cls)}, not spending` : ''}</h4><div class="ctiles">${list.map(c => ctile(c.id, c.id === current ? 'on' : '')).join('')}</div>`).join('') : ''}`}`;
   if (keep) return patchAround($('#picker-card'), html, '#pk-q');
   $('#picker-card').innerHTML = html;
@@ -1371,7 +1372,8 @@ function vReview() {
     <div class="top"><button class="tick" data-act="rsel" aria-label="Select ${esc(grp.display)}" aria-pressed="${RSEL.has(grp.key)}">${icon('check')}</button><div style="flex:1;min-width:0"><div class="merch">${esc(grp.display)}${bookOf(grp.key) === 'biz' ? ' <span class="tag biz">Business</span>' : ''}</div><div>${isPersonPay(grp.txns[0]) ? '' : webLink(grp.display, grp.txns[0]._d.town, 'sm')}</div><div class="muted small">${esc(grp.txns[0].type || (grp.kind === 'payment' ? 'Payment' : 'Purchase'))} · ${plural(grp.txns.length, 'transaction')} · ${grp.txns.length > 1 ? `${fdy(grp.txns[grp.txns.length - 1].date)} – ` : ''}${fdy(grp.txns[0].date)}${onTrip ? ` · on trip: ${esc(tripName(grp.txns.find(t => t._trip)._trip))}` : ''}</div>${usualLine(grp) ? `<div class="usual small">Usually ${usualLine(grp)}</div>` : ''}</div><div class="amt">${money(grp.total)}</div></div>
     ${(() => { const sim = similarPayees(grp); return sim.length ? `<label class="chk simrow small"><input type="checkbox" class="simchk" checked> Same category for ${plural(sim.length, 'similar payee')}: ${sim.slice(0, 3).map(g => esc(g.display)).join(', ')}${sim.length > 3 ? ` and ${sim.length - 3} more` : ''}</label>` : ''; })()}
     ${rvTxList(grp)}
-    <div class="ctiles">${quick(onTrip, bookOf(grp.key) === 'biz').map(id => ctile(id).replace('data-pickv', 'data-pick')).join('')}<button class="ctile more" data-act="pick-more">${icon('more')}<span>More…</span></button><button class="ctile more" data-act="rv-new">${icon('plus')}<span>New category</span></button></div>
+    <div class="catacts"><button class="catact" data-act="pick-more">${icon('more')}<span>All categories</span></button><button class="catact" data-act="rv-new">${icon('plus')}<span>New category</span></button></div>
+    <div class="ctiles">${quick(onTrip, bookOf(grp.key) === 'biz').map(id => ctile(id).replace('data-pickv', 'data-pick')).join('')}</div>
     <div class="rule">${alwLine(grp.key, 'o')} · <button class="linkbtn" data-act="skip">Later</button> · <button class="linkbtn" data-pick="${UNCAT}">Leave uncategorised</button></div>
   </div>`;
   }).join('')}
@@ -3040,9 +3042,10 @@ document.addEventListener('click', async e => {
       }
       case 'del-match': S.matches = S.matches.filter((x, i) => i !== +el.dataset.i); await persist(); refresh(); return;
       case 'pick-all': PK.all = true; drawPicker(); return;
+      case 'pick-fewer': PK.all = false; drawPicker(); return;
       case 'pick-more': {
         const q = el.closest('.q'); const grp = A.unknown[+q.dataset.q];
-        const id = await pickCategory({ title: grp.display, suggest: quick(grp.txns.some(t => t._trip), bookOf(grp.key) === 'biz') });
+        const id = await pickCategory({ title: grp.display, all: true, suggest: quick(grp.txns.some(t => t._trip), bookOf(grp.key) === 'biz') });
         if (id) return assignGroup(grp, id, q.querySelector('.always').checked, q.querySelector('.simchk')?.checked ? similarPayees(grp) : []);
         return;
       }
@@ -3057,7 +3060,7 @@ document.addEventListener('click', async e => {
       }
       case 'tx-cat': {
         const groups = [...new Set([...CFG.cats.values()].filter(c => c.cls === 'living').map(c => c.group))];
-        const v = await pickCategory({ title: 'Show transactions in', current: TF.cat, extra: [['all', 'All categories', 'overview'], ['flag', 'Needs review', 'review'], ...groups.map(g => [`g:${g}`, `${g} (all)`, groupIcon(g)])] });
+        const v = await pickCategory({ title: 'Show transactions in', current: TF.cat, noNew: true, extra: [['all', 'All categories', 'overview'], ['flag', 'Needs review', 'review'], ...groups.map(g => [`g:${g}`, `${g} (all)`, groupIcon(g)])] });
         if (v) { TF.cat = v; TF.limit = 150; render(); }
         return;
       }
