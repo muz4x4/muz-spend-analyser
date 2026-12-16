@@ -3,6 +3,21 @@
 // Each section: [id, title, html]. Use <ol> for steps, <ul> for points, <b> for tap paths.
 
 export const HELP = [
+  ['how', 'How the app works (start here)', `
+<p>Muz Spend Analyser shows where your money goes, using the statements your bank already gives you. It runs entirely on your iPhone or iPad.</p>
+<ol>
+<li><b>You download statements</b> from your bank's website or app: PDF statements or CSV transaction files, for each account (and credit card, if you want card purchases broken down).</li>
+<li><b>You load them into the app.</b> It reads every transaction on the device and checks the balances add up, so nothing is missed or misread. A file it can't check isn't loaded, and the app says why.</li>
+<li><b>Each payee gets a category</b> (Groceries, Fuel, Rent…). Many are sorted automatically from the payee's name; you sort the rest once in <b>Review</b>, optionally with help from an AI chat. Every later statement uses your choices.</li>
+<li><b>Money moved between your own accounts</b> (including paying off a credit card) is a transfer, not spending, so it isn't counted twice.</li>
+<li><b>You see the results:</b> Overview (spending by category and month), History (every transaction, searchable), Budget, and Trips if you turn them on.</li>
+<li><b>You keep a backup.</b> The data lives only on this device, so make an encrypted backup file now and then (the app reminds you).</li>
+</ol>
+<p><b>Is it safe?</b> Your data is encrypted on the device with your passphrase and is never sent anywhere: there's no server and no account. See <b>Is my data safe?</b> below.</p>
+<p><b>Which banks?</b> ING statements are read built in. For any other bank or card, the first statement is set up once with a free AI chat (it sees only a masked sample, never your details), and every later statement loads straight away. See <b>Other banks and new layouts</b>.</p>
+<p><b>Want to look first?</b> Tap <b>See a demo first</b> on the welcome screen: made-up data, nothing saved.</p>
+<p>Setting up takes about 15 minutes. <b>Setting up (step by step)</b> below walks through it.</p>`],
+
   ['setup', 'Setting up (step by step)', `
 <p>A new app starts with a welcome screen, then <b>Set up</b>: six or seven steps, one at a time. You can stop and come back; the card at the top of Overview takes you back. Already set up? Skip this.</p>
 <ol>
@@ -127,6 +142,9 @@ export const HELP = [
 </ol>
 <ul>
 <li><b>Nothing counted twice.</b> Paying the card from your bank account shows up twice: as money out of the bank, and as a payment received on the card. The app pairs them (same amount, within 5 days) and counts both as a transfer, not spending. The spending is the purchases on the card.</li>
+<li><b>Repayment split across accounts?</b> If you pay the card from two accounts (for example half each from two people's accounts), the app pairs both payments with the one payment on the card, as long as they're within 5 days and add up exactly.</li>
+<li><b>Didn't pair?</b> If the card's statement covers that date but a payment to the card from your bank doesn't match anything on it (a different amount or date), and the payment names that card (or it's the only card loaded and the payment doesn't name another brand, like Amex), it still counts as a transfer and is marked <b>check</b>, listed in <b>Review → Check these guesses</b> as “likely a card repayment”. Keep it, or change it if it was something else.</li>
+<li><b>Shared card, two cardholders?</b> When a statement lists each cardholder's purchases under their own card number, the layout can record that (the AI fills in <b>cardholderLabel</b>, or a cardholder column for CSV). Each cardholder then gets their own button in the account filter on Overview and History, and you can name them on the <b>Statements</b> tab under <b>Your accounts</b> (tap <b>Name</b>). It's still one account and one balance check, because it's one statement.</li>
 <li><b>Card statement not loaded?</b> A payment to a credit card from your bank account (words like Credit card, Amex or Mastercard payment) goes in <b>Credit card repayment (no details)</b>, so it's clear the amount is real spending but what it bought is unknown. Load the card's statements to see the details.</li>
 <li><b>Interest and fees</b> on the card go in <b>Card interest & fees</b>. Cash advances count as cash, balance transfers as transfers.</li>
 <li><b>Signs:</b> card statements usually show spending as a positive number. The layout records this, so purchases count as spending and payments and refunds as money in.</li>
