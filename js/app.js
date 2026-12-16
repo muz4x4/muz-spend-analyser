@@ -13,8 +13,9 @@ import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, re
 import { makeGuesser } from './guess.js';
 import { demoData } from './demo.js';
 import { pdfFacts, pdfKind, csvFacts, csvLooksLikeTransactions, STATUS } from './check.js';
+import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSample, maskedCsvSample, aiRequest as fmtRequest, formatSummary } from './formats.js';
 
-export const VERSION = '0.13.0';
+export const VERSION = '0.14.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -1797,7 +1798,7 @@ function vStatements() {
       <button class="primary" data-act="pick" style="margin-top:10px">Choose files</button>
       <div class="small" style="margin-top:8px">Files are read on this device and not kept. Only the transactions are saved (encrypted). Large PDFs: add about 4 at a time.</div>
     </div>
-    ${lastImport ? `<div class="card"><h2>Last upload</h2>${lastImport.map(resultRow).join('')}</div>` : ''}
+    ${lastImport ? `<div class="card"><h2>Last upload</h2>${lastImport.map((r, i) => resultRow(r, i)).join('')}</div>` : ''}
     ${!CFG ? setupCard() : ''}
     ${lab ? `<div class="card"><h2>Spreadsheet</h2><div class="sub">${esc(S.labelsInfo?.file || '')} · imported ${S.labelsInfo ? localDate(S.labelsInfo.imported) : ''}</div>
       <p class="small">${plural(lab, 'row')} · <b>${A.matched.toLocaleString('en-AU')}</b> matched to loaded transactions · ${(lab - A.matched).toLocaleString('en-AU')} waiting for their statements.</p></div>` : ''}
@@ -2134,10 +2135,25 @@ function csvLayoutSheet(rows, L, fileName) {
         ${r.ok ? `<table class="txlist csvprev"><tbody>${prev.map(t => `<tr><td>${fd(t.date)}<div class="small">${t.date.slice(0, 4)}</div></td><td>${esc(t.lines.join(' '))}</td><td class="n${t.cents > 0 ? ' in' : ''}">${t.cents > 0 ? '+' : ''}${money(Math.abs(t.cents), 2)}</td></tr>`).join('')}</tbody></table>
           <p class="small ${r.hasBalance && r.problems.length ? 'err' : 'muted'}">${plural(r.txns.length, 'transaction')}, ${fdy(r.from)} – ${fdy(r.to)}${r.bad.length ? ` · ${plural(r.bad.length, 'row')} skipped (no date or amount)` : ''} · ${r.hasBalance ? (r.problems.length ? `⚠️ balances don't add up on ${plural(r.problems.length, 'row')}: check the amount and balance columns, or flip signs` : 'balances add up ✓') : 'no balance column, so the app can\'t check nothing is missing'}</p>
           <p class="small muted">Check: money you spent shows without a +, money in shows +.</p>` : `<p class="err small">${esc(r.error)}</p>`}
+        <p class="small muted">Not sure which column is which? <button class="linkbtn small" id="cl-ai">Ask an AI to fill this in</button> (it sees a masked sample only).</p>
         <div class="btns"><button class="iconbtn" id="cl-cancel">Cancel</button><button class="primary" id="cl-ok"${r.ok ? '' : ' disabled'}>Use this layout</button></div>`);
       $('#cl-cancel').onclick = () => { closeSheet(); res(null); };
+      $('#cl-ai').onclick = async () => {
+        const got = await aiFormatSheet({
+          type: 'csv', file: fileName, sample: maskedCsvSample(rows),
+          test: fmt => {
+            const L2 = csvLayoutOf(fmt), r2 = readRows(rows, L2);
+            if (!r2.ok) return { ok: false, errors: [r2.error] };
+            if (r2.hasBalance && r2.problems.length) return { ok: false, errors: r2.problems.slice(0, 3) };
+            return { ok: true, L: L2, n: r2.txns.length, from: r2.from, to: r2.to, preview: r2.txns.slice(-5).reverse(), check: r2.hasBalance ? 'Balances add up on every line ✓' : 'No balance column, so the app can\'t prove nothing is missing' };
+          },
+        });
+        if (got) { Object.assign(L, got.out.L, { name: got.fmt.name, card: got.fmt.card || undefined }); }
+        draw();
+      };
       $('#cl-ok').onclick = () => { closeSheet(); res(L); };
       $('#sheet-card').onchange = e => {
+        if (!$('#cl-h')) return; // another step is showing in the sheet
         const v = id => { const x = $('#' + id); return x && x.value !== '' ? +x.value : null; };
         L.header = $('#cl-h').checked; L.flip = $('#cl-flip').checked; L.dateFmt = $('#cl-fmt').value;
         L.date = v('cl-date'); L.desc = [v('cl-desc'), v('cl-desc2')].filter(x => x != null);
@@ -2224,7 +2240,7 @@ async function importFiles(files) {
     const stage = msg => toast(`<span class="spinner"></span>${files.length > 1 ? `File ${n + 1} of ${files.length} · ` : ''}${esc(msg)}…`, 0);
     try {
       if (/\.csv$/i.test(f.name) || /csv|comma-separated/i.test(f.type)) { results.push({ file: f.name, ...(await importCsv(f, stage)) }); continue; }
-      results.push({ file: f.name, ...readPdfFile(await readPdf(f, stage), f.name) });
+      results.push({ file: f.name, ...(await readPdfFile(await readPdf(f, stage), f.name)) });
     } catch (e) {
       console.error(e);
       results.push({ file: f.name, ok: false, status: 'error', msg: `Could not read this ${/\.csv$/i.test(f.name) ? 'CSV' : 'PDF'}. ${e.message || e}\nTechnical detail: ${e.name || 'Error'}${e.stack ? ' · ' + String(e.stack).split('\n')[1]?.trim() : ''}` });
@@ -2250,23 +2266,130 @@ async function importFiles(files) {
 }
 
 /** Read a PDF that has been turned into text: what is it, and does it pass the checks? */
-function readPdfFile(pages, name) {
+async function readPdfFile(pages, name) {
   const facts = pdfFacts(pages), kind = pdfKind(facts);
   if (kind === 'scanned') return { ok: false, status: 'scanned', msg: 'This PDF has no text in it, only pictures of pages (a scan, photo or screenshot), so it can\'t be read safely. Download the statement from internet banking as a PDF, or a CSV, instead. Nothing was loaded.' };
   const r = parseStatement(pages);
   if (r.ok) return addStatement(r, name);
-  if (kind === 'card') return { ok: false, status: 'card', msg: 'This looks like a credit card statement. Card statements aren\'t supported yet: load the bank account statements instead. Card purchases made with a debit card are already on those. Nothing was loaded.' };
-  if (kind === 'notstmt') return { ok: false, status: 'notstmt', msg: `This doesn't look like a bank statement: no list of dated amounts was found${facts.pages > 1 ? ` on its ${facts.pages} pages` : ''}. Nothing was loaded.` };
-  if (r.txns?.length) return { ok: false, status: 'problem', msg: `${r.error}\nNothing from this file was loaded, and your existing data is unchanged.` };
-  return { ok: false, status: 'unknown', msg: `${r.error || 'No transactions found.'}\nThe app reads ING statements and banks with a similar Date / Money out / Money in / Balance table. Nothing was loaded.` };
+  // Layouts you set up before (with an AI chat): the first one that reads the file and passes the balance check.
+  for (const f of FMTS().filter(f => f.type === 'pdf')) {
+    const r2 = parseWithFormat(pages, f.spec);
+    if (!r2.ok) continue;
+    const res = await loadWithFormat(r2, f, name);
+    if (res) return { ...res, msg: `${res.msg}\nRead with your saved layout “${f.name}”.` };
+  }
+  const fix = { type: 'pdf', pages };
+  if (kind === 'card') return { ok: false, status: 'card', fix, msg: 'This looks like a credit card statement the app hasn\'t seen before. Nothing was loaded. Tap Set up with AI to teach the app this layout.' };
+  if (kind === 'notstmt') return { ok: false, status: 'notstmt', fix, msg: `This doesn't look like a bank statement: no list of dated amounts was found${facts.pages > 1 ? ` on its ${facts.pages} pages` : ''}. Nothing was loaded.` };
+  if (r.txns?.length) return { ok: false, status: 'problem', fix, msg: `${r.error}\nNothing from this file was loaded, and your existing data is unchanged. If this is a different bank's statement, or ING has changed its layout, tap Set up with AI.` };
+  return { ok: false, status: 'unknown', fix, msg: `${r.error || 'No transactions found.'}\nThe app reads ING statements and banks with a similar table. Nothing was loaded. Tap Set up with AI to teach the app this layout.` };
 }
-const resultRow = r => `<div class="fres ${r.status}"><div class="fres-h"><span aria-hidden="true">${STATUS[r.status]?.icon || '•'}</span><div><b>${esc(r.file)}</b><div class="small">${esc(STATUS[r.status]?.title || '')}</div></div></div><div class="small" style="white-space:pre-line">${esc(r.msg)}</div></div>`;
+
+// ---------------------------------------------------------------- layouts set up with an AI (v0.14)
+const FMTS = () => (S.settings.formats ||= []);
+/** Load a statement read with a saved layout: ask which account when the statement doesn't say. */
+async function loadWithFormat(r, f, name) {
+  if (!r.header.accountNumber) {
+    hideToast();
+    const acct = f.acct && S.accounts[f.acct] ? f.acct : await csvAccountSheet(f.acct, name, false);
+    if (!acct) return null;
+    f.acct = acct; r.header.accountNumber = acct;
+  }
+  f.used = new Date().toISOString();
+  const res = addStatement(r, name);
+  if (r.header.card && S.accounts[r.header.accountNumber]) S.accounts[r.header.accountNumber].card = true;
+  return res;
+}
+
+/** Step by step: copy a masked sample to an AI chat, paste its reply, check it on the file. Resolves to { fmt, out } or null. */
+function aiFormatSheet({ type, file, sample, test }) {
+  return new Promise(res => {
+    let retry = '', last = null;
+    const draw = out => {
+      openSheet(`<h3>Set up this layout with an AI</h3>
+        <p class="small muted">${esc(file)}</p>
+        <ol class="small fa-steps">
+          <li><b>Copy the request.</b> It holds a <b>masked</b> sample of the file: names and payees become xxxx, account and card numbers ####, and the amounts are made up. Only the layout is shared.
+            <details><summary>See exactly what's shared</summary><pre class="fmtsample">${esc(sample)}</pre></details></li>
+          <li><b>Paste it into an AI chat</b> (Claude, ChatGPT or another) and send.</li>
+          <li><b>Copy the AI's whole reply</b>, paste it below and tap <b>Check it</b>.</li>
+        </ol>
+        <button class="primary" id="fa-copy" style="width:100%">${retry ? 'Copy the follow-up for the AI' : 'Copy the request'}</button>
+        <textarea id="fa-reply" rows="5" placeholder="Paste the AI's reply here" autocomplete="off" spellcheck="false"></textarea>
+        <div id="fa-out">${out || ''}</div>
+        <div class="btns"><button class="iconbtn" id="fa-cancel">Cancel</button><button class="primary" id="fa-check">Check it</button></div>
+        <p class="small muted">The app itself never sends anything. The AI's reply is only a description of the layout: the app checks every part of it and loads nothing unless the balances add up. <button class="linkbtn small" data-act="help-open" data-h="formats">More help</button></p>`);
+      $('#sheet-card').onchange = null;
+      $('#fa-cancel').onclick = () => { closeSheet(); res(null); };
+      $('#fa-copy').onclick = async () => {
+        const text = fmtRequest(type, sample, retry);
+        try { await navigator.clipboard.writeText(text); toast('Copied. Paste it into the AI chat and send.', 4000); }
+        catch { await saveFile(`layout-request-${localISO()}.txt`, text, 'text/plain', { title: 'Save the request', note: 'Copying was blocked. Save this text file, then open it and copy its text into the AI chat.' }); }
+      };
+      $('#fa-check').onclick = () => {
+        const j = extractJson($('#fa-reply').value);
+        let errs = null;
+        if (!j.ok) errs = [j.error];
+        else {
+          const v = validateFormat(j.obj, type);
+          if (!v.ok) errs = v.errors;
+          else {
+            const t = test(v.fmt);
+            if (!t.ok) errs = t.errors;
+            else { last = { fmt: v.fmt, out: t }; return drawOk(t); }
+          }
+        }
+        retry = errs.join('\n');
+        draw(`<div class="fa-bad"><b>That didn't work, so nothing was loaded.</b><ul class="small">${errs.slice(0, 5).map(e => `<li>${esc(e)}</li>`).join('')}</ul><p class="small">Tap <b>Copy the follow-up for the AI</b>: it tells the AI what went wrong. Paste its new reply above.</p></div>`);
+      };
+    };
+    const drawOk = t => {
+      openSheet(`<h3>It works ✓</h3>
+        <p class="small muted">${esc(file)}</p>
+        <div class="fa-good"><b>${plural(t.n, 'transaction')}, ${fdy(t.from)} – ${fdy(t.to)}</b><div class="small">${esc(t.check)}</div></div>
+        <table class="txlist csvprev"><tbody>${t.preview.map(x => `<tr><td>${fd(x.date)}<div class="small">${x.date.slice(0, 4)}</div></td><td>${esc(x.lines.join(' '))}</td><td class="n${x.cents > 0 ? ' in' : ''}">${x.cents > 0 ? '+' : ''}${money(Math.abs(x.cents), 2)}</td></tr>`).join('')}</tbody></table>
+        <p class="small muted">Check: spending shows without a +, money in shows +.</p>
+        <label class="small">Name for this layout<input type="text" id="fa-name" value="${esc(last.fmt.name)}" maxlength="60" autocomplete="off"></label>
+        <div class="btns"><button class="iconbtn" id="fa-cancel">Cancel</button><button class="primary" id="fa-save">Save layout and load</button></div>`);
+      $('#fa-cancel').onclick = () => { closeSheet(); res(null); };
+      $('#fa-save').onclick = () => { last.fmt.name = $('#fa-name').value.trim().slice(0, 60) || last.fmt.name; closeSheet(); res(last); };
+    };
+    draw();
+  });
+}
+
+/** "Set up with AI" on a file that didn't load. */
+async function fmtFromResult(i) {
+  const r0 = lastImport?.[i];
+  if (!r0?.fix) return;
+  const pages = r0.fix.pages;
+  const got = await aiFormatSheet({
+    type: 'pdf', file: r0.file, sample: maskedPdfSample(pages),
+    test: fmt => {
+      const r = parseWithFormat(pages, fmt);
+      if (!r.ok) return { ok: false, errors: (r.problems?.length ? r.problems.slice(0, 4) : [r.error]).filter(Boolean) };
+      const ts = r.txns;
+      return { ok: true, r, n: ts.length, from: r.header.from, to: r.header.to, preview: ts.slice(-5).reverse(), check: fmt.card ? 'Opening balance + transactions = closing balance ✓' : 'Balances add up on every line ✓' };
+    },
+  });
+  if (!got) return;
+  const f = { id: 'f' + Date.now().toString(36), type: 'pdf', name: got.fmt.name, spec: got.fmt, created: new Date().toISOString() };
+  const res = await loadWithFormat(got.out.r, f, r0.file);
+  if (!res) return;
+  FMTS().push(f);
+  lastImport[i] = { file: r0.file, status: res.ok ? 'ok' : res.skip ? 'skip' : 'error', ...res, msg: `${res.msg}\nLayout “${f.name}” saved: files like this load straight away from now on.` };
+  if (res.ok) noteWork(0, true);
+  await persist();
+  refresh();
+  toast(res.ok ? `Loaded with the new layout “${esc(f.name)}”.` : esc(res.msg), 5000);
+}
+const resultRow = (r, i) => `<div class="fres ${r.status}"><div class="fres-h"><span aria-hidden="true">${STATUS[r.status]?.icon || '•'}</span><div><b>${esc(r.file)}</b><div class="small">${esc(STATUS[r.status]?.title || '')}</div></div></div><div class="small" style="white-space:pre-line">${esc(r.msg)}</div>${r.fix ? (r.status === 'notstmt' ? `<button class="linkbtn small" data-act="fmt-ai" data-i="${i}">It is a bank statement: set it up with AI</button>` : `<button class="primary sm fa-btn" data-act="fmt-ai" data-i="${i}">Set up with AI</button>`) : ''}</div>`;
 /** After loading, when any file didn't go in cleanly: say what happened to each one. */
 function showResults(results) {
   const good = results.filter(r => r.status === 'ok').length;
   openSheet(`<h3>${good ? `Loaded ${plural(good, 'file')}; ${plural(results.length - good, 'file')} need${results.length - good === 1 ? 's' : ''} a look` : 'Nothing was loaded'}</h3>
     <p class="small muted">Every file is checked before anything is saved. A file that fails the checks changes nothing.</p>
-    ${results.map(resultRow).join('')}
+    ${results.map((r, i) => resultRow(r, i)).join('')}
     <div class="btns"><button class="iconbtn" data-act="help-open" data-h="files">How files are checked</button><button class="primary" id="res-ok">OK</button></div>`);
   $('#res-ok').onclick = closeSheet;
 }
@@ -2568,6 +2691,13 @@ function featuresCard(inSetup) {
     ${inSetup ? '' : `<div class="setrow"><div>Charts<div class="d">How spending charts are drawn. Budget tracking is always a line.</div></div><div class="seg">${[['lines', 'Lines'], ['bars', 'Bars']].map(([v, l]) => `<button class="${(S.settings.chart || 'lines') === v ? 'on' : ''}" data-act="chart" data-v="${v}">${l}</button>`).join('')}</div></div>`}
     ${bizAccountsHtml()}</div>`;
 }
+function formatsCard() {
+  const pdfs = FMTS(), csvs = Object.entries(S.settings.csvLayouts || {}).filter(([, L]) => !L.ing);
+  if (!pdfs.length && !csvs.length) return '';
+  return `<div class="card"><h2>File layouts</h2><div class="sub">Statement and CSV layouts you've set up. Each holds only how the file is laid out, no transactions or personal details.</div>
+    ${pdfs.map(f => `<div class="setrow"><div>${f.spec.card ? '💳 ' : ''}${esc(f.name)}<div class="d">PDF · ${esc(formatSummary(f.spec))}${f.used ? ` · last used ${fdy(f.used.slice(0, 10))}` : ''}</div></div><button class="iconbtn danger" data-act="fmt-del" data-id="${esc(f.id)}">Delete</button></div>`).join('')}
+    ${csvs.map(([k, L]) => `<div class="setrow"><div>${esc(L.name || 'CSV')}<div class="d">CSV${L.acct ? ` · ${esc(acctName(L.acct))}` : ''}</div></div><button class="iconbtn danger" data-act="csvl-del" data-id="${esc(k)}">Delete</button></div>`).join('')}</div>`;
+}
 function vSettings() {
   const ov = Object.entries(S.overrides).sort((a, b) => a[0].localeCompare(b[0]));
   const byGroup = new Map();
@@ -2600,6 +2730,7 @@ function vSettings() {
       <select data-set="autoLock">${[1, 5, 15, 30, 60, 240].map(n => `<option value="${n}"${S.settings.autoLock === n ? ' selected' : ''}>After ${n < 60 ? `${n} minute${n > 1 ? 's' : ''}` : `${n / 60} hour${n > 60 ? 's' : ''}`}</option>`).join('')}</select></div>`}
     <div class="setrow"><div>Change passphrase<div class="d">Used for backups and to turn the lock back on</div></div><button class="iconbtn" data-act="change-pass">Change</button></div>
   </div>
+  ${formatsCard()}
   <div class="card"><h2>Data</h2>
     ${FEAT('accountant') ? '<div class="setrow"><div>Spreadsheet for your accountant<div class="d">Excel file for one account and financial year: every transaction with its category, and totals by category.</div></div><button class="iconbtn" data-act="xp-open">Create</button></div>' : ''}
     <div class="setrow"><div>Export encrypted backup<div class="d">${S.settings.lastBackup ? `Last backup ${localDate(S.settings.lastBackup)}` : 'No backup yet'}. Includes everything: transactions, categories, choices, notes, budget. Encrypted with a passphrase; it never leaves the device unless you move it. <button class="linkbtn small" data-act="bk-why">Why back up?</button> · <button class="linkbtn small" data-act="help-open" data-h="backup">More help</button></div></div><button class="iconbtn" data-act="backup">Export</button></div>
@@ -3159,6 +3290,17 @@ document.addEventListener('click', async e => {
         const hi = A.guesses.filter(x => x.conf === 'high');
         for (const grp of hi) { S.overrides[grp.key] ||= { cat: grp.cat, sign: grp.txns[0].cents < 0 ? 'o' : 'i', via: 'kept', created: new Date().toISOString() }; delete S.guesses[grp.key]; }
         await persist(); refresh(); toast(`Kept ${plural(hi.length, 'guess')}.`.replace('guesss', 'guesses')); return;
+      }
+      case 'fmt-ai': closeSheet(); await fmtFromResult(+el.dataset.i); return;
+      case 'fmt-del': {
+        const f = FMTS().find(x => x.id === el.dataset.id); if (!f) return;
+        if (!(await confirmBox('Delete this layout?', `“${esc(f.name)}” will be forgotten. Transactions already loaded with it stay. Files like it will need setting up again.`, 'Delete', true))) return;
+        S.settings.formats = FMTS().filter(x => x !== f); await persist(); render(); return;
+      }
+      case 'csvl-del': {
+        const L = (S.settings.csvLayouts || {})[el.dataset.id]; if (!L) return;
+        if (!(await confirmBox('Delete this CSV layout?', `“${esc(L.name || 'CSV')}” will be forgotten. Transactions already loaded stay. Files like it will need setting up again.`, 'Delete', true))) return;
+        delete S.settings.csvLayouts[el.dataset.id]; await persist(); render(); return;
       }
       case 'help-open': {
         const h = el.dataset.h; closeSheet(); go('help');

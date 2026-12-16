@@ -634,3 +634,14 @@ body.demo .brand .mark { background: #e8590c; }
 .fres.ok .fres-h .small { color: var(--good, #2b8a3e); }
 .fres.problem .fres-h .small, .fres.error .fres-h .small { color: var(--bad); }
 .fres.unknown .fres-h .small, .fres.notstmt .fres-h .small, .fres.scanned .fres-h .small, .fres.card .fres-h .small { color: var(--warn, #b45309); }
+/* v0.14: layouts set up with an AI */
+.fa-btn { margin-top: 8px; }
+.fa-steps { padding-left: 20px; margin: 8px 0 12px; }
+.fa-steps li { margin: 6px 0; }
+.fa-steps details { margin-top: 6px; }
+.fmtsample { max-height: 260px; overflow: auto; font: 10.5px/1.35 ui-monospace, Menlo, monospace; background: var(--surface2); padding: 8px; border-radius: 8px; white-space: pre; }
+#fa-reply { width: 100%; margin-top: 10px; font: 12px ui-monospace, Menlo, monospace; box-sizing: border-box; }
+.fa-bad { border-left: 3px solid var(--bad); padding: 6px 10px; margin-top: 10px; background: color-mix(in srgb, var(--bad) 7%, transparent); border-radius: 6px; }
+.fa-bad ul { margin: 6px 0; padding-left: 18px; }
+.fa-good { border-left: 3px solid var(--good); padding: 8px 10px; background: color-mix(in srgb, var(--good) 8%, transparent); border-radius: 6px; margin: 6px 0 10px; }
+#fa-name { width: 100%; margin-top: 4px; }
