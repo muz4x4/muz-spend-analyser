@@ -3,7 +3,7 @@ import { parseStatement } from './parser.js';
 import { parseCSV, readRows, isIngLog, ING_LAYOUT, signature, guessLayout } from './csv.js';
 import {
   analyse, prepareConfig, labelsFromCSV, reviewQueue, findRecurring, suggestTrips, inRollup, spendOf,
-  dayNum, isoFromDay, UNCAT, TRIP_OTHER, OTHER_IN, norm,
+  dayNum, isoFromDay, UNCAT, TRIP_OTHER, OTHER_IN, norm, CAT_CARD_FEES, CAT_CARD_UNKNOWN,
 } from './engine.js';
 import { DEFAULT_CONFIG } from './merchants.js';
 import { icon, groupIcon } from './icons.js';
@@ -15,7 +15,7 @@ import { demoData } from './demo.js';
 import { pdfFacts, pdfKind, csvFacts, csvLooksLikeTransactions, STATUS } from './check.js';
 import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSample, maskedCsvSample, aiRequest as fmtRequest, formatSummary } from './formats.js';
 
-export const VERSION = '0.14.0';
+export const VERSION = '0.15.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -206,9 +206,20 @@ function exitDemo() {
   toast('Back to your own data.');
 }
 
+const cardSet = () => new Set(Object.values(S.accounts || {}).filter(a => a.card).map(a => a.num));
+/** Two categories the credit card support needs, added to your categories if they're missing. */
+function ensureCardCats(cfg) {
+  const living = (cfg.taxonomy ||= {}).living ||= {};
+  const all = Object.values(cfg.taxonomy).flatMap(g => Object.values(g).flat());
+  const add = (group, id, name, notes) => { if (all.some(c => c.id === id)) return false; (living[group] ||= []).push({ id, name, notes }); return true; };
+  const a = add('Fees', CAT_CARD_FEES, 'Card interest & fees', 'Interest, annual and late fees on credit cards');
+  const b = add('Other', CAT_CARD_UNKNOWN, 'Credit card repayment (no details)', 'A payment to a credit card whose statement isn\'t loaded: what it paid for is unknown');
+  return a || b;
+}
 function loadConfig() {
   CFG = null;
   if (!S.config) return;
+  if (ensureCardCats(S.config) && !DEMO) persist().catch(() => {});
   try { CFG = prepareConfig(S.config); }
   catch (e) { console.error(e); toast('Your categories file has a problem: ' + esc(e.message), 8000); }
 }
@@ -256,7 +267,7 @@ function tripSuggestions() {
 function refresh() {
   const run = () => {
     const geo = placesReady() && homes().length;
-    return analyse(S, CFG, { locate: geo ? txns => locate(txns, homes()) : null, trip: geo ? { far: S.settings.trip.km, near: S.settings.trip.near } : null, regular: regularPayees, guess: guesser(), trips: FEAT('trips'), biz: bizSet() });
+    return analyse(S, CFG, { locate: geo ? txns => locate(txns, homes()) : null, trip: geo ? { far: S.settings.trip.km, near: S.settings.trip.near } : null, regular: regularPayees, guess: guesser(), trips: FEAT('trips'), biz: bizSet(), cards: cardSet() });
   };
   let res = run();
   if (placesReady() && !S.settings.home && S.txns.length) {
@@ -544,7 +555,7 @@ function periodChips(withAcct = true) {
   return `<div class="bar-ctl">
     <div class="chips" role="group" aria-label="Period">${opts.map(([v, l]) => `<button class="chipbtn${F.range === v ? ' on' : ''}" data-fset="range" data-v="${v}">${l}</button>`).join('')}</div>
     ${F.range === 'custom' ? `<div class="custom-dates"><label class="small muted">From <input type="date" data-fd="from" value="${from}" min="${A.first}" max="${A.last}"></label><label class="small muted">To <input type="date" data-fd="to" value="${to}" min="${A.first}" max="${A.last}"></label></div>` : ''}
-    <div class="range-line">${bk ? bookSeg() : ''}${withAcct && accts.length > 1 ? `<div class="seg" role="group" aria-label="Account"><button class="${F.acct === 'all' ? 'on' : ''}" data-fset="acct" data-v="all">All accounts</button>${accts.map(a => `<button class="${F.acct === a.num ? 'on' : ''}" data-fset="acct" data-v="${esc(a.num)}">${esc(a.nick || a.product)}</button>`).join('')}</div>` : ''}
+    <div class="range-line">${bk ? bookSeg() : ''}${withAcct && accts.length > 1 ? `<div class="seg" role="group" aria-label="Account"><button class="${F.acct === 'all' ? 'on' : ''}" data-fset="acct" data-v="all">All accounts</button>${accts.map(a => `<button class="${F.acct === a.num ? 'on' : ''}" data-fset="acct" data-v="${esc(a.num)}">${a.card ? '💳 ' : ''}${esc(a.nick || a.product)}</button>`).join('')}</div>` : ''}
       ${FEAT('trips') ? `<div class="seg" role="group" aria-label="Trips">${[['incl', 'With trips'], ['excl', 'No trips'], ['only', 'Trips only']].map(([v, l]) => `<button class="${F.trips === v ? 'on' : ''}" data-fset="trips" data-v="${v}">${l}</button>`).join('')}</div>` : ''}
       <span>${fdy(from)} – ${fdy(to)}${share ? ' · <b>Share mode</b>: percentages only' : ''}</span></div>
   </div>`;
@@ -1592,7 +1603,7 @@ function vTx() {
   <div class="chips" role="group" aria-label="Period" style="margin-bottom:8px">${[['tm', 'This month'], ['lm', 'Last month'], ['1m', '1 month'], ['3m', '3 months'], ['6m', '6 months'], ['12m', '12 months'], ['all', 'All'], ['custom', 'Dates…']].map(([v, l]) => `<button class="chipbtn${TF.range === v ? ' on' : ''}" data-tset="range" data-v="${v}">${l}</button>`).join('')}</div>
   ${TF.range === 'custom' ? `<div class="custom-dates" style="margin-bottom:8px"><label class="small muted">From <input type="date" data-tfd="from" value="${tf}" min="${A.first}" max="${A.last}"></label><label class="small muted">To <input type="date" data-tfd="to" value="${tt}" min="${A.first}" max="${A.last}"></label></div>` : ''}
   <div class="range-line" style="margin-bottom:10px">
-    ${accts.length > 1 ? `<div class="seg"><button class="${TF.acct === 'all' ? 'on' : ''}" data-tset="acct" data-v="all">All</button>${accts.map(a => `<button class="${TF.acct === a.num ? 'on' : ''}" data-tset="acct" data-v="${esc(a.num)}">${esc(a.nick || a.product)}</button>`).join('')}</div>` : ''}
+    ${accts.length > 1 ? `<div class="seg"><button class="${TF.acct === 'all' ? 'on' : ''}" data-tset="acct" data-v="all">All</button>${accts.map(a => `<button class="${TF.acct === a.num ? 'on' : ''}" data-tset="acct" data-v="${esc(a.num)}">${a.card ? '💳 ' : ''}${esc(a.nick || a.product)}</button>`).join('')}</div>` : ''}
     <div class="seg">${[['new', 'Newest'], ['old', 'Oldest'], ['big', 'Largest']].map(([v, l]) => `<button class="${TF.sort === v ? 'on' : ''}" data-tset="sort" data-v="${v}">${l}</button>`).join('')}</div>
   </div>
   <div class="muted small" style="margin:0 0 10px;display:flex;gap:14px;flex-wrap:wrap;align-items:center">${fdy(tf)} – ${fdy(tt)} · ${plural(list.length, 'transaction')}${share ? '' : ` · net ${money(sum)}`}
@@ -2071,7 +2082,7 @@ function addStatement(r, fileName) {
 
 // ---------------------------------------------------------------- CSV files (v0.12)
 const hashStr = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
-const acctName = num => { const a = S.accounts[num]; return a ? `${a.nick || a.product || 'Account'}${a.csvOnly ? '' : ' ' + maskAcct(num)}` : num; };
+const acctName = num => { const a = S.accounts[num]; return a ? `${a.card ? '💳 ' : ''}${a.nick || a.product || 'Account'}${a.csvOnly || a.card ? '' : ' ' + maskAcct(num)}` : num; };
 /** Add rows read from a CSV file. PDF statements win: rows on dates a PDF already covers for this account are skipped. */
 function addCsv(r, acct, fileName, label) {
   const pdfCovers = d => S.statements.some(s => s.acct === acct && !s.csv && d >= s.from && d <= s.to);
@@ -2213,6 +2224,7 @@ async function importCsv(f, stage) {
   const acct = await csvAccountSheet(L.acct, f.name, ing);
   if (!acct) return { skip: true, msg: 'Cancelled: no account chosen.' };
   L.acct = acct;
+  if (L.card && S.accounts[acct]) S.accounts[acct].card = true;
   stage(`Checking ${plural(rows.length - 1, 'row')}`);
   await new Promise(r => setTimeout(r, 30));
   const r = readRows(rows, L);
