@@ -385,19 +385,32 @@ export const HELP = [
 <li>With Sort with AI, business payees are sent as <b>biz:NAME</b> so the AI puts them in Business groups.</li>
 </ul>`],
 
+  ['passphrase', 'Your passphrase: where it\'s used', `
+<p>You choose one passphrase when you set up the app: your <b>app passphrase</b>. It's new and just for this app, and can be anything (4 random words is best: tap <b>Suggest one for me</b>).</p>
+<ul>
+<li><b>It encrypts your data on this device.</b> Your transactions are stored locked with it.</li>
+<li><b>Opening the app.</b> Normally the app opens straight in, protected by your device's own lock (Face ID or code), so you aren't asked. It asks for the passphrase only if you turn on <b>Settings → Security → ask every time</b>, or if the app can't open automatically.</li>
+<li><b>Backups.</b> Each time you back up, you choose: <b>your app passphrase</b> (recommended: one passphrase to remember, and the app checks you typed it correctly) or <b>a different passphrase just for that backup</b> (write it down with the backup's date; the app keeps no record of it).</li>
+<li><b>Restoring.</b> You type the passphrase that backup was made with, usually your app passphrase.</li>
+<li><b>Changing it</b> (Settings → Security → Change passphrase) changes it for the app from then on. <b>Older backups still need the passphrase they were made with</b>, so make a fresh backup after changing it.</li>
+<li><b>Forgotten?</b> Nobody can recover it, including us. That's what keeps your data private. Keep it written down somewhere safe.</li>
+</ul>
+<h4>Letting your device save it</h4>
+<p>Your phone or browser may offer to save the passphrase. That's optional and fine on your own device. It's saved under this app's web address, <b class="nolig">muz4x4.github.io</b>, with the name <b>Muz Spend Analyser</b>, so you can tell it apart from other apps at the same address. It can then fill in the passphrase when the app asks, and in the backup and restore boxes. Anyone who can unlock your device could look it up, so write it down as well.</p>`],
+
   ['backup', 'Backups', `
 <p><b>Why:</b> your data lives only on this device. There's no cloud copy and no account. If this phone or iPad is lost, replaced or reset, or Safari clears its storage, a backup is the only way to get your categories, choices, notes, trips and budget back. The app reminds you on Overview after a lot of work (loading statements, sorting with AI, about 25 review changes, saving a budget) or after a month with changes. <b>Later</b> waits a week, or until you've done more.</p>
 <h4>Making a backup</h4>
 <ol>
 <li><b>Settings → Data → Export encrypted backup</b> (or <b>Back up now</b> on the reminder).</li>
-<li>Enter a passphrase for the file. Your usual one is fine. Without it the file can't be opened, by anyone, including the developer.</li>
+<li>Choose the passphrase for the file: <b>My app passphrase</b> (recommended; the app checks it's right) or <b>A different passphrase just for this backup</b> (type it twice, or tap <b>Suggest one for me</b>, and write it down with the backup's date). Without it the file can't be opened, by anyone, including the developer. See <b>Your passphrase: where it's used</b>.</li>
 <li>Tap <b>Save</b>, then <b>Download</b>. The file goes to the Files app → <b>Downloads</b> in iCloud Drive, which keeps it safe if this device is lost.</li>
 </ol>
 <p>The backup holds everything: transactions, categories file, payee choices and rules, notes, trips, budget, saved CSV layouts, spreadsheet and settings. It's encrypted (AES-256) and compressed, so even years of data make a small file.</p>
 <p><b>Nothing leaves your device</b> unless you move the file yourself. The app never uploads it.</p>
 <h4>Restoring</h4>
 <ol>
-<li><b>Settings → Data → Restore from backup</b>, pick the file and enter the passphrase it was made with (even if this device uses a different one).</li>
+<li><b>Settings → Data → Restore from backup</b>, pick the file and enter the passphrase it was made with: usually your app passphrase, or the one you chose for that backup (even if this device now uses a different one). Your device may offer to fill it in.</li>
 <li>Everything comes back, except two settings that belong to the device: <b>Face ID unlock</b> and <b>open without passphrase</b>. Switch them on again in Settings → Security if you use them.</li>
 </ol>
 <h4>Moving your data to another device (iPhone to iPad, or a new phone)</h4>

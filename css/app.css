@@ -673,3 +673,12 @@ body.demo .brand .mark { background: #e8590c; }
 .devtip { margin: 4px 0; }
 .devmore summary { cursor: pointer; color: var(--accent); margin: 4px 0; }
 .devmore p { margin: 6px 0; }
+.vh { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden; clip: rect(0 0 0 0); border: 0 !important; opacity: 0; }
+.bk-opt { display: flex; gap: 10px; align-items: flex-start; border: 1.5px solid var(--border); border-radius: 14px; padding: 12px; margin: 8px 0; cursor: pointer; font-size: 14.5px; }
+.bk-opt:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.bk-opt input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
+.bk-opt .d { display: block; font-size: 13px; color: var(--ink2); margin-top: 3px; line-height: 1.4; }
+.bk-opt .tag { margin-left: 4px; }
+#bk1, #bk2 { width: 100%; margin: 6px 0; }
+.bk-sugg { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 4px 0; }
+.bk-sugg svg { width: 18px; height: 18px; }

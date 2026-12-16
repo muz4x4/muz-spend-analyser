@@ -193,7 +193,7 @@ function backupCard() {
 function backupWhy() {
   return `<h3>Why back up?</h3>
     <p><b>Your data lives only on this device.</b> There's no cloud copy and no account. If this phone or iPad is lost, replaced or reset, or Safari clears its storage, a backup is the only way to get your categories, choices, notes and budget back.</p>
-    <p><b>How it works.</b> A backup is one file, encrypted with a passphrase you choose (your usual one is fine). Save it to the Files app: iCloud Drive keeps it safe if the device is lost. Without the passphrase nobody can open it, including the developer.</p>
+    <p><b>How it works.</b> A backup is one file, encrypted with a passphrase: your app passphrase (recommended, so there's only one to remember) or a different one just for that backup. Save it to the Files app: iCloud Drive keeps it safe if the device is lost. Without the passphrase nobody can open it, including the developer.</p>
     <p><b>Nothing leaves your device</b> unless you move the file yourself. The app never uploads it.</p>
     <p><b>Restoring.</b> Settings → Data → <b>Restore from backup</b>, pick the file, enter its passphrase. Everything comes back. Two settings belong to the device, so you switch them on again: Face ID unlock, and opening without the passphrase.</p>
     <p><b>Moving to another device</b> (phone to iPad, or a new phone): back up on one, open the app on the other, then restore the file there (via iCloud Drive or AirDrop). A restore <b>replaces</b> what's on that device: it's a copy, not a sync.</p>
@@ -301,6 +301,9 @@ function refresh() {
 // ---------------------------------------------------------------- messages for this device
 const DEV = device();
 const SITE = '<b class="nolig">muz4x4.github.io</b>';
+// Password managers file a saved password under the web address. A username field (out of sight) makes them save it
+// as "Muz Spend Analyser" too, so it can be told apart from other apps at the same address.
+const APP_USER = '<input type="text" class="vh" name="username" autocomplete="username" value="Muz Spend Analyser" readonly tabindex="-1" aria-hidden="true">';
 // Each tip: [key, who it's for, html]. The key matches device(): os, or os-browser.
 const TIPS = {
   save: [
@@ -350,7 +353,7 @@ async function showGate() {
   }
   showGate.manual = false;
   body.innerHTML = `
-    <input type="password" id="p1" placeholder="Passphrase" autocomplete="current-password">
+    ${APP_USER}<input type="password" id="p1" placeholder="Passphrase" autocomplete="current-password">
     <button class="primary" data-act="unlock">Unlock</button>
     ${meta.bio ? '<button class="iconbtn" data-act="unlock-bio">Unlock with Face ID / Touch ID</button>' : ''}
     <div class="err" id="gerr"></div>
@@ -383,7 +386,7 @@ function passphraseForm() {
     <div class="pp-rec"><b>Best: 4 random everyday words</b>, like <i>harbour pencil mango tiger</i>. Easy to type, very hard to guess. Don't use that example: tap below for your own.
       <button class="iconbtn" data-act="pp-suggest">${icon('spark')} Suggest one for me</button></div>
     <div class="pp-shown hidden" id="pp-shown"></div>
-    <input type="password" id="p1" placeholder="Passphrase" autocomplete="new-password">
+    ${APP_USER}<input type="password" id="p1" placeholder="Passphrase" autocomplete="new-password">
     <div class="pp-meter small" id="pp-meter"></div>
     <input type="password" id="p2" placeholder="Type it again" autocomplete="new-password">
     <div class="err" id="gerr"></div>
@@ -404,7 +407,7 @@ function passphraseDone() {
   $('#gate-body').innerHTML = `
     <div class="done-tick">${icon('check')}</div>
     <h2 class="gate-h2">Now write it down</h2>
-    <p class="small">Your data on this device is now encrypted with your passphrase. You'll need it to open a backup, for example on a new phone. <b>Nobody can recover it for you</b>, including us.</p>
+    <p class="small">Your data on this device is now encrypted with your passphrase. Use it for your backups too, so there's only one to remember: you'll need it to open a backup, for example on a new phone. <b>Nobody can recover it for you</b>, including us.</p>
     ${NEW_PASS ? `<div class="pp-show"><span id="pp-val" class="pp-dots">${'•'.repeat(Math.min(NEW_PASS.length, 24))}</span><button class="iconbtn" data-act="pp-reveal">Show</button></div>` : ''}
     <label class="pp-written" id="pp-written"><input type="checkbox" id="p-written"><span>I've written my passphrase down and put it somewhere safe</span></label>
     <div class="err" id="gerr2"></div>
@@ -1993,7 +1996,7 @@ function lqApply(id) {
 
 // A clear (✕) button for every text and search box, added as boxes appear. Not for passphrases or numbers.
 function addClears(root = document) {
-  for (const el of root.querySelectorAll('input[type=search], input[type=text], textarea')) {
+  for (const el of root.querySelectorAll('input[type=search], input[type=text]:not([readonly]), textarea')) {
     if (el.dataset.clr) continue;
     el.dataset.clr = '1';
     const w = document.createElement('span');
@@ -2815,7 +2818,7 @@ function vSettings() {
       <span id="bio-slot"><button class="iconbtn" data-act="bio-on">Set up</button></span></div>
     <div class="setrow"><div>Auto-lock<div class="d">Locks and clears the key from memory when idle</div></div>
       <select data-set="autoLock">${[1, 5, 15, 30, 60, 240].map(n => `<option value="${n}"${S.settings.autoLock === n ? ' selected' : ''}>After ${n < 60 ? `${n} minute${n > 1 ? 's' : ''}` : `${n / 60} hour${n > 60 ? 's' : ''}`}</option>`).join('')}</select></div>`}
-    <div class="setrow"><div>Change passphrase<div class="d">Used for backups and to turn the lock back on</div></div><button class="iconbtn" data-act="change-pass">Change</button></div>
+    <div class="setrow"><div>Change passphrase<div class="d">Your app passphrase: it opens the app when asked, and is the recommended passphrase for backups. Older backups keep the passphrase they were made with.</div></div><button class="iconbtn" data-act="change-pass">Change</button></div>
   </div>
   ${formatsCard()}
   <div class="card"><h2>Data</h2>
@@ -2888,11 +2891,58 @@ function toast(html, ms = 2600) {
 function hideToast() { $('#toast').classList.add('hidden'); }
 function openSheet(html) { $('#sheet-card').innerHTML = html; $('#sheet').classList.remove('hidden'); }
 function closeSheet() { TRIP_AFTER = null; $('#sheet').classList.add('hidden'); $('#sheet').classList.remove('ghelp'); $('#sheet-card').innerHTML = ''; if (SAVE_RES) { const r = SAVE_RES; SAVE_RES = null; r(false); } }
-function ask({ title, label, type = 'password', confirm = false, note = '', value = '', allowEmpty = false, inputmode = '' }) {
+// The passphrase for a backup: the app passphrase (checked, so a typo can't make a backup nobody can open)
+// or a different one just for this backup (typed twice).
+function backupPassSheet() {
+  return new Promise(res => {
+    openSheet(`<h3>Backup passphrase</h3>
+      <p class="small">The backup file is encrypted with a passphrase. Without it, nobody can open the file, including us. Choose one:</p>
+      <label class="bk-opt"><input type="radio" name="bkp" value="app" checked><span><b>My app passphrase</b> <span class="tag">Recommended</span><span class="d">The one you wrote down when you set up the app. Only one passphrase to remember, and your device may fill it in.</span></span></label>
+      <label class="bk-opt"><input type="radio" name="bkp" value="new"><span><b>A different passphrase just for this backup</b><span class="d">Write it down and note which backup it's for. The app keeps no record of it.</span></span></label>
+      ${APP_USER}<input type="password" id="bk1" placeholder="Your app passphrase" autocomplete="current-password">
+      <div id="bk-new" hidden>
+        <button class="iconbtn bk-sugg" data-act="bk-suggest">${icon('spark')} Suggest one for me</button>
+        <div class="pp-shown hidden" id="bk-shown"></div>
+        <input type="password" id="bk2" placeholder="Type it again" autocomplete="new-password">
+      </div>
+      <div class="err small" id="bkerr" style="color:var(--bad)"></div>
+      <div class="btns"><button class="iconbtn" id="bk-cancel">Cancel</button><button class="primary" id="bk-ok">Make backup</button></div>`);
+    const mode = () => document.querySelector('input[name=bkp]:checked').value;
+    const sync = () => {
+      const n = mode() === 'new';
+      $('#bk-new').hidden = !n; $('#bkerr').textContent = '';
+      const i = $('#bk1'); i.value = ''; $('#bk2').value = ''; $('#bk-shown').classList.add('hidden');
+      i.placeholder = n ? 'New passphrase for this backup' : 'Your app passphrase';
+      i.autocomplete = n ? 'new-password' : 'current-password';
+      i.focus();
+    };
+    document.querySelectorAll('input[name=bkp]').forEach(r => { r.onchange = sync; });
+    $('#bk1').focus();
+    const done = v => { closeSheet(); res(v); };
+    $('#bk-cancel').onclick = () => done(null);
+    const ok = async () => {
+      const raw = $('#bk1').value, v = raw.trim();
+      if (!v) { $('#bkerr').textContent = 'Type a passphrase first.'; return; }
+      if (mode() === 'app') {
+        $('#bk-ok').disabled = true;
+        const good = (await store.checkPassphrase(raw)) ? raw : (raw !== v && (await store.checkPassphrase(v))) ? v : null;
+        $('#bk-ok').disabled = false;
+        if (!good) { $('#bkerr').textContent = 'That isn\'t your app passphrase. Check what you wrote down (capitals and spaces count), or choose a different passphrase for this backup.'; return; }
+        return done(good);
+      }
+      if (v.length < 8) { $('#bkerr').textContent = 'Use at least 8 characters, or tap Suggest one for me.'; return; }
+      if ($('#bk2').value.trim() !== v) { $('#bkerr').textContent = 'The two entries don\'t match.'; return; }
+      done(v);
+    };
+    $('#bk-ok').onclick = ok;
+    $('#sheet-card').onkeydown = e => { if (e.key === 'Enter') ok(); };
+  });
+}
+function ask({ title, label, type = 'password', confirm = false, note = '', value = '', allowEmpty = false, inputmode = '', ac = 'off', user = false }) {
   return new Promise(res => {
     openSheet(`<h3>${esc(title)}</h3>${note ? `<p class="small muted">${note}</p>` : ''}
-      <input type="${type}" id="ask1" placeholder="${esc(label)}" value="${esc(value)}" autocomplete="off"${inputmode ? ` inputmode="${inputmode}"` : ''}${type === 'number' ? ' min="0" step="any"' : ''}>
-      ${confirm ? `<input type="${type}" id="ask2" placeholder="Repeat" autocomplete="off">` : ''}
+      ${user ? APP_USER : ''}<input type="${type}" id="ask1" placeholder="${esc(label)}" value="${esc(value)}" autocomplete="${ac}"${inputmode ? ` inputmode="${inputmode}"` : ''}${type === 'number' ? ' min="0" step="any"' : ''}>
+      ${confirm ? `<input type="${type}" id="ask2" placeholder="Repeat" autocomplete="${ac}">` : ''}
       <div class="err small" id="askerr" style="color:var(--bad)"></div>
       <div class="btns"><button class="iconbtn" id="ask-cancel">Cancel</button><button class="primary" id="ask-ok">OK</button></div>`);
     const i1 = $('#ask1'); i1.focus();
@@ -3197,6 +3247,13 @@ document.addEventListener('click', async e => {
         $('#p1').value = v; $('#p2').value = v; ppMeter();
         const sh = $('#pp-shown'); sh.classList.remove('hidden');
         sh.innerHTML = `Your passphrase: <b class="pp-word">${esc(v)}</b><br><span class="small">Write it down now. Tap <b>Suggest</b> again for different words.</span>`;
+        return;
+      }
+      case 'bk-suggest': {
+        const v = suggestPassphrase(4);
+        $('#bk1').value = v; $('#bk2').value = v;
+        const sh = $('#bk-shown'); sh.classList.remove('hidden');
+        sh.innerHTML = `This backup's passphrase: <b class="pp-word">${esc(v)}</b><br><span class="small">Write it down now, with the backup's date.</span>`;
         return;
       }
       case 'pp-reveal': {
@@ -3727,8 +3784,8 @@ document.addEventListener('click', async e => {
         return;
       case 'bio-off': await store.disableBio(); toast('Face ID / Touch ID unlock is off.'); render(); return;
       case 'change-pass': {
-        const p = await ask({ title: 'New passphrase', label: 'New passphrase (8+ characters)', confirm: true, note: 'Old backup files still need the passphrase they were made with.' });
-        if (p) { await store.changePassphrase(p); toast('Passphrase changed.'); }
+        const p = await ask({ title: 'New app passphrase', label: 'New passphrase (8+ characters)', confirm: true, ac: 'new-password', user: true, note: 'Write it down. Your <b>older backups still need the passphrase they were made with</b>, so make a fresh backup with the new one afterwards.' });
+        if (p) { await store.changePassphrase(p); toast('Passphrase changed. Make a fresh backup now, so a backup opens with the new one.', 8000); }
         return;
       }
       case 'xp-open': openSheet(xpSheet()); return;
@@ -3748,7 +3805,7 @@ document.addEventListener('click', async e => {
         return;
       }
       case 'backup': {
-        const p = await ask({ title: 'Backup passphrase', label: 'Passphrase for this backup', confirm: true, note: 'The backup file is encrypted with this passphrase. Using your normal passphrase is fine.' });
+        const p = await backupPassSheet();
         if (!p) return;
         toast('<span class="spinner"></span>Encrypting…', 0);
         const text = await store.exportBackup(strip(S), p);
@@ -3807,7 +3864,7 @@ document.addEventListener('change', async e => {
   if (e.target.id === 'backup-file') {
     const file = e.target.files[0]; e.target.value = '';
     if (!file) return;
-    const p = await ask({ title: 'Restore backup', label: 'Passphrase used for this backup' });
+    const p = await ask({ title: 'Restore backup', label: 'Passphrase used for this backup', ac: 'current-password', user: true, note: 'Type the passphrase this backup was made with: usually your app passphrase. Your device may offer to fill it in.' });
     if (!p) return;
     try {
       const data = await store.importBackup(await file.text(), p);
