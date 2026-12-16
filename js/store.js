@@ -100,6 +100,13 @@ export async function unlockWithPassphrase(pass) {
   } catch { return false; }
 }
 
+/** Is this the app passphrase? Checks it against the saved key without unlocking or changing anything. */
+export async function checkPassphrase(pass) {
+  const meta = await get('meta');
+  if (!meta || !pass) return false;
+  try { await open(await passKey(pass, unb64(meta.salt), meta.iter), meta.pw); return true; } catch { return false; }
+}
+
 export async function changePassphrase(pass) {
   const meta = await get('meta');
   const salt = rand(16);
