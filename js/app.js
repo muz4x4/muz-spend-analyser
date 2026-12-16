@@ -14,8 +14,10 @@ import { makeGuesser } from './guess.js';
 import { demoData } from './demo.js';
 import { pdfFacts, pdfKind, csvFacts, csvLooksLikeTransactions, STATUS } from './check.js';
 import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSample, maskedCsvSample, aiRequest as fmtRequest, formatSummary } from './formats.js';
+import { suggestPassphrase } from './words.js';
+import { device } from './device.js';
 
-export const VERSION = '0.15.3';
+export const VERSION = '0.15.4';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -295,6 +297,44 @@ function refresh() {
   render();
 }
 
+
+// ---------------------------------------------------------------- messages for this device
+const DEV = device();
+const SITE = '<b class="nolig">muz4x4.github.io</b>';
+// Each tip: [key, who it's for, html]. The key matches device(): os, or os-browser.
+const TIPS = {
+  save: [
+    ['iphone-safari ipad-safari', 'iPhone or iPad (Safari, or the Home Screen app)', `It may offer to save the passphrase “for ${SITE}”. That's this app's web address (it's hosted free on GitHub Pages; nothing is sent to GitHub). <b>Saving is fine</b>: it's kept in the <b>Passwords</b> app and fills in with Face ID or Touch ID. If it suggests a <b>Strong Password</b>, tap <b>Other Options → Choose My Own Password</b> so you can use words you can write down.`],
+    ['iphone-chrome ipad-chrome iphone-edge ipad-edge iphone-firefox ipad-firefox', 'iPhone or iPad (Chrome, Edge or Firefox)', `Your browser may offer to save the passphrase for ${SITE} (this app's web address), in its own password manager or in Apple's Passwords app, depending on its settings. Saving is fine; it fills in with Face ID.`],
+    ['android-chrome android-other', 'Android (Chrome)', `Google Password Manager may offer to save the passphrase for ${SITE} (this app's web address). <b>Saving is fine</b>: it fills in with your fingerprint or screen lock.`],
+    ['android-samsung', 'Android (Samsung Internet)', `Samsung Pass may offer to save the passphrase for ${SITE} (this app's web address). <b>Saving is fine</b>: it fills in with your fingerprint.`],
+    ['windows mac', 'Windows or Mac computer', `Your browser (Edge, Chrome, Safari or Firefox) may offer to save the passphrase for ${SITE} (this app's web address). That's fine on <b>your own</b> computer. Don't save it on a shared or work computer.`],
+  ],
+  install: [
+    ['iphone-safari ipad-safari', 'iPhone or iPad (Safari)', `Tap <b>Share</b> (the square with an arrow) → <b>Add to Home Screen</b>, then open the app from that icon. Safari and the Home Screen icon keep separate data, so use the icon from then on.`],
+    ['iphone-chrome ipad-chrome iphone-edge ipad-edge iphone-firefox ipad-firefox', 'iPhone or iPad (Chrome, Edge or Firefox)', `Tap <b>Share</b> → <b>Add to Home Screen</b> if your browser shows it. If not, open this page in <b>Safari</b> and add it from there. Use the Home Screen icon from then on: it keeps its own data.`],
+    ['android-chrome android-other', 'Android (Chrome)', `Tap the <b>⋮</b> menu → <b>Add to Home screen</b> (or <b>Install app</b>), then open the app from that icon.`],
+    ['android-samsung', 'Android (Samsung Internet)', `Tap the <b>☰</b> menu → <b>Add page to → Home screen</b>, then open the app from that icon.`],
+    ['windows-edge windows-chrome mac-chrome mac-edge', 'Windows or Mac (Edge or Chrome)', `Click the install icon at the right of the address bar (a screen with an arrow, or <b>App available</b>), or the menu → <b>Apps → Install</b>. The app then opens in its own window.`],
+    ['mac-safari', 'Mac (Safari)', `Choose <b>File → Add to Dock</b>. The app then opens in its own window.`],
+    ['windows-firefox mac-firefox windows-other mac-other', 'Computer (Firefox or another browser)', `Firefox can't install it as an app. Bookmark this page and use it in the browser, or use Edge or Chrome to install it.`],
+  ],
+  files: [
+    ['iphone ipad', 'iPhone or iPad', `Download each statement from your bank's app or website and save it to the <b>Files</b> app (usually <b>Downloads</b> or iCloud Drive). Then tap <b>Choose files</b>, open that folder, tap <b>Select</b> and pick them all.`],
+    ['android', 'Android', `Download each statement from your bank's app or website; it goes to your <b>Downloads</b> folder. Then tap <b>Choose files</b>, open <b>Downloads</b>, and press and hold to pick several.`],
+    ['windows mac', 'Windows or Mac computer', `Download each statement from online banking; it goes to your <b>Downloads</b> folder. Then click <b>Choose files</b> and select them all (Ctrl-click or ⌘-click picks several).`],
+  ],
+};
+const tipFits = keys => keys.split(' ').some(k => k === DEV.os || k === `${DEV.os}-${DEV.browser}`);
+/** The tip for this device, with the others folded underneath ("Using something else?"). */
+function devTips(kind, intro = '') {
+  const all = TIPS[kind];
+  const mine = all.find(([k]) => tipFits(k));
+  const rest = all.filter(t => t !== mine);
+  return `${intro}${mine ? `<p class="devtip"><b>On your ${esc(mine[1])}:</b> ${mine[2]}</p>` : ''}
+    <details class="devmore"><summary>${mine ? 'Using something else?' : 'Choose your device'}</summary>${(mine ? rest : all).map(([, who, html]) => `<p><b>${esc(who)}:</b> ${html}</p>`).join('')}</details>`;
+}
+
 // ---------------------------------------------------------------- gate
 async function showGate() {
   $('#app').classList.add('hidden');
@@ -334,32 +374,43 @@ function welcome() {
     <button class="iconbtn demo-start" data-act="demo-start">See a demo first (made-up data)</button>
     <button class="iconbtn gate-help" data-act="gate-help">${icon('help')} How it works: read the help</button>`;
 }
+let NEW_PASS = ''; // the passphrase just chosen, kept in memory only until step 2 starts, so it can be shown to write down
 function passphraseForm() {
   $('#gate-body').innerHTML = `
     <div class="stepno">Step 1 of 6</div>
     <h2 class="gate-h2">Choose a passphrase</h2>
-    <p class="small" style="text-align:left">It locks your data on this device and opens your backups. Use a few words you'll remember, like <i>purple kettle mountain</i>.</p>
-    <input type="password" id="p1" placeholder="Passphrase (at least 8 characters)" autocomplete="new-password">
-    <input type="password" id="p2" placeholder="Repeat passphrase" autocomplete="new-password">
-    <p class="small gate-note" style="text-align:left">Safari may offer to save this for <b class="nolig">muz4x4.github.io</b>. That's this app's web address (it's hosted free on GitHub Pages; nothing is sent to GitHub). Tap <b>Save</b> if you'd like it to fill in with Face ID next time.</p>
-    <details class="small gate-note"><summary>iPhone offered a “Strong Password”?</summary>
-      <p>Safari may fill in a strong password and save it in the <b>Passwords</b> app under <b class="nolig">muz4x4.github.io</b>. That works: it's saved there and fills in next time. If you'd rather type your own, tap <b>Other Options</b> → <b>Choose My Own Password</b> above the keyboard. Either way, write it down too.</p></details>
-    <div class="warn">⚠️ A forgotten passphrase can't be recovered, and your data and backups would be lost. Write it down somewhere safe.</div>
-    <label class="chk"><input type="checkbox" id="p-lock"> Ask for the passphrase every time the app opens</label>
-    <div class="small muted" style="text-align:left">Unticked: the app opens straight in on this device, and your device's own lock screen protects it. The data is still stored encrypted, and backups still need the passphrase.</div>
-    <button class="primary" data-act="create">Set passphrase</button>
+    <p class="small" style="text-align:left">Make up a <b>new passphrase just for this app</b>. It can be anything you like. It locks (encrypts) your data on this device and opens your backups. <b>Don't use your bank, email or Apple/Google password.</b></p>
+    <div class="pp-rec"><b>Best: 4 random everyday words</b>, like <i>harbour pencil mango tiger</i>. Easy to type, very hard to guess. Don't use that example: tap below for your own.
+      <button class="iconbtn" data-act="pp-suggest">${icon('spark')} Suggest one for me</button></div>
+    <div class="pp-shown hidden" id="pp-shown"></div>
+    <input type="password" id="p1" placeholder="Passphrase" autocomplete="new-password">
+    <div class="pp-meter small" id="pp-meter"></div>
+    <input type="password" id="p2" placeholder="Type it again" autocomplete="new-password">
     <div class="err" id="gerr"></div>
+    <button class="primary" data-act="create">Set passphrase</button>
+    <div class="small gate-note devbox">${devTips('save', '<p class="small" style="margin:0 0 4px"><b>Will my device offer to save it?</b> Saving it is optional. Write it on paper as well: a saved passphrase can be seen by anyone who can unlock your device.</p>')}</div>
     <p class="small"><button class="linkbtn" data-act="gate-back">Back</button> · <button class="linkbtn" data-act="gate-help">Help</button></p>`;
+  $('#p1').oninput = ppMeter;
   $('#p1').focus();
+}
+function ppMeter() {
+  const v = $('#p1').value, words = v.trim().split(/\s+/).filter(w => w.length >= 3).length;
+  const m = $('#pp-meter');
+  if (!v) { m.textContent = ''; m.className = 'pp-meter small'; return; }
+  const [cls, txt] = v.length < 8 ? ['bad', 'Too short: at least 8 characters.'] : words >= 4 || v.length >= 20 ? ['good', 'Strong ✓'] : words >= 3 || v.length >= 14 ? ['ok', 'OK. Four words would be stronger.'] : ['weak', 'Weak: easy to guess. Try 4 random words.'];
+  m.textContent = txt; m.className = `pp-meter small ${cls}`;
 }
 function passphraseDone() {
   $('#gate-body').innerHTML = `
     <div class="done-tick">${icon('check')}</div>
-    <h2 class="gate-h2">Passphrase set</h2>
-    <p class="small">Your data on this device is now encrypted with it. You'll need it to restore a backup, for example on a new phone.</p>
-    <label class="chk"><input type="checkbox" id="p-written"> I've written it down somewhere safe</label>
-    <button class="primary" data-act="gate-continue" disabled>Continue to step 2</button>`;
-  $('#p-written').onchange = e => { $('[data-act=gate-continue]').disabled = !e.target.checked; };
+    <h2 class="gate-h2">Now write it down</h2>
+    <p class="small">Your data on this device is now encrypted with your passphrase. You'll need it to open a backup, for example on a new phone. <b>Nobody can recover it for you</b>, including us.</p>
+    ${NEW_PASS ? `<div class="pp-show"><span id="pp-val" class="pp-dots">${'•'.repeat(Math.min(NEW_PASS.length, 24))}</span><button class="iconbtn" data-act="pp-reveal">Show</button></div>` : ''}
+    <label class="pp-written" id="pp-written"><input type="checkbox" id="p-written"><span>I've written my passphrase down and put it somewhere safe</span></label>
+    <div class="err" id="gerr2"></div>
+    <button class="primary" data-act="gate-continue">Continue to step 2</button>
+    <p class="small muted">Want the app to ask for your passphrase every time it opens? You can turn that on later in <b>Settings → Security</b>.</p>`;
+  $('#p-written').onchange = e => { $('#pp-written').classList.toggle('on', e.target.checked); $('#pp-written').classList.remove('nudge'); $('#gerr2').textContent = ''; };
 }
 async function enterApp() {
   let data = null;
@@ -429,7 +480,7 @@ function setShare(on) {
 
 // ---------------------------------------------------------------- render
 const helpBody = () => `<div class="searchbox" style="margin-bottom:12px">${icon('search')}<input type="search" id="help-q" placeholder="Search help…" autocomplete="off"></div>
-  <div class="card help">${HELP.map(([id, title, body]) => `<details name="help" data-h="${id}"><summary>${esc(title)}${icon('chev', 'chev')}</summary><div class="hb">${body}</div></details>`).join('')}
+  <div class="card help">${HELP.map(([id, title, body]) => `<details name="help" data-h="${id}"><summary>${esc(title)}${icon('chev', 'chev')}</summary><div class="hb">${body.replace('<!--DEV:install-->', devTips('install'))}</div></details>`).join('')}
   <p class="muted small" id="help-none" hidden>Nothing matches. Try another word.</p></div>
   <p class="muted small" style="text-align:center;margin-top:14px">Muz Spend Analyser v${VERSION}</p>`;
 function vHelp() {
@@ -2460,7 +2511,7 @@ function vSetup() {
     stmts: `<p><b>Any bank, PDF or CSV.</b> Download statements for each account (and credit card, if you want card purchases broken down) from your bank's website or app. PDF statements are best: they're the official record and the app checks every balance.</p>
       <p><b>ING</b> statements are read straight away. Download the quarterly PDFs plus an <b>interim</b> one for recent weeks. A CSV download can add years of history in one go.</p>
       <p><b>Other banks and credit cards</b> (CBA, ANZ, Westpac, NAB, Amex…): the first statement from each is set up once with your own AI chat. The app copies a masked sample with names, numbers and amounts hidden. You paste it into your AI, then paste its short reply back. After that, statements like it load straight away. CSV downloads work too: you match the columns once.</p>
-      <p>Save the files in the Files app, then tap <b>Choose files</b> and select them all at once.</p>
+      <div class="small devbox">${devTips('files')}</div>
       ${S.statements.length ? `<p class="okline">${icon('check')} ${plural(S.statements.length, 'statement')} loaded · ${plural(S.txns.length, 'transaction')}</p>` : ''}
       <div class="sbtns"><button class="primary" data-act="pick">Choose files</button>${more('statements')}</div>`,
     need: `${featuresCard(true)}<div class="sbtns"><button class="primary" data-act="su-need">Continue</button></div>`,
@@ -3128,20 +3179,38 @@ document.addEventListener('click', async e => {
     switch (act) {
       case 'create': {
         const p1 = $('#p1').value, p2 = $('#p2').value;
-        if (p1.length < 8) { $('#gerr').textContent = 'Use at least 8 characters.'; return; }
+        if (p1.length < 8) { $('#gerr').textContent = 'Use at least 8 characters. Tip: tap Suggest one for me.'; return; }
         if (p1 !== p2) { $('#gerr').textContent = 'The two passphrases do not match.'; return; }
         el.disabled = true; el.innerHTML = '<span class="spinner"></span>Creating…';
         await store.create(p1);
-        const askEach = $('#p-lock')?.checked;
-        if (!askEach) { await store.enableDevice(); lockOff = true; }
-        showGate.lockChoice = askEach ? 'on' : 'off';
+        await store.enableDevice(); lockOff = true;
+        showGate.lockChoice = 'off';
+        NEW_PASS = p1;
         passphraseDone();
         return;
       }
       case 'gate-start': passphraseForm(); return;
       case 'gate-back': welcome(); return;
       case 'gate-help': gateHelp(); return;
+      case 'pp-suggest': {
+        const v = suggestPassphrase(4);
+        $('#p1').value = v; $('#p2').value = v; ppMeter();
+        const sh = $('#pp-shown'); sh.classList.remove('hidden');
+        sh.innerHTML = `Your passphrase: <b class="pp-word">${esc(v)}</b><br><span class="small">Write it down now. Tap <b>Suggest</b> again for different words.</span>`;
+        return;
+      }
+      case 'pp-reveal': {
+        const v = $('#pp-val'); const on = v.classList.toggle('pp-dots');
+        v.textContent = on ? '•'.repeat(Math.min(NEW_PASS.length, 24)) : NEW_PASS; el.textContent = on ? 'Show' : 'Hide';
+        return;
+      }
       case 'gate-continue':
+        if (!$('#p-written').checked) {
+          const w = $('#pp-written'); w.classList.remove('nudge'); void w.offsetWidth; w.classList.add('nudge');
+          $('#gerr2').textContent = 'Tick the box first: without your passphrase, your backups can\'t be opened by anyone, including us.';
+          return;
+        }
+        NEW_PASS = '';
         el.disabled = true;
         await enterApp();
         S.settings.lockChoice = showGate.lockChoice || 'off'; await persist(); updateLockUI();

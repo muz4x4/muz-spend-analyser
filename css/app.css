@@ -652,3 +652,24 @@ body.demo .brand .mark { background: #e8590c; }
 .gh-head h3 { margin: 0; }
 .sheet.ghelp .sheet-card { max-width: 640px; }
 .sheet.ghelp .help { padding: 4px 4px; box-shadow: none; }
+/* ---------------------------------------------------------------- passphrase setup and device tips (v0.15.4) */
+.pp-rec { text-align: left; font-size: 13.5px; line-height: 1.45; background: color-mix(in srgb, var(--accent) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); border-radius: 14px; padding: 12px 14px; margin: 10px 0 6px; }
+.pp-rec .iconbtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 10px; font-weight: 650; }
+.pp-rec .iconbtn svg { width: 18px; height: 18px; }
+.pp-shown { text-align: left; font-size: 14px; background: var(--surface); border: 1px dashed var(--accent); border-radius: 12px; padding: 10px 12px; margin: 6px 0; }
+.pp-shown .pp-word { font-size: 17px; letter-spacing: .01em; }
+.pp-meter { text-align: left; min-height: 18px; margin: -2px 2px 2px; font-weight: 600; }
+.pp-meter.bad, .pp-meter.weak { color: var(--bad); }
+.pp-meter.ok { color: var(--warn); }
+.pp-meter.good { color: var(--good); }
+.pp-show { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 8px 8px 8px 14px; margin: 10px 0; font-size: 16px; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+.pp-show .iconbtn { width: auto !important; margin: 0 !important; flex: none; }
+.gate-body label.pp-written { display: flex; gap: 12px; align-items: center; text-align: left; font-size: 15px; font-weight: 650; margin: 14px 0 4px; padding: 14px; border: 2px solid var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--accent) 8%, var(--surface)); cursor: pointer; transition: background .15s, border-color .15s; }
+.gate-body label.pp-written input { width: 26px; height: 26px; margin: 0; flex: none; accent-color: var(--good); }
+.gate-body label.pp-written.on { border-color: var(--good); background: color-mix(in srgb, var(--good) 12%, var(--surface)); }
+.gate-body label.pp-written.nudge { border-color: #f59e0b; background: color-mix(in srgb, #f59e0b 16%, var(--surface)); animation: ppnudge .45s; }
+@keyframes ppnudge { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
+.devbox { text-align: left; }
+.devtip { margin: 4px 0; }
+.devmore summary { cursor: pointer; color: var(--accent); margin: 4px 0; }
+.devmore p { margin: 6px 0; }
