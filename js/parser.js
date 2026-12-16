@@ -24,7 +24,7 @@ export function toCents(s) {
 }
 
 // Group text items into lines (same y within tolerance), each line sorted by x.
-function toLines(items) {
+export function toLines(items) {
   const sorted = items.filter(i => i.str.trim()).sort((a, b) => b.y - a.y || a.x - b.x);
   const lines = [];
   for (const it of sorted) {
@@ -125,7 +125,7 @@ function readHeader(lines) {
  */
 // Banks sometimes print same-day rows in a different order from the one they were
 // processed in. If the balances only chain in another order, use that order.
-function reorderSameDay(list, start) {
+export function reorderSameDay(list, start) {
   const out = [];
   let prev = start, i = 0;
   while (i < list.length) {

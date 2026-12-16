@@ -71,7 +71,7 @@ export const HELP = [
 <ol>
 <li>In ING online banking, download statement PDFs for each account: quarterly ones, and an interim one for recent weeks.</li>
 <li>Go to the <b>Statements</b> tab and tap <b>Choose files</b>. Pick several at once, in any order: PDFs and CSV files can be mixed.</li>
-<li>Each one is checked against its running balance. If the numbers don't add up it is rejected rather than loaded wrongly.</li>
+<li>Each one is checked against its running balance. If the numbers don't add up it is rejected rather than loaded wrongly. Files that aren't bank statements are recognised and left out (see <b>How files are checked</b>).</li>
 </ol>
 <ul>
 <li>The PDFs are read and then discarded; only the transactions are kept.</li>
@@ -82,6 +82,19 @@ export const HELP = [
 <li><b>Counted twice?</b> The app checks for transactions that appear in two statements that both cover their date. If it finds any, a warning shows on Overview and Statements: tap <b>Check</b>, look at the list and tap <b>Remove ticked</b>. Likely copies from transaction updates are ticked for you; others are left for you to decide. The copy from the newer statement always stays.</li>
 <li>The Statements tab warns about gaps between statements.</li>
 </ul>`],
+
+  ['files', 'How files are checked', `
+<p>Every file you load, PDF or CSV, is checked <b>before</b> anything is saved. A file that fails changes nothing: your existing data stays exactly as it was.</p>
+<ul>
+<li><b>✅ Read and checked.</b> The transactions were read and the running balance adds up on every line, from the opening balance to the closing balance. Only then are they added.</li>
+<li><b>⚠️ Read, but the checks failed.</b> The file was read but the numbers don't add up, so a line may have been misread or be missing. Nothing is loaded rather than risk wrong figures. Try downloading the statement again; if it keeps happening, the bank may have changed its layout.</li>
+<li><b>❓ Layout not recognised.</b> The app couldn't find the table of transactions. It reads ING statements and banks with a similar Date / Money out / Money in / Balance table. For other banks, a CSV download from internet banking usually works.</li>
+<li><b>🚫 Not a bank statement.</b> No list of dated amounts was found: for example a bill, a letter or another report. Nothing is loaded.</li>
+<li><b>🖼️ Scanned or photographed.</b> The PDF holds pictures of pages, not text, so it can't be read reliably. Download the statement from internet banking instead.</li>
+<li><b>💳 Credit card statement.</b> Card statements aren't supported yet. If you pay with a debit card, those purchases are already on your bank account statement.</li>
+<li><b>CSV files</b> are checked too: most rows must have a date and an amount, the balance column (if there is one) must add up, and you're asked before loading a file where many rows can't be read.</li>
+</ul>
+<p>The result for each file shows straight after loading, and again under <b>Statements → Last upload</b>. All checks happen on this device; the file is never sent anywhere.</p>`],
 
   ['csv', 'CSV files (ING history and other banks)', `
 <p>Most banks let you download your transactions as a <b>CSV</b> file in online banking (usually on the website, not the phone app: look for <b>Export</b> or <b>Download</b> on an account's transaction list).</p>
