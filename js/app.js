@@ -12,12 +12,12 @@ import { HELP } from './help.js';
 import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
 import { makeGuesser } from './guess.js';
 import { demoData } from './demo.js';
-import { pdfFacts, pdfKind, csvFacts, csvLooksLikeTransactions, STATUS } from './check.js';
+import { pdfFacts, pdfKind, csvFacts, csvLooksLikeTransactions, STATUS, bankHint } from './check.js';
 import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSample, maskedCsvSample, aiRequest as fmtRequest, formatSummary } from './formats.js';
 import { suggestPassphrase } from './words.js';
 import { device } from './device.js';
 
-export const VERSION = '0.15.6';
+export const VERSION = '0.15.7';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -1886,7 +1886,7 @@ function vStatements() {
       <button class="primary" data-act="pick" style="margin-top:10px">Choose files</button>
       <div class="small" style="margin-top:8px">Files are read on this device and not kept. Only the transactions are saved (encrypted). Large PDFs: add about 4 at a time.</div>
     </div>
-    ${lastImport ? `<div class="card"><h2>Last upload</h2>${lastImport.map((r, i) => resultRow(r, i)).join('')}</div>` : ''}
+    ${lastImport ? `<div class="card"><h2>Last upload</h2>${pendingAi().length ? waitNote() : ''}${lastImport.map((r, i) => resultRow(r, i)).join('')}</div>` : ''}
     ${!CFG ? setupCard() : ''}
     ${lab ? `<div class="card"><h2>Spreadsheet</h2><div class="sub">${esc(S.labelsInfo?.file || '')} · imported ${S.labelsInfo ? localDate(S.labelsInfo.imported) : ''}</div>
       <p class="small">${plural(lab, 'row')} · <b>${A.matched.toLocaleString('en-AU')}</b> matched to loaded transactions · ${(lab - A.matched).toLocaleString('en-AU')} waiting for their statements.</p></div>` : ''}
@@ -2336,7 +2336,10 @@ async function importFiles(files) {
     }
   }
   for (const r of results) r.status ||= r.ok ? 'ok' : r.skip ? 'skip' : 'error';
-  lastImport = results;
+  // Files from an earlier upload still waiting to be set up stay on the list.
+  const waiting = pendingAi().map(x => x.r).filter(w => !results.some(r => r.file === w.file));
+  lastImport = [...waiting, ...results];
+  aiQ = { start: pendingAi().length, done: 0 };
   if (results.some(r => r.ok)) noteWork(0, true);
   try {
     await persist();
@@ -2367,7 +2370,7 @@ async function readPdfFile(pages, name) {
     const res = await loadWithFormat(r2, f, name);
     if (res) return { ...res, msg: `${res.msg}\nRead with your saved layout “${f.name}”.` };
   }
-  const fix = { type: 'pdf', pages };
+  const fix = { type: 'pdf', pages, bank: bankHint(pages) };
   if (kind === 'card') return { ok: false, status: 'card', fix, msg: 'This looks like a credit card statement the app hasn\'t seen before. Nothing was loaded. Tap Set up with AI to teach the app this layout.' };
   if (kind === 'notstmt') return { ok: false, status: 'notstmt', fix, msg: `This doesn't look like a bank statement: no list of dated amounts was found${facts.pages > 1 ? ` on its ${facts.pages} pages` : ''}. Nothing was loaded.` };
   if (r.txns?.length) return { ok: false, status: 'problem', fix, msg: `${r.error}\nNothing from this file was loaded, and your existing data is unchanged. If this is a different bank's statement, or ING has changed its layout, tap Set up with AI.` };
@@ -2451,6 +2454,7 @@ function aiFormatSheet({ type, file, sample, test }) {
 async function fmtFromResult(i) {
   const r0 = lastImport?.[i];
   if (!r0?.fix) return;
+  const queued = aiQ.start >= 2;
   const pages = r0.fix.pages;
   const got = await aiFormatSheet({
     type: 'pdf', file: r0.file, sample: maskedPdfSample(pages),
@@ -2461,20 +2465,71 @@ async function fmtFromResult(i) {
       return { ok: true, r, n: ts.length, from: r.header.from, to: r.header.to, preview: ts.slice(-5).reverse(), check: fmt.card ? 'Opening balance + transactions = closing balance ✓' : 'Balances add up on every line ✓' };
     },
   });
-  if (!got) return;
+  if (!got) { if (queued && pendingAi().length) showResults(); return; }
   const f = { id: 'f' + Date.now().toString(36), type: 'pdf', name: got.fmt.name, spec: got.fmt, created: new Date().toISOString() };
   const res = await loadWithFormat(got.out.r, f, r0.file);
-  if (!res) return;
+  if (!res) { if (queued && pendingAi().length) showResults(); return; }
   FMTS().push(f);
   lastImport[i] = { file: r0.file, status: res.ok ? 'ok' : res.skip ? 'skip' : 'error', ...res, msg: `${res.msg}\nLayout “${f.name}” saved: files like this load straight away from now on.` };
-  if (res.ok) noteWork(0, true);
+  aiQ.done++;
+  // The other files still waiting: any the new layout reads (same bank) load now.
+  let also = 0;
+  for (const { r, i: j } of pendingAi()) {
+    const r2 = parseWithFormat(r.fix.pages, f.spec);
+    if (!r2.ok) continue;
+    const res2 = await loadWithFormat(r2, f, r.file);
+    if (!res2) continue;
+    lastImport[j] = { file: r.file, status: res2.ok ? 'ok' : res2.skip ? 'skip' : 'error', ...res2, msg: `${res2.msg}\nRead with your new layout “${f.name}”.` };
+    if (res2.ok) also++;
+  }
+  if (res.ok || also) noteWork(0, true);
   await persist();
   refresh();
-  toast(res.ok ? `Loaded with the new layout “${esc(f.name)}”.` : esc(res.msg), 5000);
+  const left = pendingAi().length;
+  const msg = `${res.ok ? `Loaded with the new layout “${esc(f.name)}”.` : esc(res.msg)}${also ? ` ${plural(also, 'more statement')} from the same bank loaded too.` : ''}`;
+  if (queued) { showResults(); toast(msg, 4000); return; }
+  toast(msg + (left ? ` ${plural(left, 'file')} still need${left === 1 ? 's' : ''} setting up.` : ''), 5000);
 }
+
+// ---------------------------------------------------------------- several files to set up at once (v0.15.7)
+// Files that need an AI layout wait here (in memory only: the PDFs are never saved). One bank at a time:
+// after each layout is saved, every waiting file is tried with it, so a bank's other statements load by themselves.
+let aiQ = { start: 0, done: 0 };
+const needsAi = r => !!r?.fix && !r.skipped && ['card', 'unknown', 'problem'].includes(r.status);
+const pendingAi = () => (lastImport || []).map((r, i) => ({ r, i })).filter(x => needsAi(x.r));
+/** Waiting files grouped by the bank they seem to be from (files with no bank name found are on their own). */
+function aiGroups() {
+  const g = new Map();
+  for (const x of pendingAi()) { const k = x.r.fix.bank || 'file:' + x.i; if (!g.has(k)) g.set(k, []); g.get(k).push(x); }
+  return [...g.values()];
+}
+function aiSkip() {
+  const grp = aiGroups()[0]; if (!grp) return;
+  for (const { r } of grp) { r.skipped = true; r.msg = `Skipped: nothing loaded. You can set it up later from Statements → Last upload, or by loading it again.`; }
+  showResults();
+}
+const qState = r => r.status === 'ok' ? ['✅', 'Loaded'] : needsAi(r) ? ['⏳', 'Needs setting up'] : r.skipped ? ['↩︎', 'Skipped'] : [STATUS[r.status]?.icon || '•', STATUS[r.status]?.title || ''];
+/** The waiting list: what's done, what's next, one bank at a time. */
+function showQueue() {
+  const groups = aiGroups(), left = pendingAi().length, total = aiQ.done + groups.length;
+  const next = groups[0]?.[0], skipped = (lastImport || []).filter(r => r.skipped).length;
+  const inSetup = !SU().done;
+  openSheet(`<h3>${left ? `${plural(left, 'statement')} to set up` : 'All done ✓'}</h3>
+    <p class="small muted">${left
+      ? `The app doesn't know ${groups.length === 1 ? 'this layout' : 'these layouts'} yet. Set up one bank at a time with <b>your own AI chat</b>: copy, paste into your AI, paste its reply back. Other statements from the same bank then load by themselves.`
+      : `Every statement in this upload is ${skipped ? 'loaded or skipped' : 'loaded'}.${inSetup ? ' Next in setup: your categories, done once for all your statements together so they match.' : ''}`}</p>
+    ${next ? `<div class="q-next"><div class="small"><b>Bank ${aiQ.done + 1} of ${total}</b>${next.r.fix.bank ? ` · ${esc(next.r.fix.bank)}` : ''}</div><div class="small muted">${esc(next.r.file)}${groups[0].length > 1 ? ` and ${plural(groups[0].length - 1, 'more file')} like it` : ''}</div>
+      <button class="primary" data-act="q-next" data-i="${next.i}" style="width:100%;margin-top:8px">Set up bank ${aiQ.done + 1} of ${total} with AI</button>
+      <button class="linkbtn small" data-act="q-skip">Skip this bank for now</button></div>` : ''}
+    <div class="q-list">${(lastImport || []).map(r => { const [ic, t] = qState(r); return `<div class="q-row${needsAi(r) ? ' wait' : ''}"><span aria-hidden="true">${ic}</span><div><b>${esc(r.file)}</b><div class="small muted">${esc(t)}${r.fix?.bank && needsAi(r) ? ` · ${esc(r.fix.bank)}` : ''}</div>${r.status !== 'ok' && (!needsAi(r) || r.status === 'problem') && !r.skipped ? `<div class="small">${esc(String(r.msg || '').split('\n')[0])}</div>` : ''}</div></div>`; }).join('')}</div>
+    <div class="btns"><button class="iconbtn" data-act="help-open" data-h="formats">Help</button><button class="primary" id="res-ok">${left ? 'Finish later' : inSetup ? 'Continue setup' : 'OK'}</button></div>`);
+  $('#res-ok').onclick = () => { closeSheet(); if (!left && inSetup) go('setup'); };
+}
+const waitNote = () => { const n = pendingAi().length, b = aiGroups().length; return `<div class="q-wait"><b>⏳ ${plural(n, 'statement')} still need${n === 1 ? 's' : ''} setting up</b>${b > 1 ? ` <span class="small muted">(${b} banks)</span>` : ''}<div class="small muted">Kept on this device only until the app is closed. If you close it first, just choose the files again.</div><div class="sbtns"><button class="primary sm" data-act="q-open">Continue setting up</button><button class="linkbtn small" data-act="q-skipall">Skip ${n === 1 ? 'it' : 'them'}</button></div></div>`; };
 const resultRow = (r, i) => `<div class="fres ${r.status}"><div class="fres-h"><span aria-hidden="true">${STATUS[r.status]?.icon || '•'}</span><div><b>${esc(r.file)}</b><div class="small">${esc(STATUS[r.status]?.title || '')}</div></div></div><div class="small" style="white-space:pre-line">${esc(r.msg)}</div>${r.fix ? (r.status === 'notstmt' ? `<button class="linkbtn small" data-act="fmt-ai" data-i="${i}">It is a bank statement: set it up with AI</button>` : `<button class="primary sm fa-btn" data-act="fmt-ai" data-i="${i}">Set up with AI</button>`) : ''}</div>`;
 /** After loading, when any file didn't go in cleanly: say what happened to each one. */
-function showResults(results) {
+function showResults(results = lastImport || []) {
+  if (aiQ.start >= 2) return showQueue();
   const good = results.filter(r => r.status === 'ok').length;
   openSheet(`<h3>${good ? `Loaded ${plural(good, 'file')}; ${plural(results.length - good, 'file')} need${results.length - good === 1 ? 's' : ''} a look` : 'Nothing was loaded'}</h3>
     <p class="small muted">Every file is checked before anything is saved. A file that fails the checks changes nothing.</p>
@@ -2489,7 +2544,7 @@ function setupSteps() {
   const su = SU();
   const list = [
     { id: 'pass', t: 'Passphrase', d: 'Done. It protects your data and opens your backups.', ok: true },
-    { id: 'stmts', t: 'Add your bank statements', ok: S.statements.length > 0 },
+    { id: 'stmts', t: 'Add your bank statements', ok: S.statements.length > 0 && !pendingAi().length },
     { id: 'need', t: 'What do you need?', ok: !!su.need },
     { id: 'cats', t: 'Set up your categories', ok: !!su.cats },
     ...(FEAT('trips') ? [{ id: 'trips', t: 'Check your trips', ok: !!su.cats && (!!su.trips || (placesReady() && !A.suggestions.length && !S.settings.home?.guessed && S.txns.length > 0)) }] : []),
@@ -2516,7 +2571,7 @@ function vSetup() {
       <p><b>Other banks and credit cards</b> (CBA, ANZ, Westpac, NAB, Amex…): the first statement from each is set up once with <b>your own AI chat</b>. The app copies a masked sample with names, numbers and amounts hidden. You paste it into your AI, then paste its short reply back. After that, statements like it load straight away. CSV downloads work too: you match the columns once.</p>
       <div class="small devbox">${devTips('files')}</div>
       ${S.statements.length ? `<p class="okline">${icon('check')} ${plural(S.statements.length, 'statement')} loaded · ${plural(S.txns.length, 'transaction')}</p>` : ''}
-      <div class="sbtns"><button class="primary" data-act="pick">Choose files</button>${more('statements')}</div>`,
+      ${pendingAi().length ? `${waitNote()}<p class="small muted">Categories come next, once every statement is in (or skipped), so they're set up for all of them together.</p>` : `<div class="sbtns"><button class="primary" data-act="pick">Choose files</button>${more('statements')}</div>`}`,
     need: `${featuresCard(true)}<div class="sbtns"><button class="primary" data-act="su-need">Continue</button></div>`,
     cats: `<p>Categories sort your spending, like <i>Food › Groceries</i>. Pick one way to start; you can change names and categories later.</p>
       <div class="choices">
@@ -3462,7 +3517,11 @@ document.addEventListener('click', async e => {
         for (const grp of hi) { S.overrides[grp.key] ||= { cat: grp.cat, sign: grp.txns[0].cents < 0 ? 'o' : 'i', via: 'kept', created: new Date().toISOString() }; delete S.guesses[grp.key]; }
         await persist(); refresh(); toast(`Kept ${plural(hi.length, 'guess')}.`.replace('guesss', 'guesses')); return;
       }
-      case 'fmt-ai': closeSheet(); await fmtFromResult(+el.dataset.i); return;
+      case 'fmt-ai': closeSheet(); if (lastImport?.[+el.dataset.i]) lastImport[+el.dataset.i].skipped = false; await fmtFromResult(+el.dataset.i); return;
+      case 'q-next': closeSheet(); await fmtFromResult(+el.dataset.i); return;
+      case 'q-skip': aiSkip(); render(); return;
+      case 'q-skipall': for (const { r } of pendingAi()) { r.skipped = true; r.msg = 'Skipped: nothing loaded. Load the file again any time to set it up.'; } render(); return;
+      case 'q-open': if (pendingAi().length >= 2 || aiQ.start >= 2) { aiQ.start = Math.max(aiQ.start, 2); showQueue(); } else { const x = pendingAi()[0]; if (x) await fmtFromResult(x.i); } return;
       case 'fmt-del': {
         const f = FMTS().find(x => x.id === el.dataset.id); if (!f) return;
         if (!(await confirmBox('Delete this layout?', `“${esc(f.name)}” will be forgotten. Transactions already loaded with it stay. Files like it will need setting up again.`, 'Delete', true))) return;

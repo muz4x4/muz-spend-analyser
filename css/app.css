@@ -682,3 +682,15 @@ body.demo .brand .mark { background: #e8590c; }
 #bk1, #bk2 { width: 100%; margin: 6px 0; }
 .bk-sugg { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 4px 0; }
 .bk-sugg svg { width: 18px; height: 18px; }
+
+/* v0.15.7: several statements to set up with AI */
+.q-next { border: 1px solid var(--accent); border-radius: 12px; padding: 12px; margin: 10px 0 6px; background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.q-next .linkbtn { display: block; margin: 8px auto 0; }
+.q-list { margin: 8px 0; }
+.q-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--grid); }
+.q-row:last-child { border-bottom: 0; }
+.q-row > span { font-size: 18px; line-height: 1.2; }
+.q-row b { word-break: break-word; font-size: 14px; }
+.q-row.wait b { color: var(--warn, #b45309); }
+.q-wait { border: 1px solid var(--warn, #b45309); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; }
+.q-wait .sbtns { margin-top: 8px; align-items: center; }

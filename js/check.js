@@ -56,3 +56,24 @@ export const STATUS = {
   scanned: { icon: '🖼️', title: 'Scanned or photographed: no text to read' },
   error: { icon: '⚠️', title: 'Could not be read' },
 };
+
+// Which bank a PDF is from, guessed from the top of its first page (v0.15.7). Only used to group files
+// that need setting up, so several statements from one bank are set up once. A wrong guess costs nothing:
+// after each layout is saved, every waiting file is tried with it anyway.
+const BANKS = [
+  ['CommBank', /COMMONWEALTH BANK|COMMBANK/], ['Westpac', /WESTPAC/], ['NAB', /NATIONAL AUSTRALIA BANK|\bNAB\b/],
+  ['ANZ', /\bANZ\b/], ['American Express', /AMERICAN EXPRESS|\bAMEX\b/], ['ING', /\bING\b/],
+  ['Macquarie', /MACQUARIE/], ['Suncorp', /SUNCORP/], ['BOQ', /BANK OF QUEENSLAND|\bBOQ\b/], ['Bendigo Bank', /BENDIGO/],
+  ['St.George', /ST\.? ?GEORGE/], ['Bank of Melbourne', /BANK OF MELBOURNE/], ['BankSA', /BANKSA|BANK SA\b/], ['Bankwest', /BANKWEST/],
+  ['HSBC', /HSBC/], ['Citi', /CITIBANK|\bCITI\b/], ['Latitude', /LATITUDE/], ['Coles', /COLES (FINANCIAL|MASTERCARD)/],
+  ['Heritage', /HERITAGE (BANK|AND PEOPLE)/], ['Great Southern Bank', /GREAT SOUTHERN BANK/], ['Newcastle Permanent', /NEWCASTLE PERMANENT/],
+  ['Bank Australia', /BANK AUSTRALIA/], ['ME Bank', /\bME BANK\b/], ['Ubank', /\bUBANK\b/], ['Up', /\bUP BANK\b/], ['Teachers Mutual', /TEACHERS MUTUAL/],
+  ['Beyond Bank', /BEYOND BANK/], ['Police Bank', /POLICE BANK/], ['Defence Bank', /DEFENCE BANK/], ['People\'s Choice', /PEOPLE'?S CHOICE/],
+  ['Kogan Money', /KOGAN MONEY/], ['Virgin Money', /VIRGIN MONEY/], ['Qudos Bank', /QUDOS/], ['Bank of Sydney', /BANK OF SYDNEY/],
+];
+export function bankHint(pages) {
+  const top = toLines(pages[0]?.items || []).slice(0, 15).map(l => l.text).join('\n').toUpperCase();
+  let best = '', at = Infinity;
+  for (const [name, re] of BANKS) { const m = re.exec(top); if (m && m.index < at) { best = name; at = m.index; } }
+  return best;
+}
