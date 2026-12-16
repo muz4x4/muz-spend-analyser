@@ -42,13 +42,13 @@ export function validateFormat(o, type) {
     if (!f.dateFormat) errors.push(`dateFormat must be one of ${PDF_DATE_FORMATS.join(', ')}.`);
     f.amountSigns = SIGNS.includes(o.amountSigns) ? o.amountSigns : f.columns.amount ? 'minus' : 'split';
     f.skipLines = (Array.isArray(o.skipLines) ? o.skipLines : []).map(x => clean(x, 40)).filter(Boolean).slice(0, 15);
-    for (const k of ['openingLabel', 'closingLabel', 'accountLabel', 'periodLabel']) f[k] = clean(o[k], 40);
+    for (const k of ['openingLabel', 'closingLabel', 'accountLabel', 'periodLabel', 'cardholderLabel']) f[k] = clean(o[k], 40);
   } else {
     f.header = o.header === undefined ? true : bool(o.header);
     f.date = col(o.date);
     f.description = (Array.isArray(o.description) ? o.description : [o.description]).map(col).filter(v => v !== null).slice(0, 3);
-    for (const k of ['amount', 'out', 'in', 'balance']) f[k] = col(o[k]);
-    for (const k of ['date', 'amount', 'out', 'in', 'balance']) if (Number.isNaN(f[k])) errors.push(`${k} must be a column number (0 = first column) or null.`);
+    for (const k of ['amount', 'out', 'in', 'balance', 'cardholder']) f[k] = col(o[k]);
+    for (const k of ['date', 'amount', 'out', 'in', 'balance', 'cardholder']) if (Number.isNaN(f[k])) errors.push(`${k} must be a column number (0 = first column) or null.`);
     if (f.description.some(Number.isNaN)) errors.push('description must be a list of column numbers.');
     if (f.date == null) errors.push('date (the column number of the dates) is missing.');
     if (f.amount == null && f.out == null && f.in == null) errors.push('No amount column: give amount, or out and in.');
@@ -59,7 +59,7 @@ export function validateFormat(o, type) {
 }
 
 /** A CSV format as the column layout the CSV reader uses. */
-export const csvLayoutOf = f => ({ header: f.header, date: f.date, desc: f.description, amount: f.amount ?? null, debit: f.amount != null ? null : f.out, credit: f.amount != null ? null : f.in, balance: f.balance, dateFmt: { 'd/m/y': 'dmy', 'm/d/y': 'mdy', 'y-m-d': 'ymd' }[f.dateFormat], flip: f.spendingPositive, name: f.name });
+export const csvLayoutOf = f => ({ header: f.header, date: f.date, desc: f.description, amount: f.amount ?? null, debit: f.amount != null ? null : f.out, credit: f.amount != null ? null : f.in, balance: f.balance, holder: f.cardholder ?? null, dateFmt: { 'd/m/y': 'dmy', 'm/d/y': 'mdy', 'y-m-d': 'ymd' }[f.dateFormat], flip: f.spendingPositive, name: f.name });
 
 // ---------------------------------------------------------------- reading a PDF with a saved format
 const MONEY = /^\(?[-+]?\$?[-+]?\(?\d{1,3}(,?\d{3})*\.\d{2}\)?(\s?(CR|DR|Cr|Dr|cr|dr))?-?$/;
@@ -156,6 +156,9 @@ function labelMoney(lines, label) {
 }
 
 /** Read a statement with a saved format. Returns what parseStatement returns, balance check included. */
+/** The last four digits of the first card or account number in a piece of text ("4111 22xx xxxx 9876" → "9876"). */
+const last4 = s => { const d = ((/[\dXx*•][\dXx*• -]{3,}\d/.exec(s) || [''])[0]).replace(/\D/g, ''); return d.length >= 4 ? d.slice(-4) : ''; };
+
 export function parseWithFormat(pages, fmt) {
   const pageLines = pages.map(p => toLines(p.items));
   const first = pageLines.flat();
@@ -180,7 +183,7 @@ export function parseWithFormat(pages, fmt) {
   const skip = fmt.skipLines.map(lc).concat([fmt.openingLabel, fmt.closingLabel].filter(Boolean).map(lc));
   const moneyKeys = ['out', 'in', 'amount', 'balance'].filter(k => fmt.columns[k]);
   const txns = [];
-  let lastCols = null, headerFound = false;
+  let lastCols = null, headerFound = false, holder = '';
   for (const [pi, lines] of pageLines.entries()) {
     let cols = null, hy = null;
     for (const l of lines) {
@@ -195,8 +198,13 @@ export function parseWithFormat(pages, fmt) {
     else if (lastCols) { cols = lastCols; hy = Infinity; } else continue;
     const ev = []; // rows and loose text lines on this page, top to bottom
     for (const l of lines) {
-      if (l.y >= hy - 1) continue;
       const t = lc(l.text);
+      // A shared card: each cardholder's transactions sit under a line with their card number.
+      if (fmt.cardholderLabel && t.includes(lc(fmt.cardholderLabel))) {
+        const d = last4(l.text.slice(t.indexOf(lc(fmt.cardholderLabel)) + fmt.cardholderLabel.length));
+        if (d) { holder = d; if (l.y < hy - 1) ev.push({ stop: true, y: l.y }); continue; }
+      }
+      if (l.y >= hy - 1) continue;
       if (skip.some(s => t.startsWith(s))) { ev.push({ stop: true, y: l.y }); continue; }
       // A date at the start of the line, left of the details column.
       const lead = l.items.filter(it => !cols.details || it.x < cols.details.l - 2).slice(0, 4).map(it => it.str.trim()).join(' ');
@@ -206,7 +214,7 @@ export function parseWithFormat(pages, fmt) {
       for (const it of money) { const nx = l.items[l.items.indexOf(it) + 1]; if (nx && /^(CR|DR)$/i.test(nx.str.trim())) it.str = `${it.str.trim()} ${nx.str.trim()}`; }
       const text = l.items.filter(it => !isMoney(it.str) && !/^(CR|DR)$/i.test(it.str.trim()) && (!cols.details || it.x >= cols.details.l - 4 || !date)).map(it => it.str.trim()).filter(Boolean).join(' ');
       if (date && money.length) {
-        const row = { page: pi + 1, date, out: null, in: null, amount: null, balance: null, lines: [] };
+        const row = { page: pi + 1, date, out: null, in: null, amount: null, balance: null, lines: [], holder };
         for (const it of money) { const k = nearestCol(it, cols, moneyKeys.filter(x => cols[x])); if (k && row[k] == null) row[k] = it.str.trim(); }
         const desc = text.replace(lead, '').trim() || text;
         row.desc = desc;
@@ -279,8 +287,7 @@ export function parseWithFormat(pages, fmt) {
     const al = first.find(l => lc(l.text).includes(lc(fmt.accountLabel)));
     if (al) {
       const rest = al.text.slice(lc(al.text).indexOf(lc(fmt.accountLabel)) + fmt.accountLabel.length);
-      const raw = (/[\dXx*•][\dXx*• -]{3,}\d/.exec(rest) || [''])[0];
-      const digits = raw.replace(/\D/g, '');
+      const digits = (/[\dXx*•][\dXx*• -]{3,}\d/.exec(rest) || [''])[0].replace(/\D/g, '');
       if (card && digits.length >= 4) acct = `card-${digits.slice(-4)}`;
       else if (digits.length >= 4) acct = digits;
     }
@@ -293,7 +300,7 @@ export function parseWithFormat(pages, fmt) {
     problems,
     header,
     sections: [''],
-    txns: list.map(t => ({ date: t.date, pdate: t.date, cents: t.cents, balance: t.balance, type: '', receipt: '', card: '', lines: t.lines.length ? t.lines : ['No description'], section: '' })),
+    txns: list.map(t => ({ date: t.date, pdate: t.date, cents: t.cents, balance: t.balance, type: '', receipt: '', card: t.holder || '', lines: t.lines.length ? t.lines : ['No description'], section: '' })),
   };
 }
 
@@ -370,7 +377,8 @@ const PDF_SCHEMA = `{
   "openingLabel": "Opening balance",  // text just before the opening balance, or ""
   "closingLabel": "Closing balance",  // text just before the closing balance, or ""
   "accountLabel": "Account number",   // text just before the account or card number, or ""
-  "periodLabel": "Statement period"   // text just before the statement's from and to dates, or ""
+  "periodLabel": "Statement period",  // text just before the statement's from and to dates, or ""
+  "cardholderLabel": ""               // shared card with a section per cardholder: text just before each section's card number, else ""
 }`;
 const CSV_SCHEMA = `{
   "type": "csv",
@@ -385,6 +393,7 @@ const CSV_SCHEMA = `{
   "out": null,                // column number of money out, or null
   "in": null,                 // column number of money in, or null
   "balance": 3,               // column number of the running balance, or null
+  "cardholder": null,         // shared card: column number of the card number for each line, or null
   "spendingPositive": false   // true if spending is a positive number in the amount column
 }`;
 

@@ -15,7 +15,7 @@ import { demoData } from './demo.js';
 import { pdfFacts, pdfKind, csvFacts, csvLooksLikeTransactions, STATUS } from './check.js';
 import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSample, maskedCsvSample, aiRequest as fmtRequest, formatSummary } from './formats.js';
 
-export const VERSION = '0.15.0';
+export const VERSION = '0.15.1';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -314,7 +314,7 @@ async function showGate() {
     <button class="primary" data-act="unlock">Unlock</button>
     ${meta.bio ? '<button class="iconbtn" data-act="unlock-bio">Unlock with Face ID / Touch ID</button>' : ''}
     <div class="err" id="gerr"></div>
-    <p class="small"><button class="linkbtn" data-act="forgot">Forgot passphrase?</button></p>`;
+    <p class="small"><button class="linkbtn" data-act="forgot">Forgot passphrase?</button> · <button class="linkbtn" data-act="gate-help">Help</button></p>`;
   if (!meta.bio) $('#p1').focus();
 }
 
@@ -322,15 +322,16 @@ async function showGate() {
 function welcome() {
   $('#gate-body').innerHTML = `
     <div class="welcome">
-      <p><b>Welcome.</b> This app reads your bank statement PDFs and shows where your money goes: categories, budget, trips and more.</p>
+      <p><b>Welcome.</b> This app reads your bank statements (PDF or CSV) and shows where your money goes: categories, budget, trips and more.</p>
       <ul>
         <li>${icon('lock')}<span>Everything stays on this device, encrypted. Nothing is sent anywhere.</span></li>
         <li>${icon('spark')}<span>Setting up takes about 15 minutes, one step at a time. You can stop and come back.</span></li>
-        <li>${icon('help')}<span>Help is under the <b>?</b> button at the top of every screen.</span></li>
+        <li>${icon('help')}<span>Want the details first? <b>How it works</b> below opens the full help. Later it's under the <b>?</b> button at the top of every screen.</span></li>
       </ul>
     </div>
     <button class="primary" data-act="gate-start">Get started</button>
-    <button class="iconbtn demo-start" data-act="demo-start">See a demo first (made-up data)</button>`;
+    <button class="iconbtn demo-start" data-act="demo-start">See a demo first (made-up data)</button>
+    <button class="iconbtn gate-help" data-act="gate-help">${icon('help')} How it works: read the help</button>`;
 }
 function passphraseForm() {
   $('#gate-body').innerHTML = `
@@ -347,7 +348,7 @@ function passphraseForm() {
     <div class="small muted" style="text-align:left">Unticked: the app opens straight in on this device, and your device's own lock screen protects it. The data is still stored encrypted, and backups still need the passphrase.</div>
     <button class="primary" data-act="create">Set passphrase</button>
     <div class="err" id="gerr"></div>
-    <p class="small"><button class="linkbtn" data-act="gate-back">Back</button></p>`;
+    <p class="small"><button class="linkbtn" data-act="gate-back">Back</button> · <button class="linkbtn" data-act="gate-help">Help</button></p>`;
   $('#p1').focus();
 }
 function passphraseDone() {
@@ -426,12 +427,20 @@ function setShare(on) {
 }
 
 // ---------------------------------------------------------------- render
-function vHelp() {
-  return `<div class="pagehead"><span class="gi" style="--c:var(--accent)">${icon('help')}</span><div><h1>Help</h1><div class="muted small">How Muz Spend works. Tap a heading to open it.</div></div></div>
-  <div class="searchbox" style="margin-bottom:12px">${icon('search')}<input type="search" id="help-q" placeholder="Search help…" autocomplete="off"></div>
+const helpBody = () => `<div class="searchbox" style="margin-bottom:12px">${icon('search')}<input type="search" id="help-q" placeholder="Search help…" autocomplete="off"></div>
   <div class="card help">${HELP.map(([id, title, body]) => `<details name="help" data-h="${id}"><summary>${esc(title)}${icon('chev', 'chev')}</summary><div class="hb">${body}</div></details>`).join('')}
   <p class="muted small" id="help-none" hidden>Nothing matches. Try another word.</p></div>
   <p class="muted small" style="text-align:center;margin-top:14px">Muz Spend Analyser v${VERSION}</p>`;
+function vHelp() {
+  return `<div class="pagehead"><span class="gi" style="--c:var(--accent)">${icon('help')}</span><div><h1>Help</h1><div class="muted small">How Muz Spend works. Tap a heading to open it.</div></div></div>
+  ${helpBody()}`;
+}
+// Help before setting up or unlocking: the same sections, in a sheet over the welcome or passphrase screen.
+function gateHelp() {
+  openSheet(`<div class="gh-head"><h3>Help: how the app works</h3><button class="iconbtn" data-act="close-sheet">Close</button></div>
+    <p class="small muted">Tap a heading to open it. Some sections describe screens you'll see after setting up.</p>${helpBody()}`);
+  $('#sheet').classList.add('ghelp');
+  const first = $('#sheet-card details[data-h="how"]'); if (first) first.open = true;
 }
 // Redraw a container but leave the element matching keepSel (and its .searchbox) in place,
 // so a search field keeps focus and the iPhone/iPad keyboard stays up while you type.
@@ -533,7 +542,7 @@ function rangeBounds() {
   }
 }
 function inScope(t, from, to) {
-  return t.date >= from && t.date <= to && (F.acct === 'all' || t.acct === F.acct) &&
+  return t.date >= from && t.date <= to && inAcct(t, F.acct) &&
     (F.trips === 'incl' || (F.trips === 'excl' ? !t._trip : !!t._trip));
 }
 function prevPeriod(from, to) {
@@ -542,11 +551,24 @@ function prevPeriod(from, to) {
   return A.first && pf >= A.first ? [pf, pt] : null;
 }
 const acctLabel = a => `${a.nick || a.product} ${maskAcct(a.num)}`;
+// Shared credit cards: each cardholder's card number (last four digits) seen on a card account's transactions.
+const cardHolders = num => { if (!S.accounts[num]?.card) return []; const s = new Set(); for (const t of S.txns) if (t.acct === num && t.card) s.add(t.card); return [...s].sort(); };
+const holderName = (num, d) => S.settings.cardNames?.[`${num}|${d}`] || `Card …${d}`;
+// An account filter value is an account number, or "number#last4" for one cardholder on a shared card.
+const inAcct = (t, v) => v === 'all' || t.acct === v || (v.includes('#') && `${t.acct}#${t.card}` === v);
+const acctOf = v => v.split('#')[0];
+function acctButtons(accts, cur, attr) {
+  return accts.map(a => {
+    const hs = cardHolders(a.num);
+    return `<button class="${cur === a.num ? 'on' : ''}" ${attr}="acct" data-v="${esc(a.num)}">${a.card ? '💳 ' : ''}${esc(a.nick || a.product)}</button>` +
+      (hs.length > 1 ? hs.map(d => `<button class="${cur === `${a.num}#${d}` ? 'on' : ''}" ${attr}="acct" data-v="${esc(`${a.num}#${d}`)}">💳 ${esc(holderName(a.num, d))}</button>`).join('') : '');
+  }).join('');
+}
 
 function periodChips(withAcct = true) {
   const bk = BIZON() && ['overview', 'cat'].includes(view);
   const accts = Object.values(S.accounts).filter(a => !bk || bizSet().has(a.num) === (BOOK === 'biz'));
-  if (bk && F.acct !== 'all' && !accts.some(a => a.num === F.acct)) F.acct = 'all';
+  if (bk && F.acct !== 'all' && !accts.some(a => a.num === acctOf(F.acct))) F.acct = 'all';
   const years = [...new Set(S.txns.map(t => t.date.slice(0, 4)))].sort().reverse();
   const fys = [...new Set(S.txns.map(t => (+t.date.slice(5, 7) >= 7 ? +t.date.slice(0, 4) + 1 : +t.date.slice(0, 4))))].sort().reverse();
   const opts = [['month', 'This month'], ['lmonth', 'Last month'], ['q', 'This quarter'], ['lq', 'Last quarter'], ['3m', '3 months'], ['6m', '6 months'], ['12m', '12 months'],
@@ -555,7 +577,7 @@ function periodChips(withAcct = true) {
   return `<div class="bar-ctl">
     <div class="chips" role="group" aria-label="Period">${opts.map(([v, l]) => `<button class="chipbtn${F.range === v ? ' on' : ''}" data-fset="range" data-v="${v}">${l}</button>`).join('')}</div>
     ${F.range === 'custom' ? `<div class="custom-dates"><label class="small muted">From <input type="date" data-fd="from" value="${from}" min="${A.first}" max="${A.last}"></label><label class="small muted">To <input type="date" data-fd="to" value="${to}" min="${A.first}" max="${A.last}"></label></div>` : ''}
-    <div class="range-line">${bk ? bookSeg() : ''}${withAcct && accts.length > 1 ? `<div class="seg" role="group" aria-label="Account"><button class="${F.acct === 'all' ? 'on' : ''}" data-fset="acct" data-v="all">All accounts</button>${accts.map(a => `<button class="${F.acct === a.num ? 'on' : ''}" data-fset="acct" data-v="${esc(a.num)}">${a.card ? '💳 ' : ''}${esc(a.nick || a.product)}</button>`).join('')}</div>` : ''}
+    <div class="range-line">${bk ? bookSeg() : ''}${withAcct && (accts.length > 1 || accts.some(a => cardHolders(a.num).length > 1)) ? `<div class="seg" role="group" aria-label="Account"><button class="${F.acct === 'all' ? 'on' : ''}" data-fset="acct" data-v="all">All accounts</button>${acctButtons(accts, F.acct, 'data-fset')}</div>` : ''}
       ${FEAT('trips') ? `<div class="seg" role="group" aria-label="Trips">${[['incl', 'With trips'], ['excl', 'No trips'], ['only', 'Trips only']].map(([v, l]) => `<button class="${F.trips === v ? 'on' : ''}" data-fset="trips" data-v="${v}">${l}</button>`).join('')}</div>` : ''}
       <span>${fdy(from)} – ${fdy(to)}${share ? ' · <b>Share mode</b>: percentages only' : ''}</span></div>
   </div>`;
@@ -607,7 +629,7 @@ function vOverview() {
   const prev = prevPeriod(from, to);
   const prevTotal = prev ? S.txns.filter(t => t._class === 'living' && !t._oneoff && inScope(t, prev[0], prev[1])).reduce((s, t) => s + spendOf(t), 0) : null;
   const change = prevTotal ? (regularTotal - prevTotal) / prevTotal : null;
-  const own = BIZON() ? S.txns.filter(t => t._owner && t._book === BOOK && t.date >= from && t.date <= to && (F.acct === 'all' || t.acct === F.acct)) : [];
+  const own = BIZON() ? S.txns.filter(t => t._owner && t._book === BOOK && t.date >= from && t.date <= to && inAcct(t, F.acct)) : [];
   const ownCard = own.length ? `<div class="card"><h2>Between business and household</h2><div class="sub">Transfers between the business's accounts and yours. Not spending or income.</div>
     <div class="setrow"><div>Owner drawings<div class="d">Business to you</div></div><b>${money(own.filter(t => t._owner === 'draw').reduce((a, t) => a + Math.abs(t.cents), 0), 0)}</b></div>
     <div class="setrow"><div>Owner funds in<div class="d">You to the business</div></div><b>${money(own.filter(t => t._owner === 'in').reduce((a, t) => a + Math.abs(t.cents), 0), 0)}</b></div></div>` : '';
@@ -797,7 +819,7 @@ function vCat() {
   const group = isG ? CP.id : cat(CP.id)?.group;
   const match = t => (isG ? t._group === CP.id : t._cat === CP.id);
   const [from, to] = rangeBounds();
-  const all = S.txns.filter(t => match(t) && (F.acct === 'all' || t.acct === F.acct) && (F.trips === 'incl' || (F.trips === 'excl' ? !t._trip : !!t._trip)));
+  const all = S.txns.filter(t => match(t) && inAcct(t, F.acct) && (F.trips === 'incl' || (F.trips === 'excl' ? !t._trip : !!t._trip)));
   const inP = all.filter(t => t.date >= from && t.date <= to);
   const reg = inP.filter(t => !t._oneoff);
   const total = inP.reduce((s, t) => s + spendOf(t), 0);
@@ -1401,7 +1423,7 @@ function guessCard(g) {
   const hi = g.filter(x => x.conf === 'high');
   return `<div class="card" id="guesses"><h2>Check these guesses (${g.length})</h2><div class="sub">Best guesses from the payee's name${g.some(x => x.why === 'ai') ? ' or from the AI' : ''}. They count in your totals now. Tap <b>Keep</b> when right, or <b>Change</b>.</div>
     ${hi.length ? `<button class="primary sm" data-act="guess-hi">Keep all high-confidence (${hi.length})</button>` : ''}
-    <table style="margin-top:8px"><tbody>${g.slice(0, 80).map((grp, i) => `<tr data-g="${i}"><td>${esc(grp.display)}<div style="margin-top:3px">${chip(grp.cat)} <span class="conf ${grp.conf}">${CONF[grp.conf] || 'Maybe'}${grp.why === 'ai' ? ' · AI' : ''}</span></div><div class="muted small">${detBtn(grp.key, txFor(grp.key).length)} · ${fdy(grp.txns[0].date)}${isPersonPay(grp.txns[0]) ? '' : ` · ${webLink(grp.display, grp.txns[0]._d.town, 'sm')}`}</div><div data-detk="${esc(grp.key)}">${DET.has(grp.key) ? detList(grp.key) : ''}</div>
+    <table style="margin-top:8px"><tbody>${g.slice(0, 80).map((grp, i) => `<tr data-g="${i}"><td>${esc(grp.display)}<div style="margin-top:3px">${chip(grp.cat)} <span class="conf ${grp.conf}">${CONF[grp.conf] || 'Maybe'}${grp.why === 'ai' ? ' · AI' : grp.why === 'card' ? ' · likely a card repayment' : ''}</span></div><div class="muted small">${detBtn(grp.key, txFor(grp.key).length)} · ${fdy(grp.txns[0].date)}${isPersonPay(grp.txns[0]) ? '' : ` · ${webLink(grp.display, grp.txns[0]._d.town, 'sm')}`}</div><div data-detk="${esc(grp.key)}">${DET.has(grp.key) ? detList(grp.key) : ''}</div>
       <div class="gbtns"><button class="iconbtn" data-act="guess-ok">${icon('check')}Keep</button><button class="iconbtn" data-act="guess-change">Change</button></div></td><td class="n">${grp.total < 0 ? '+' : ''}${money(Math.abs(grp.total))}</td></tr>`).join('')}</tbody></table>
     ${g.length > 80 ? `<p class="muted small">${g.length - 80} more after these.</p>` : ''}</div>`;
 }
@@ -1584,8 +1606,8 @@ function vTx() {
   const catOK = t => TF.cat === 'all' || (TF.cat === 'flag' ? !!t._flag : TF.cat.startsWith('g:') ? t._group === TF.cat.slice(2) : t._cat === TF.cat);
   const [tf, tt] = txBounds();
   const bk = BIZON();
-  if (bk && TF.acct !== 'all' && (S.txns.find(t => t.acct === TF.acct)?._book || 'home') !== BOOK) TF.acct = 'all';
-  let list = S.txns.filter(t => t.pdate >= tf && t.pdate <= tt && (!bk || t._book === BOOK) && (TF.acct === 'all' || t.acct === TF.acct) && catOK(t) &&
+  if (bk && TF.acct !== 'all' && (S.txns.find(t => t.acct === acctOf(TF.acct))?._book || 'home') !== BOOK) TF.acct = 'all';
+  let list = S.txns.filter(t => t.pdate >= tf && t.pdate <= tt && (!bk || t._book === BOOK) && inAcct(t, TF.acct) && catOK(t) &&
     (TF.fees || TF.cat === 'fees.bank_fx' || t._cat !== 'fees.bank_fx') &&
     (!TF.trip || t._trip === TF.trip) && (!TF.oneoff || t._oneoff) &&
     (!q || (t._d.display + ' ' + (t.lines || []).join(' ') + ' ' + (t.cents / 100).toFixed(2) + ' ' + catName(t._cat) + ' ' + (t.note || '')).toLowerCase().includes(q)));
@@ -1603,7 +1625,7 @@ function vTx() {
   <div class="chips" role="group" aria-label="Period" style="margin-bottom:8px">${[['tm', 'This month'], ['lm', 'Last month'], ['1m', '1 month'], ['3m', '3 months'], ['6m', '6 months'], ['12m', '12 months'], ['all', 'All'], ['custom', 'Dates…']].map(([v, l]) => `<button class="chipbtn${TF.range === v ? ' on' : ''}" data-tset="range" data-v="${v}">${l}</button>`).join('')}</div>
   ${TF.range === 'custom' ? `<div class="custom-dates" style="margin-bottom:8px"><label class="small muted">From <input type="date" data-tfd="from" value="${tf}" min="${A.first}" max="${A.last}"></label><label class="small muted">To <input type="date" data-tfd="to" value="${tt}" min="${A.first}" max="${A.last}"></label></div>` : ''}
   <div class="range-line" style="margin-bottom:10px">
-    ${accts.length > 1 ? `<div class="seg"><button class="${TF.acct === 'all' ? 'on' : ''}" data-tset="acct" data-v="all">All</button>${accts.map(a => `<button class="${TF.acct === a.num ? 'on' : ''}" data-tset="acct" data-v="${esc(a.num)}">${a.card ? '💳 ' : ''}${esc(a.nick || a.product)}</button>`).join('')}</div>` : ''}
+    ${accts.length > 1 || accts.some(a => cardHolders(a.num).length > 1) ? `<div class="seg"><button class="${TF.acct === 'all' ? 'on' : ''}" data-tset="acct" data-v="all">All</button>${acctButtons(accts, TF.acct, 'data-tset')}</div>` : ''}
     <div class="seg">${[['new', 'Newest'], ['old', 'Oldest'], ['big', 'Largest']].map(([v, l]) => `<button class="${TF.sort === v ? 'on' : ''}" data-tset="sort" data-v="${v}">${l}</button>`).join('')}</div>
   </div>
   <div class="muted small" style="margin:0 0 10px;display:flex;gap:14px;flex-wrap:wrap;align-items:center">${fdy(tf)} – ${fdy(tt)} · ${plural(list.length, 'transaction')}${share ? '' : ` · net ${money(sum)}`}
@@ -1626,7 +1648,7 @@ function openTx(id) {
     ${t._class === 'transfer' || isPersonPay(t) || /^(pay anyone|transfer|internal transfer|osko)/i.test(t._full || '') ? '' : `<div style="margin:4px 0 10px">${webLink(t._d.display, t._d.town)}</div>`}
     <div class="kv">
       <div>Date</div><div>${fdy(t.pdate)}${t.pdate !== t.date ? ` (posted ${fdy(t.date)})` : ''}</div>
-      <div>Account</div><div>${esc(acct ? acctLabel(acct) : maskAcct(t.acct))}${t.src === 'interim' ? ' · interim statement' : ''}</div>
+      <div>Account</div><div>${esc(acct ? acctLabel(acct) : maskAcct(t.acct))}${acct?.card && t.card ? ` · ${esc(holderName(t.acct, t.card))}` : ''}${t.src === 'interim' ? ' · interim statement' : ''}</div>
       <div>Statement text</div><div>${esc(t._full || '—')}</div>
       ${share ? '' : `<div>Balance after</div><div>${money(t.balance, 2)}</div>`}
       <div>Category</div><div>${chip(t._cat)}<div class="muted small">${esc(SRC[t._src] || '')}</div></div>
@@ -1823,7 +1845,7 @@ function vStatements() {
     </tbody></table>` : '<p class="muted">None yet.</p>'}
     </div>
     ${Object.keys(S.accounts).length ? `<div class="card"><h2>Your accounts</h2><div class="sub">Transfers between these are not spending</div>
-      <table><tbody>${Object.values(S.accounts).map(a => `<tr><td>${esc(a.bank)} ${esc(a.product)}${a.nick ? ` · ${esc(a.nick)}` : ''}</td><td class="muted">${a.csvOnly ? 'CSV' : maskAcct(a.num)}</td><td class="n">${plural(S.txns.filter(t => t.acct === a.num).length, 'txn')}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+      <table><tbody>${Object.values(S.accounts).map(a => `<tr><td>${esc(a.bank)} ${esc(a.product)}${a.nick ? ` · ${esc(a.nick)}` : ''}</td><td class="muted">${a.csvOnly ? 'CSV' : maskAcct(a.num)}</td><td class="n">${plural(S.txns.filter(t => t.acct === a.num).length, 'txn')}</td></tr>${cardHolders(a.num).length > 1 ? cardHolders(a.num).map(d => `<tr><td style="padding-left:22px">💳 ${esc(holderName(a.num, d))}<div class="muted small">Cardholder · card ending ${esc(d)}</div></td><td></td><td class="n"><button class="iconbtn" data-act="holder-name" data-k="${esc(`${a.num}|${d}`)}">Name</button></td></tr>`).join('') : ''}`).join('')}</tbody></table>${Object.values(S.accounts).some(a => cardHolders(a.num).length > 1) ? '<p class="muted small">A shared card has a line for each cardholder. Name them (e.g. “Sam’s card”) and pick them in the account buttons on Overview and History.</p>' : ''}</div>` : ''}`;
 }
 
 // PDF reading. Runs pdf.js on the main thread (no background worker): statements are
@@ -2812,7 +2834,7 @@ function toast(html, ms = 2600) {
 }
 function hideToast() { $('#toast').classList.add('hidden'); }
 function openSheet(html) { $('#sheet-card').innerHTML = html; $('#sheet').classList.remove('hidden'); }
-function closeSheet() { TRIP_AFTER = null; $('#sheet').classList.add('hidden'); $('#sheet-card').innerHTML = ''; if (SAVE_RES) { const r = SAVE_RES; SAVE_RES = null; r(false); } }
+function closeSheet() { TRIP_AFTER = null; $('#sheet').classList.add('hidden'); $('#sheet').classList.remove('ghelp'); $('#sheet-card').innerHTML = ''; if (SAVE_RES) { const r = SAVE_RES; SAVE_RES = null; r(false); } }
 function ask({ title, label, type = 'password', confirm = false, note = '', value = '', allowEmpty = false, inputmode = '' }) {
   return new Promise(res => {
     openSheet(`<h3>${esc(title)}</h3>${note ? `<p class="small muted">${note}</p>` : ''}
@@ -3116,11 +3138,20 @@ document.addEventListener('click', async e => {
       }
       case 'gate-start': passphraseForm(); return;
       case 'gate-back': welcome(); return;
+      case 'gate-help': gateHelp(); return;
       case 'gate-continue':
         el.disabled = true;
         await enterApp();
         S.settings.lockChoice = showGate.lockChoice || 'off'; await persist(); updateLockUI();
         return;
+      case 'holder-name': {
+        const k = el.dataset.k, [num, d] = k.split('|');
+        openSheet(`<h3>Name this card</h3><p class="small">Card ending ${esc(d)} on ${esc(acctName(num))}.</p>
+          <label class="fl">Name <input type="text" id="hn-name" maxlength="30" placeholder="e.g. Sam's card" value="${esc(S.settings.cardNames?.[k] || '')}"></label>
+          <div class="btns"><button class="iconbtn" data-act="close-sheet">Cancel</button><button class="primary" id="hn-save">Save</button></div>`);
+        $('#hn-save').onclick = async () => { const v = $('#hn-name').value.trim().slice(0, 30); S.settings.cardNames ||= {}; if (v) S.settings.cardNames[k] = v; else delete S.settings.cardNames[k]; closeSheet(); await persist(); render(); };
+        return;
+      }
       case 'unlock': {
         el.disabled = true; el.innerHTML = '<span class="spinner"></span>Unlocking…';
         if (await store.unlockWithPassphrase($('#p1').value)) return enterApp();
