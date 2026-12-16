@@ -15,7 +15,7 @@ import { demoData } from './demo.js';
 import { pdfFacts, pdfKind, csvFacts, csvLooksLikeTransactions, STATUS } from './check.js';
 import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSample, maskedCsvSample, aiRequest as fmtRequest, formatSummary } from './formats.js';
 
-export const VERSION = '0.15.2';
+export const VERSION = '0.15.3';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -513,7 +513,7 @@ function setupCard() {
       <span><button class="primary sm" data-act="import-config">Import file</button> ${S.config ? '' : '<button class="iconbtn" data-act="basic-config">Use basic set</button>'}</span></div>
     <div class="setrow"><div><b>2. Transaction spreadsheet</b> (optional, CSV)<div class="d">Gives past transactions exactly the categories and trips you agreed. Columns: date, account, amount, description, category_id, trip_id.${S.labels.length ? ` Loaded: ${plural(S.labels.length, 'row')} ✓` : ''}</div></div>
       <button class="iconbtn" data-act="import-labels">Import CSV</button></div>
-    <div class="setrow"><div><b>3. Bank statements</b><div class="d">ING PDFs (quarterly or interim) or CSV downloads, any order.${S.statements.length ? ` Loaded: ${plural(S.statements.length, 'statement')} ✓` : ''}</div></div>
+    <div class="setrow"><div><b>3. Bank statements</b><div class="d">PDF statements or CSV downloads from any bank, any order.${S.statements.length ? ` Loaded: ${plural(S.statements.length, 'statement')} ✓` : ''}</div></div>
       <button class="iconbtn" data-go="statements">Add PDFs</button></div>
   </div>`;
 }
@@ -1828,7 +1828,7 @@ function vStatements() {
   const lab = S.labels.length;
   return `<div class="drop" id="drop">
       <strong>Add statements</strong><br>
-      <span class="small"><b>ING PDF statements</b> (quarterly and interim transaction updates), or a <b>CSV</b> transaction download from ING or any other bank. PDF statements are the official record: where a PDF and a CSV cover the same dates, the PDF is used.</span><br>
+      <span class="small"><b>PDF statements or CSV downloads from any bank or credit card.</b> ING is read straight away; other banks are set up once with your own AI chat. PDF statements are the official record: where a PDF and a CSV cover the same dates, the PDF is used.</span><br>
       <button class="primary" data-act="pick" style="margin-top:10px">Choose files</button>
       <div class="small" style="margin-top:8px">Files are read on this device and not kept. Only the transactions are saved (encrypted). Large PDFs: add about 4 at a time.</div>
     </div>
@@ -2346,7 +2346,7 @@ function aiFormatSheet({ type, file, sample, test }) {
         <ol class="small fa-steps">
           <li><b>Copy the request.</b> It holds a <b>masked</b> sample of the file: names and payees become xxxx, account and card numbers ####, and the amounts are made up. Only the layout is shared.
             <details><summary>See exactly what's shared</summary><pre class="fmtsample">${esc(sample)}</pre></details></li>
-          <li><b>Paste it into an AI chat</b> (Claude, ChatGPT or another) and send.</li>
+          <li><b>Paste it into your own AI chat</b> (e.g. Gemini, ChatGPT, Claude) and send.</li>
           <li><b>Copy the AI's whole reply</b>, paste it below and tap <b>Check it</b>.</li>
         </ol>
         <button class="primary" id="fa-copy" style="width:100%">${retry ? 'Copy the follow-up for the AI' : 'Copy the request'}</button>
@@ -2457,15 +2457,16 @@ function vSetup() {
   const { st, cur } = setupSteps();
   const more = id => `<button class="linkbtn small" data-act="help-open" data-h="${id}">More help</button>`;
   const body = {
-    stmts: `<p><b>ING:</b> download statement PDFs for each account from ING's website: the quarterly ones, plus an <b>interim</b> statement for the most recent weeks. For years of history in one go, you can also download a <b>CSV</b> of transactions.</p>
-      <p><b>Other banks:</b> download a <b>CSV</b> of transactions from online banking. The first time, you match its columns once.</p>
-      <p>Save the files in the Files app, then tap <b>Choose files</b> and select them all at once. Each one is checked against the bank balance where the file has one.</p>
+    stmts: `<p><b>Any bank, PDF or CSV.</b> Download statements for each account (and credit card, if you want card purchases broken down) from your bank's website or app. PDF statements are best: they're the official record and the app checks every balance.</p>
+      <p><b>ING</b> statements are read straight away. Download the quarterly PDFs plus an <b>interim</b> one for recent weeks. A CSV download can add years of history in one go.</p>
+      <p><b>Other banks and credit cards</b> (CBA, ANZ, Westpac, NAB, Amex…): the first statement from each is set up once with your own AI chat. The app copies a masked sample with names, numbers and amounts hidden. You paste it into your AI, then paste its short reply back. After that, statements like it load straight away. CSV downloads work too: you match the columns once.</p>
+      <p>Save the files in the Files app, then tap <b>Choose files</b> and select them all at once.</p>
       ${S.statements.length ? `<p class="okline">${icon('check')} ${plural(S.statements.length, 'statement')} loaded · ${plural(S.txns.length, 'transaction')}</p>` : ''}
       <div class="sbtns"><button class="primary" data-act="pick">Choose files</button>${more('statements')}</div>`,
     need: `${featuresCard(true)}<div class="sbtns"><button class="primary" data-act="su-need">Continue</button></div>`,
     cats: `<p>Categories sort your spending, like <i>Food › Groceries</i>. Pick one way to start; you can change names and categories later.</p>
       <div class="choices">
-        <button class="choice rec" data-act="su-ai">${icon('spark')}<b>Let an AI suggest them <span class="tag">Recommended</span></b><span>Copy a request into Claude, ChatGPT or another AI, paste its reply, check it, apply. About 10 minutes.</span></button>
+        <button class="choice rec" data-act="su-ai">${icon('spark')}<b>Let an AI suggest them <span class="tag">Recommended</span></b><span>Copy a request into your own AI chat (e.g. Gemini, ChatGPT), paste its reply, check it, apply. About 10 minutes.</span></button>
         <button class="choice" data-act="su-standard">${icon('overview')}<b>Use the standard set</b><span>34 everyday categories that already know common shops.</span></button>
         <button class="choice" data-act="su-file">${icon('upload')}<b>Import a categories file</b><span>Someone in your household already set up? Ask them for theirs: in their app, <b>Settings → Categories → Export</b>. Their payee rules sort your matching transactions straight away, which can save most of the sorting.</span></button>
       </div>${more('ai')}`,
@@ -2592,7 +2593,7 @@ function vAI() {
     <textarea id="ai-desc" rows="3" placeholder="e.g. Couple in Brisbane, two kids, two cars. I run a small physio business (sole trader, not registered for GST).">${esc(su.desc || '')}</textarea>
     <label class="small"><input type="checkbox" id="ai-sizes"${su.sizes ? ' checked' : ''}> Include rough yearly sizes (like “$100–500”), not exact amounts. Helps the AI tell small and large costs apart.</label></div></div>
   <div class="card aistep">${num(2, 'Copy the request and ask the AI')}
-    <p class="small">Tap <b>Copy request</b>, open Claude, ChatGPT or another AI chat, paste it and send.</p>
+    <p class="small">Tap <b>Copy request</b>, open your own AI chat (e.g. Gemini, ChatGPT, Claude), paste it and send.</p>
     <div class="sbtns"><button class="primary" data-act="ai-copy">${icon('spark')}Copy request</button></div>
     <details class="small muted"><summary>What is sent?</summary>Only payee names, an example of each one's statement text, whether money goes in or out and how often${su.sizes ? ', and a rough yearly size' : ''}. No exact amounts, dates, balances or account numbers. Payments to and from people are left out.</details></div></div>
   <div class="card aistep">${num(3, 'Paste the AI’s reply')}
