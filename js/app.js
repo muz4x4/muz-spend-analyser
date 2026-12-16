@@ -12,8 +12,9 @@ import { HELP } from './help.js';
 import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
 import { makeGuesser } from './guess.js';
 import { demoData } from './demo.js';
+import { pdfFacts, pdfKind, csvFacts, csvLooksLikeTransactions, STATUS } from './check.js';
 
-export const VERSION = '0.12.3';
+export const VERSION = '0.13.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -1796,7 +1797,7 @@ function vStatements() {
       <button class="primary" data-act="pick" style="margin-top:10px">Choose files</button>
       <div class="small" style="margin-top:8px">Files are read on this device and not kept. Only the transactions are saved (encrypted). Large PDFs: add about 4 at a time.</div>
     </div>
-    ${lastImport ? `<div class="card"><h2>Last upload</h2>${lastImport.map(r => `<div style="padding:6px 0;border-bottom:1px solid var(--grid)"><b>${r.ok ? '✅' : r.skip ? '↩︎' : '⚠️'} ${esc(r.file)}</b><div class="small ${r.ok ? 'muted' : ''}" style="white-space:pre-line">${esc(r.msg)}</div></div>`).join('')}</div>` : ''}
+    ${lastImport ? `<div class="card"><h2>Last upload</h2>${lastImport.map(resultRow).join('')}</div>` : ''}
     ${!CFG ? setupCard() : ''}
     ${lab ? `<div class="card"><h2>Spreadsheet</h2><div class="sub">${esc(S.labelsInfo?.file || '')} · imported ${S.labelsInfo ? localDate(S.labelsInfo.imported) : ''}</div>
       <p class="small">${plural(lab, 'row')} · <b>${A.matched.toLocaleString('en-AU')}</b> matched to loaded transactions · ${(lab - A.matched).toLocaleString('en-AU')} waiting for their statements.</p></div>` : ''}
@@ -2099,7 +2100,7 @@ function addCsv(r, acct, fileName, label) {
   }
   const head = `${acctName(acct)} · ${fdy(r.from)} – ${fdy(r.to)} · ${esc(label)}`;
   const check = r.hasBalance ? (r.problems.length ? `⚠️ ${plural(r.problems.length, 'balance problem')}` : 'balances verified ✓') : 'no balance column, so not verified';
-  const extra = (covered ? `\n${plural(covered, 'row')} on dates your PDF statements already cover, so skipped (the PDF is the official record).` : '') + (dup ? `\n${plural(dup, 'row')} already loaded from an earlier file.` : '');
+  const extra = (r.bad?.length ? `\n${plural(r.bad.length, 'row')} without a readable date or amount skipped (first: row ${r.bad[0]}).` : '') + (covered ? `\n${plural(covered, 'row')} on dates your PDF statements already cover, so skipped (the PDF is the official record).` : '') + (dup ? `\n${plural(dup, 'row')} already loaded from an earlier file.` : '');
   if (!added) return { skip: true, msg: `${head} · nothing new to add.${extra}` };
   S.statements.push({ id: sid, acct, product: S.accounts[acct]?.product || 'Account', from: r.from, to: r.to, count: r.txns.length, added, imported: new Date().toISOString(), file: fileName, checked: r.hasBalance && !r.problems.length, csv: true, layout: label });
   return { ok: true, msg: `${head} · ${plural(added, 'transaction')} added · ${check}${extra}` };
@@ -2184,7 +2185,9 @@ function csvAccountSheet(def, fileName, ing) {
 async function importCsv(f, stage) {
   stage('Reading CSV');
   const rows = parseCSV(await f.text());
-  if (rows.length < 2) return { ok: false, msg: 'This CSV file has no transactions in it.' };
+  if (rows.length < 2) return { ok: false, status: 'notstmt', msg: 'This CSV file has no transactions in it. Nothing was loaded.' };
+  const facts = csvFacts(rows);
+  if (!csvLooksLikeTransactions(facts)) return { ok: false, status: 'notstmt', msg: `This CSV doesn't look like a list of bank transactions: ${Math.round((1 - Math.min(facts.dates, facts.money)) * 100)}% of its rows have no date or no amount. Nothing was loaded.` };
   const ing = isIngLog(rows);
   const sig = signature(rows);
   const saved = (S.settings.csvLayouts ||= {});
@@ -2197,10 +2200,15 @@ async function importCsv(f, stage) {
   stage(`Checking ${plural(rows.length - 1, 'row')}`);
   await new Promise(r => setTimeout(r, 30));
   const r = readRows(rows, L);
-  if (!r.ok) return { ok: false, msg: r.error };
+  if (!r.ok) return { ok: false, status: 'problem', msg: `${r.error} Nothing was loaded.` };
   if (r.problems.length) {
     hideToast();
-    if (!(await confirmBox('Balances don\'t add up', `${plural(r.problems.length, 'row')} in this file don't add up with the balance column. First: ${esc(r.problems[0])}<br><br>Some transactions may be missing from the file. Load it anyway?`, 'Load anyway'))) return { skip: true, msg: 'Not loaded: balances didn\'t add up.' };
+    if (!(await confirmBox('Balances don\'t add up', `${plural(r.problems.length, 'row')} in this file don't add up with the balance column. First: ${esc(r.problems[0])}<br><br>Some transactions may be missing from the file. Load it anyway?`, 'Load anyway'))) return { ok: false, status: 'problem', msg: `Not loaded: balances didn't add up on ${plural(r.problems.length, 'row')}. First: ${r.problems[0]}` };
+  }
+  const body = rows.length - (L.header ? 1 : 0);
+  if (r.bad.length > body * 0.25) {
+    hideToast();
+    if (!(await confirmBox('Many rows couldn\'t be read', `${r.bad.length} of ${body} rows have no readable date or amount (first: row ${r.bad[0]}). The columns may be set up wrongly.<br><br>Load the ${plural(r.txns.length, 'row')} that could be read?`, 'Load anyway'))) return { ok: false, status: 'problem', msg: `Not loaded: ${r.bad.length} of ${body} rows had no readable date or amount.` };
   }
   saved[sig] = { ...L, name: L.name || (ing ? 'ING transaction log' : 'CSV') };
   stage(`Adding ${plural(r.txns.length, 'transaction')}`);
@@ -2216,14 +2224,13 @@ async function importFiles(files) {
     const stage = msg => toast(`<span class="spinner"></span>${files.length > 1 ? `File ${n + 1} of ${files.length} · ` : ''}${esc(msg)}…`, 0);
     try {
       if (/\.csv$/i.test(f.name) || /csv|comma-separated/i.test(f.type)) { results.push({ file: f.name, ...(await importCsv(f, stage)) }); continue; }
-      const r = parseStatement(await readPdf(f, stage));
-      if (!r.ok) { results.push({ file: f.name, ok: false, msg: r.error }); continue; }
-      results.push({ file: f.name, ...addStatement(r, f.name) });
+      results.push({ file: f.name, ...readPdfFile(await readPdf(f, stage), f.name) });
     } catch (e) {
       console.error(e);
-      results.push({ file: f.name, ok: false, msg: `Could not read this ${/\.csv$/i.test(f.name) ? 'CSV' : 'PDF'}. ${e.message || e}\nTechnical detail: ${e.name || 'Error'}${e.stack ? ' · ' + String(e.stack).split('\n')[1]?.trim() : ''}` });
+      results.push({ file: f.name, ok: false, status: 'error', msg: `Could not read this ${/\.csv$/i.test(f.name) ? 'CSV' : 'PDF'}. ${e.message || e}\nTechnical detail: ${e.name || 'Error'}${e.stack ? ' · ' + String(e.stack).split('\n')[1]?.trim() : ''}` });
     }
   }
+  for (const r of results) r.status ||= r.ok ? 'ok' : r.skip ? 'skip' : 'error';
   lastImport = results;
   if (results.some(r => r.ok)) noteWork(0, true);
   try {
@@ -2238,7 +2245,30 @@ async function importFiles(files) {
   hideToast();
   refresh();
   const ok = results.filter(r => r.ok).length;
+  if (results.some(r => !['ok', 'skip'].includes(r.status))) { showResults(results); return; }
   toast(ok ? `Loaded ${plural(ok, 'file')}.${A.unknown.length ? ` ${plural(A.unknown.length, 'payee')} to review.` : ''}` : 'No new statements loaded.', 4000);
+}
+
+/** Read a PDF that has been turned into text: what is it, and does it pass the checks? */
+function readPdfFile(pages, name) {
+  const facts = pdfFacts(pages), kind = pdfKind(facts);
+  if (kind === 'scanned') return { ok: false, status: 'scanned', msg: 'This PDF has no text in it, only pictures of pages (a scan, photo or screenshot), so it can\'t be read safely. Download the statement from internet banking as a PDF, or a CSV, instead. Nothing was loaded.' };
+  const r = parseStatement(pages);
+  if (r.ok) return addStatement(r, name);
+  if (kind === 'card') return { ok: false, status: 'card', msg: 'This looks like a credit card statement. Card statements aren\'t supported yet: load the bank account statements instead. Card purchases made with a debit card are already on those. Nothing was loaded.' };
+  if (kind === 'notstmt') return { ok: false, status: 'notstmt', msg: `This doesn't look like a bank statement: no list of dated amounts was found${facts.pages > 1 ? ` on its ${facts.pages} pages` : ''}. Nothing was loaded.` };
+  if (r.txns?.length) return { ok: false, status: 'problem', msg: `${r.error}\nNothing from this file was loaded, and your existing data is unchanged.` };
+  return { ok: false, status: 'unknown', msg: `${r.error || 'No transactions found.'}\nThe app reads ING statements and banks with a similar Date / Money out / Money in / Balance table. Nothing was loaded.` };
+}
+const resultRow = r => `<div class="fres ${r.status}"><div class="fres-h"><span aria-hidden="true">${STATUS[r.status]?.icon || '•'}</span><div><b>${esc(r.file)}</b><div class="small">${esc(STATUS[r.status]?.title || '')}</div></div></div><div class="small" style="white-space:pre-line">${esc(r.msg)}</div></div>`;
+/** After loading, when any file didn't go in cleanly: say what happened to each one. */
+function showResults(results) {
+  const good = results.filter(r => r.status === 'ok').length;
+  openSheet(`<h3>${good ? `Loaded ${plural(good, 'file')}; ${plural(results.length - good, 'file')} need${results.length - good === 1 ? 's' : ''} a look` : 'Nothing was loaded'}</h3>
+    <p class="small muted">Every file is checked before anything is saved. A file that fails the checks changes nothing.</p>
+    ${results.map(resultRow).join('')}
+    <div class="btns"><button class="iconbtn" data-act="help-open" data-h="files">How files are checked</button><button class="primary" id="res-ok">OK</button></div>`);
+  $('#res-ok').onclick = closeSheet;
 }
 
 // ---------------------------------------------------------------- guided setup (v0.7)

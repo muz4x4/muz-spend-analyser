@@ -9,7 +9,7 @@ On iPhone or iPad, open the link in Safari, then choose Share → **Add to Home 
 ## What it does
 
 - Reads ING statement PDFs, quarterly and interim. Other banks with a similar layout may also work.
-- Reads CSV transaction downloads: ING's transaction log is recognised automatically and converted to the same form as the PDFs; other banks' CSVs are set up once by matching columns (date, description, amount or debit/credit, balance) with a live preview, and the layout is remembered. PDF statements are the official record: CSV rows on dates a PDF covers are skipped, and a PDF loaded later replaces CSV rows for its dates. Overlapping downloads aren't counted twice.
+- Reads CSV transaction downloads: ING's transaction log is recognised automatically and converted to the same form as the PDFs; other banks' CSVs are set up once by matching columns (date, description, amount or debit/credit, balance) with a live preview, and the layout is remembered. Every file is checked before anything is saved: PDFs and CSVs must pass the balance check, and files that aren't bank statements (bills, reports, scans or photos, credit card statements) are recognised and left out, with a clear result for each file. PDF statements are the official record: CSV rows on dates a PDF covers are skipped, and a PDF loaded later replaces CSV rows for its dates. Overlapping downloads aren't counted twice.
 - Checks every row against the running balance, so a misread statement is rejected rather than imported.
 - A quarterly statement replaces interim transactions for the same dates and keeps your edits.
 - Two-level categories (group and category) from a categories file you import, or a basic starter set.
