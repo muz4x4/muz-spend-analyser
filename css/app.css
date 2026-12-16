@@ -624,3 +624,13 @@ body.demo .brand .mark { background: #e8590c; }
 .bkhead { display: flex; gap: 12px; align-items: flex-start; }
 .bkhead .ic { width: 22px; height: 22px; flex: none; color: var(--accent); margin-top: 2px; }
 .bkcard .sbtns { margin-top: 10px; align-items: center; }
+
+/* v0.13: file check results */
+.fres { padding: 10px 0; border-bottom: 1px solid var(--grid); }
+.fres:last-of-type { border-bottom: 0; }
+.fres-h { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 4px; }
+.fres-h > span { font-size: 20px; line-height: 1.1; }
+.fres-h b { word-break: break-word; }
+.fres.ok .fres-h .small { color: var(--good, #2b8a3e); }
+.fres.problem .fres-h .small, .fres.error .fres-h .small { color: var(--bad); }
+.fres.unknown .fres-h .small, .fres.notstmt .fres-h .small, .fres.scanned .fres-h .small, .fres.card .fres-h .small { color: var(--warn, #b45309); }
