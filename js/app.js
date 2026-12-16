@@ -17,7 +17,7 @@ import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSam
 import { suggestPassphrase } from './words.js';
 import { device } from './device.js';
 
-export const VERSION = '0.15.4';
+export const VERSION = '0.15.5';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
