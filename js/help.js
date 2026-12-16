@@ -44,7 +44,7 @@ export const HELP = [
 <ul>
 <li><b>Someone using your unlocked device.</b> By default the app opens without the passphrase and relies on your lock screen. For more protection: <b>Settings → Security</b>, turn off <b>Open without passphrase on this device</b>.</li>
 <li><b>Files you save yourself.</b> The accountant spreadsheet and the categories file are <i>not</i> encrypted. Send them only to people you trust, and delete copies you don't need.</li>
-<li><b>What you choose to share.</b> <b>Search the web</b> sends a payee's name to Google. <b>Sort with AI</b> puts payee names (no amounts, dates or account numbers) on your clipboard for you to paste into an AI chat.</li>
+<li><b>What you choose to share.</b> <b>Search the web</b> sends a payee's name to Google. <b>Sort with AI</b> puts payee names (no amounts, dates or account numbers) on your clipboard for you to paste into an AI chat. <b>Set up with AI</b> copies a masked sample of a statement's layout (names, numbers and amounts hidden); you can read it first.</li>
 <li><b>A weak passphrase.</b> Use four or more random words.</li>
 <li><b>A hacked or virus-infected device.</b> No app can fully protect against that; keep iOS up to date.</li>
 </ul>
@@ -88,13 +88,36 @@ export const HELP = [
 <ul>
 <li><b>✅ Read and checked.</b> The transactions were read and the running balance adds up on every line, from the opening balance to the closing balance. Only then are they added.</li>
 <li><b>⚠️ Read, but the checks failed.</b> The file was read but the numbers don't add up, so a line may have been misread or be missing. Nothing is loaded rather than risk wrong figures. Try downloading the statement again; if it keeps happening, the bank may have changed its layout.</li>
-<li><b>❓ Layout not recognised.</b> The app couldn't find the table of transactions. It reads ING statements and banks with a similar Date / Money out / Money in / Balance table. For other banks, a CSV download from internet banking usually works.</li>
+<li><b>❓ Layout not recognised.</b> The app couldn't find the table of transactions. Tap <b>Set up with AI</b> to teach it the layout once (see <b>Other banks and new layouts</b>), or use a CSV download from internet banking.</li>
 <li><b>🚫 Not a bank statement.</b> No list of dated amounts was found: for example a bill, a letter or another report. Nothing is loaded.</li>
 <li><b>🖼️ Scanned or photographed.</b> The PDF holds pictures of pages, not text, so it can't be read reliably. Download the statement from internet banking instead.</li>
-<li><b>💳 Credit card statement.</b> Card statements aren't supported yet. If you pay with a debit card, those purchases are already on your bank account statement.</li>
+<li><b>💳 Credit card statement.</b> A card statement the app hasn't seen before. Set it up with an AI once (see <b>Other banks and new layouts</b>).</li>
 <li><b>CSV files</b> are checked too: most rows must have a date and an amount, the balance column (if there is one) must add up, and you're asked before loading a file where many rows can't be read.</li>
 </ul>
 <p>The result for each file shows straight after loading, and again under <b>Statements → Last upload</b>. All checks happen on this device; the file is never sent anywhere.</p>`],
+
+  ['formats', 'Other banks and new layouts (set up with AI)', `
+<p>The app reads ING statements by itself. For another bank, a credit card, or if ING changes its layout, you can teach it the new layout <b>once</b> with an AI chat such as Claude or ChatGPT. After that, files like it load straight away.</p>
+<ol>
+<li>Load the file. If it isn't recognised, its result has a <b>Set up with AI</b> button.</li>
+<li>Tap <b>Copy the request</b>. It holds a <b>masked sample</b> of the file and instructions for the AI.</li>
+<li>Paste it into the AI chat and send. Copy the AI's whole reply, paste it back into the app and tap <b>Check it</b>.</li>
+<li>The app reads the file with the AI's description and runs the usual checks. If they pass, you see the transactions it found: tap <b>Save layout and load</b>. If not, tap <b>Copy the follow-up for the AI</b>, which tells the AI what went wrong, and try again.</li>
+</ol>
+<p><b>What the AI sees</b></p>
+<ul>
+<li>Only a masked sample of the first pages: names, payees and addresses become <i>xxxx</i>, account, card and phone numbers become <i>####</i>, and every amount is replaced with a made-up one of the same shape. Headings, dates and everyday banking words (Date, Balance, Debit, Visa, BPAY…) stay, because they describe the layout.</li>
+<li>Tap <b>See exactly what's shared</b> to read it before you copy it. You decide whether to paste it anywhere.</li>
+<li>The app never sends anything itself: you copy and paste.</li>
+</ul>
+<p><b>Why it's safe</b></p>
+<ul>
+<li>The AI's reply is only a short description (which heading is above each column, how dates and amounts are written). The app checks every part of it and never runs anything from it.</li>
+<li>Nothing is loaded unless the statement passes the balance check with that description: every running balance, or for a credit card the opening balance plus transactions equalling the closing balance.</li>
+<li>Saved layouts hold no transactions or personal details. They're kept with your encrypted data and included in backups. See or delete them in <b>Settings → File layouts</b>.</li>
+<li>When a file arrives, the built-in ING reader tries first, then your saved layouts; a layout is used only when the file passes its checks, so two layouts can't get mixed up.</li>
+</ul>
+<p><b>CSV files</b> from other banks can use the same help: on the <b>Set up this CSV</b> screen, tap <b>Ask an AI to fill this in</b>. You still see the preview and confirm.</p>`],
 
   ['csv', 'CSV files (ING history and other banks)', `
 <p>Most banks let you download your transactions as a <b>CSV</b> file in online banking (usually on the website, not the phone app: look for <b>Export</b> or <b>Download</b> on an account's transaction list).</p>
