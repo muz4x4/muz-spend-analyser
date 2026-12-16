@@ -135,7 +135,8 @@ export function readRows(rows, L) {
     const desc = (L.desc || []).map(c => r[c] || '').filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
     if (!date || cents == null) { if (r.some(x => x)) bad.push(i + (L.header ? 2 : 1)); continue; }
     const balance = L.balance != null && L.balance !== '' ? csvCents(r[L.balance]) : null;
-    const base = { date, pdate: date, cents, balance, type: '', receipt: '', card: '', lines: [desc || 'No description'], section: '', row: i };
+    const holder = L.holder != null && L.holder !== '' ? String(r[L.holder] || '').replace(/\D/g, '').slice(-4) : '';
+    const base = { date, pdate: date, cents, balance, type: '', receipt: '', card: holder.length === 4 ? holder : '', lines: [desc || 'No description'], section: '', row: i };
     if (L.ing) { const g = ingDescribe(desc, cents); Object.assign(base, g); base.pdate = g.pdate || date; }
     out.push(base);
   }
