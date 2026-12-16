@@ -344,6 +344,31 @@ function aliasInterimPayees(txns) {
  * opts.biz: account numbers kept as business accounts. Their transactions use only Business categories
  * (groups named "Business…"), and their payee choices are kept apart (key "biz:" + payee).
  */
+// Credit cards (v0.15). On a card account, a payment in is money moved from the bank, not income.
+const CARD_PAYMENT_IN = /PAYMENT|THANK YOU|BPAY|DIRECT DEBIT|AUTOPAY|TRANSFER/;
+const CARD_FEE = /INTEREST|ANNUAL FEE|ANNUAL CARD FEE|LATE (PAYMENT )?FEE|OVER ?LIMIT FEE|CASH ADVANCE FEE|INTERNATIONAL TRANSACTION FEE|FOREIGN (CURRENCY |TRANSACTION )?FEE|CARD FEE/;
+const CASH_ADVANCE = /CASH ADVANCE(?! FEE)/;
+const BALANCE_TRANSFER = /BALANCE TRANSFER/;
+// On a bank account: a payment to a credit card (when that card's statement isn't loaded, its details are unknown).
+export const CARD_PAY_OUT = /\b(CREDIT ?CARD|CC PAYMENT|CARD REPAYMENT|AMEX|AMERICAN EXPRESS|MASTERCARD PAYMENT|VISA PAYMENT|LATITUDE|DINERS CLUB|CITI ?CARD)\b/;
+export const CAT_CARD_FEES = 'fees.card', CAT_CARD_UNKNOWN = 'other.card_repay';
+
+/** Pair each repayment from a bank account with the payment received on a card (same amount, within 5 days). */
+function matchCardPayments(txns, cards) {
+  for (const t of txns) t._cardpay = null;
+  if (!cards.size) return;
+  const pays = txns.filter(t => cards.has(t.acct) && t.cents > 0 && CARD_PAYMENT_IN.test(t._F));
+  const outs = new Map();
+  for (const t of txns) if (!cards.has(t.acct) && t.cents < 0) { const k = -t.cents; if (!outs.has(k)) outs.set(k, []); outs.get(k).push(t); }
+  for (const p of pays) {
+    const list = outs.get(p.cents) || [];
+    let best = null, bd = 6;
+    for (const b of list) { if (b._cardpay) continue; const d = Math.abs(dayNum(b.date) - dayNum(p.date)); if (d < bd) { bd = d; best = b; } }
+    p._cardpay = best ? 'matched' : 'card';
+    if (best) best._cardpay = 'matched';
+  }
+}
+
 export function analyse(state, cfg, opts = {}) {
   const txns = state.txns;
   for (const t of txns) {
@@ -365,6 +390,8 @@ export function analyse(state, cfg, opts = {}) {
     return { matched };
   }
   const C = cfg.cats;
+  const cards = opts.cards || new Set();
+  matchCardPayments(txns, cards);
   const overrides = state.overrides || {};
   const guesses = state.guesses || {};
   // What each payee usually was in the spreadsheet.
@@ -404,9 +431,15 @@ export function analyse(state, cfg, opts = {}) {
     const ov = overrides[pre + t._d.mkey] || (t._d.mkey0 && overrides[pre + t._d.mkey0]);
     let cat = null, src = null;
     t._why = null; t._conf = null;
+    const onCard = cards.has(t.acct);
     if (t.cat && C.has(t.cat)) { cat = t.cat; src = 'manual'; }
+    else if (t._cardpay && C.has('transfer.internal')) { cat = 'transfer.internal'; src = 'cardpay'; }
+    else if (onCard && t.cents < 0 && BALANCE_TRANSFER.test(t._F) && C.has('transfer.internal')) { cat = 'transfer.internal'; src = 'rule'; }
+    else if (onCard && t.cents < 0 && CARD_FEE.test(t._F) && (C.has(CAT_CARD_FEES) || C.has('fees.bank_fx'))) { cat = C.has(CAT_CARD_FEES) ? CAT_CARD_FEES : 'fees.bank_fx'; src = 'rule'; }
+    else if (onCard && t.cents < 0 && CASH_ADVANCE.test(t._F) && C.has('cash.atm')) { cat = 'cash.atm'; src = 'rule'; }
     else if (ov && C.has(ov.cat) && (ov.sign || 'o') === dir && !(ov.cat === UNCAT && l && ok(l.cat) && l.cat !== UNCAT)) { cat = ov.cat; src = ov.cat === UNCAT ? 'confirmed' : 'override'; }
     else if (l && ok(l.cat) && l.cat !== UNCAT) { cat = l.cat; src = 'history'; }
+    else if (!onCard && t.cents < 0 && C.has(CAT_CARD_UNKNOWN) && CARD_PAY_OUT.test(t._F) && !(matches.some(m => (m.sign || 'o') === dir && (t._P.includes(m.T) || t._F.includes(m.T))))) { cat = CAT_CARD_UNKNOWN; src = 'rule'; }
     else if ((mt = matches.find(m => (m.sign || 'o') === dir && ok(m.cat) && (t._P.includes(m.T) || t._F.includes(m.T))))) { cat = mt.cat; src = 'match'; }
     else {
       for (const r of cfg.rules) {
