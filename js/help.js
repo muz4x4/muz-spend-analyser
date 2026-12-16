@@ -66,7 +66,7 @@ export const HELP = [
 <li><b>Someone using your unlocked device.</b> By default the app opens without the passphrase and relies on your lock screen. For more protection: <b>Settings → Security</b>, turn off <b>Open without passphrase on this device</b>.</li>
 <li><b>Files you save yourself.</b> The accountant spreadsheet and the categories file are <i>not</i> encrypted. Send them only to people you trust, and delete copies you don't need.</li>
 <li><b>Using an AI is optional and stays in your hands.</b> You talk to <b>your own AI account</b> directly; the app never contacts it. <b>Sort with AI</b> puts payee names (no amounts, dates or account numbers) on your clipboard for you to paste, and only the AI's category suggestions come back into the app.</li>
-<li><b>What you choose to share.</b> <b>Search the web</b> sends a payee's name to Google. <b>Set up with AI</b> copies a masked sample of a statement's layout (names, numbers and amounts hidden); you can read it first.</li>
+<li><b>What you choose to share.</b> <b>Search the web</b> sends a payee's name to Google. <b>Set up with your AI</b> copies a masked sample of a statement's layout (names, numbers and amounts hidden); you can read it first.</li>
 <li><b>A weak passphrase.</b> Use four or more random words.</li>
 <li><b>A hacked or virus-infected device.</b> No app can fully protect against that; keep iOS up to date.</li>
 </ul>
@@ -111,7 +111,7 @@ export const HELP = [
 <ul>
 <li><b>✅ Read and checked.</b> The transactions were read and the running balance adds up on every line, from the opening balance to the closing balance. Only then are they added.</li>
 <li><b>⚠️ Read, but the checks failed.</b> The file was read but the numbers don't add up, so a line may have been misread or be missing. Nothing is loaded rather than risk wrong figures. Try downloading the statement again; if it keeps happening, the bank may have changed its layout.</li>
-<li><b>❓ Layout not recognised.</b> The app couldn't find the table of transactions. Tap <b>Set up with AI</b> to teach it the layout once (see <b>Other banks and new layouts</b>), or use a CSV download from internet banking.</li>
+<li><b>❓ Layout not recognised.</b> The app couldn't find the table of transactions. Tap <b>Set up with your AI</b> to teach it the layout once (see <b>Other banks and new layouts</b>), or use a CSV download from internet banking.</li>
 <li><b>🚫 Not a bank statement.</b> No list of dated amounts was found: for example a bill, a letter or another report. Nothing is loaded.</li>
 <li><b>🖼️ Scanned or photographed.</b> The PDF holds pictures of pages, not text, so it can't be read reliably. Download the statement from internet banking instead.</li>
 <li><b>💳 Credit card statement.</b> A card statement the app hasn't seen before. Set it up with an AI once (see <b>Other banks and new layouts</b>).</li>
@@ -119,10 +119,10 @@ export const HELP = [
 </ul>
 <p>The result for each file shows straight after loading, and again under <b>Statements → Last upload</b>. All checks happen on this device; the file is never sent anywhere.</p>`],
 
-  ['formats', 'Other banks and new layouts (set up with AI)', `
+  ['formats', 'Other banks and new layouts (set up with your AI)', `
 <p>The app reads ING statements by itself. For another bank, a credit card, or if ING changes its layout, you can teach it the new layout <b>once</b> with <b>your own AI chat</b> (e.g. Google Gemini or ChatGPT). After that, files like it load straight away.</p>
 <ol>
-<li>Load the file. If it isn't recognised, its result has a <b>Set up with AI</b> button.</li>
+<li>Load the file. If it isn't recognised, its result has a <b>Set up with your AI</b> button.</li>
 <li>Tap <b>Copy the request</b>. It holds a <b>masked sample</b> of the file and instructions for the AI.</li>
 <li>Paste it into the AI chat and send. Copy the AI's whole reply, paste it back into the app and tap <b>Check it</b>.</li>
 <li>The app reads the file with the AI's description and runs the usual checks. If they pass, you see the transactions it found: tap <b>Save layout and load</b>. If not, tap <b>Copy the follow-up for the AI</b>, which tells the AI what went wrong, and try again.</li>
@@ -134,6 +134,12 @@ export const HELP = [
 <li>Stuck on one? Tap <b>Skip this bank for now</b>. You can set it up later from <b>Statements → Last upload</b>, or by loading the file again.</li>
 <li>Waiting files are held on this device only while the app is open (statements are never saved as files). If you close the app first, just choose them again.</li>
 <li>During setup, categories come after every statement is in or skipped, so one categories request covers all your banks and they match.</li>
+</ul>
+<p><b>When a bank changes its layout</b></p>
+<ul>
+<li>The app notices by itself: the file no longer passes the checks with the saved layout, so it shows up as <b>needs setting up</b>. Set it up with your AI as before.</li>
+<li>The old layout is kept alongside the new one (named with the month it starts, e.g. “(from Mar 2026)”). Every file is tried with all your layouts, so statements load in any order, old or new.</li>
+<li>CSV downloads: if the bank changes its columns, the app asks you to match the columns again and remembers both.</li>
 </ul>
 <p><b>What the AI sees</b></p>
 <ul>
@@ -153,7 +159,7 @@ export const HELP = [
   ['cards', 'Credit cards', `
 <p>Credit card statements (PDF or CSV) can be loaded alongside your bank accounts, so card purchases get payees, categories, trips and budgets like everything else.</p>
 <ol>
-<li>Load the card statement. The first time, its result says <b>Credit card statement</b>: tap <b>Set up with AI</b> (see <b>Other banks and new layouts</b>). After that, that card's statements load straight away.</li>
+<li>Load the card statement. The first time, its result says <b>Credit card statement</b>: tap <b>Set up with your AI</b> (see <b>Other banks and new layouts</b>). After that, that card's statements load straight away.</li>
 <li>The card shows as its own account, marked 💳, in the account filter and on the Statements tab.</li>
 </ol>
 <ul>
