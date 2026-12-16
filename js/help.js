@@ -9,7 +9,7 @@ export const HELP = [
 <li><b>You download statements</b> from your bank's website or app: PDF statements or CSV transaction files, for each account (and credit card, if you want card purchases broken down).</li>
 <li><b>You load them into the app.</b> It reads every transaction on the device and checks the balances add up, so nothing is missed or misread. A file it can't check isn't loaded, and the app says why.</li>
 <li><b>Each payee gets a category</b> (Groceries, Fuel, Rent…). Many are sorted automatically from the payee's name. For the rest, you can use <b>your own AI chat</b> to suggest categories, or sort them by hand in <b>Review</b>. Every later statement uses your choices.</li>
-<li><b>You stay in control.</b> Your data stays on your device, under your control. If you use an AI, you talk directly with your own AI account (for example free Google Gemini), separately from this app. The app copies a list of payees for you to paste in, and you decide whether to send it. Only the AI's answer comes back into the app: which category each payee belongs to. You check it before it's applied. See <b>Using your own AI chat</b>.</li>
+<li><b>You stay in control.</b> Your data stays on your device, under your control. If you use an AI, you talk directly with <b>your own AI account</b> (for example free Google Gemini), separately from this app. The app copies a list of payees for you to paste in, and you decide whether to send it. Only the AI's answer comes back into the app: which category each payee belongs to. You check it before it's applied. See <b>Using your own AI chat</b>.</li>
 <li><b>Money moved between your own accounts</b> is a transfer, not spending, so it isn't counted twice. That includes paying off a credit card, and moving money between your accounts at different banks (the same amount out of one and into the other within 3 days, both described as a transfer). You can change any of these in Review.</li>
 <li><b>You see the results:</b> Overview (spending by category and month), History (every transaction, searchable), Budget, and Trips if you turn them on.</li>
 <li><b>You keep a backup.</b> The data lives only on this device, so make an encrypted backup file now and then (the app reminds you).</li>
@@ -17,8 +17,8 @@ export const HELP = [
 <p><b>Is it safe?</b> Your data is encrypted on the device with your passphrase and is never sent anywhere: there's no server and no account. See <b>Is my data safe?</b> below.</p>
 <p><b>Which banks?</b> Any bank or credit card, using either kind of file:</p>
 <ul>
-<li><b>PDF statements</b> (best). They're the official record, and the app checks every balance so nothing is missed. ING statements are read straight away. For any other bank or card, the first statement is set up once with your own AI chat: it sees only a masked sample, never your details. Every later statement like it then loads straight away. See <b>Other banks and new layouts</b>.</li>
-<li><b>CSV files</b> (transaction downloads from online banking). Handy for years of history in one go. ING's is recognised automatically. For other banks you match the columns once, or let your own AI chat do it. Some CSV files have no balance column, so the app can't prove nothing is missing; it tells you when that's the case. You choose which account a CSV belongs to the first time. See <b>CSV files</b>.</li>
+<li><b>PDF statements</b> (best). They're the official record, and the app checks every balance so nothing is missed. ING statements are read straight away. For any other bank or card, the first statement is set up once with <b>your own AI chat</b>: it sees only a masked sample, never your details. Every later statement like it then loads straight away. See <b>Other banks and new layouts</b>.</li>
+<li><b>CSV files</b> (transaction downloads from online banking). Handy for years of history in one go. ING's is recognised automatically. For other banks you match the columns once, or let <b>your own AI chat</b> do it. Some CSV files have no balance column, so the app can't prove nothing is missing; it tells you when that's the case. You choose which account a CSV belongs to the first time. See <b>CSV files</b>.</li>
 </ul>
 <p><b>Both together?</b> Fine. Where a PDF and a CSV cover the same dates, the PDF is used, so nothing is counted twice.</p>
 <p><b>Want to look first?</b> Tap <b>See a demo first</b> on the welcome screen: made-up data, nothing saved.</p>
@@ -65,7 +65,7 @@ export const HELP = [
 <ul>
 <li><b>Someone using your unlocked device.</b> By default the app opens without the passphrase and relies on your lock screen. For more protection: <b>Settings → Security</b>, turn off <b>Open without passphrase on this device</b>.</li>
 <li><b>Files you save yourself.</b> The accountant spreadsheet and the categories file are <i>not</i> encrypted. Send them only to people you trust, and delete copies you don't need.</li>
-<li><b>Using an AI is optional and stays in your hands.</b> You talk to your own AI account directly; the app never contacts it. <b>Sort with AI</b> puts payee names (no amounts, dates or account numbers) on your clipboard for you to paste, and only the AI's category suggestions come back into the app.</li>
+<li><b>Using an AI is optional and stays in your hands.</b> You talk to <b>your own AI account</b> directly; the app never contacts it. <b>Sort with AI</b> puts payee names (no amounts, dates or account numbers) on your clipboard for you to paste, and only the AI's category suggestions come back into the app.</li>
 <li><b>What you choose to share.</b> <b>Search the web</b> sends a payee's name to Google. <b>Set up with AI</b> copies a masked sample of a statement's layout (names, numbers and amounts hidden); you can read it first.</li>
 <li><b>A weak passphrase.</b> Use four or more random words.</li>
 <li><b>A hacked or virus-infected device.</b> No app can fully protect against that; keep iOS up to date.</li>
@@ -120,7 +120,7 @@ export const HELP = [
 <p>The result for each file shows straight after loading, and again under <b>Statements → Last upload</b>. All checks happen on this device; the file is never sent anywhere.</p>`],
 
   ['formats', 'Other banks and new layouts (set up with AI)', `
-<p>The app reads ING statements by itself. For another bank, a credit card, or if ING changes its layout, you can teach it the new layout <b>once</b> with your own AI chat (e.g. Google Gemini or ChatGPT). After that, files like it load straight away.</p>
+<p>The app reads ING statements by itself. For another bank, a credit card, or if ING changes its layout, you can teach it the new layout <b>once</b> with <b>your own AI chat</b> (e.g. Google Gemini or ChatGPT). After that, files like it load straight away.</p>
 <ol>
 <li>Load the file. If it isn't recognised, its result has a <b>Set up with AI</b> button.</li>
 <li>Tap <b>Copy the request</b>. It holds a <b>masked sample</b> of the file and instructions for the AI.</li>
@@ -207,7 +207,7 @@ export const HELP = [
 </ul>`],
 
   ['yourai', 'Using your own AI chat', `
-<p><b>You stay in control.</b> This app has no AI built in and never contacts one. You talk directly with your own AI account, in its own app or website. It's a separate service, between you and that company.</p>
+<p><b>You stay in control.</b> This app has no AI built in and never contacts one. You talk directly with <b>your own AI account</b>, in its own app or website. It's a separate service, between you and that company.</p>
 <ol>
 <li>In <b>Review</b>, tap <b>Sort with AI</b>. The app copies a request to your clipboard: payee names and a sample of their statement text. No exact amounts, dates, balances or account numbers, and payments to and from people are left out.</li>
 <li>Open your AI chat and paste it in. You can read it first and decide whether to send it.</li>
@@ -227,7 +227,7 @@ export const HELP = [
 <p>An AI chat can design categories for you and sort most payees in a few minutes. Open it from the setup categories step, from <b>Review → Sort with AI</b>, or from <b>Settings → Your categories</b>.</p>
 <ol>
 <li>Describe your situation in a sentence or two (household, business, pets, cars).</li>
-<li>Tap <b>Copy request</b>, open your own AI chat (Google Gemini, ChatGPT, Copilot, Claude or another), paste and send.</li>
+<li>Tap <b>Copy request</b>, open <b>your own AI chat</b> (Google Gemini, ChatGPT, Copilot, Claude or another), paste and send.</li>
 </ol>
 <figure><img src="help/ai-copy.png" alt="The describe box and the Copy request button, highlighted" loading="lazy" width="585" height="747"></figure>
 <ol start="3">
