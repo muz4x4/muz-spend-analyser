@@ -100,7 +100,7 @@ export const HELP = [
 <p>Review lists payees the app doesn't know yet, biggest first. The red number on the tab is how many are left.</p>
 <ol>
 <li>Tap a category tile. Every transaction from that payee gets it, now and in future statements.</li>
-<li>Not there? Tap <b>More…</b> to see all categories, with a search box. Need a new one? Tap <b>New category</b>: name it, pick the group, and it's used straight away.</li>
+<li>Not there? Tap the coloured <b>All categories</b> button above the tiles to see every category, with a search box. Need a new one? Tap <b>New category</b>: name it, pick the group, and it's used straight away.</li>
 <li>Not sure what the business is? Tap <b>Search the web</b> under its name.</li>
 <li>To do several at once, tick them (✓) and choose one category for all.</li>
 </ol>
