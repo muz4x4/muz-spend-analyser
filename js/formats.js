@@ -5,7 +5,7 @@
 import { toLines, toCents, reorderSameDay } from './parser.js';
 
 const MONS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const PDF_DATE_FORMATS = ['d/m/y', 'm/d/y', 'y-m-d', 'd mon y', 'd mon', 'mon d y'];
+const PDF_DATE_FORMATS = ['d/m/y', 'm/d/y', 'y-m-d', 'd mon y', 'd mon', 'mon d y', 'mon d'];
 const CSV_DATE_FORMATS = ['d/m/y', 'm/d/y', 'y-m-d'];
 const SIGNS = ['split', 'minus', 'crdr'];
 
@@ -74,9 +74,10 @@ function parseDate(text, fmt, years) {
     [d, m] = fmt === 'd/m/y' ? [+r[1], +r[2]] : [+r[2], +r[1]]; y = +r[3];
   } else if (fmt === 'y-m-d') {
     const r = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(s); if (!r) return null; [y, m, d] = [+r[1], +r[2], +r[3]];
-  } else if (fmt === 'mon d y') {
-    const r = /^([A-Za-z]{3})[a-z]*\.? (\d{1,2}) (\d{2}|\d{4})\b/.exec(s); if (!r) return null;
-    m = MONS.indexOf(r[1].toLowerCase()) + 1; d = +r[2]; y = +r[3];
+  } else if (fmt === 'mon d y' || fmt === 'mon d') { // "March 1, 2026" or "March 1" (year from the statement period)
+    const r = /^([A-Za-z]{3})[A-Za-z]*\.? (\d{1,2})(?: (\d{2}|\d{4}))?\b/.exec(s); if (!r) return null;
+    m = MONS.indexOf(r[1].toLowerCase()) + 1; d = +r[2]; y = r[3] ? +r[3] : null;
+    if (fmt === 'mon d y' && !y) return null;
   } else {
     const r = /^(\d{1,2}) ([A-Za-z]{3})[a-z]*\.?(?: (\d{2}|\d{4}))?\b/.exec(s); if (!r) return null;
     d = +r[1]; m = MONS.indexOf(r[2].toLowerCase()) + 1; y = r[3] ? +r[3] : null;
@@ -205,7 +206,9 @@ export function parseWithFormat(pages, fmt) {
         if (d) { holder = d; if (l.y < hy - 1) ev.push({ stop: true, y: l.y }); continue; }
       }
       if (l.y >= hy - 1) continue;
-      if (skip.some(s => t.startsWith(s))) { ev.push({ stop: true, y: l.y }); continue; }
+      // Skip lines (opening and closing balance, totals), also when they start with a date: "01 Mar 2026 OPENING BALANCE".
+      const words = cols.details ? lc(l.items.filter(it => it.x >= cols.details.l - 4 && !isMoney(it.str)).map(it => it.str).join(' ')) : '';
+      if (skip.some(s => t.startsWith(s) || (words && words.startsWith(s)))) { ev.push({ stop: true, y: l.y }); continue; }
       // A date at the start of the line, left of the details column.
       const lead = l.items.filter(it => !cols.details || it.x < cols.details.l - 2).slice(0, 4).map(it => it.str.trim()).join(' ');
       const date = parseDate(lead, fmt.dateFormat, years) || parseDate(l.items.slice(0, 3).map(it => it.str.trim()).join(' '), fmt.dateFormat, years);
@@ -370,7 +373,7 @@ const PDF_SCHEMA = `{
     "amount": null,                   // a single signed amount column heading, or null
     "balance": "Balance"              // running balance column heading, or null
   },
-  "dateFormat": "d/m/y",              // one of: d/m/y, m/d/y, y-m-d, d mon y, d mon, mon d y
+  "dateFormat": "d/m/y",              // one of: d/m/y, m/d/y, y-m-d, d mon y, d mon, mon d y, mon d
   "amountSigns": "split",             // split (separate out/in columns), minus (one column, minus = money out), crdr (one column with CR/DR)
   "spendingPositive": false,          // true if spending is printed as a positive number (usual on credit cards)
   "skipLines": ["Opening balance", "Closing balance", "Total"],   // start of lines inside the table that are not transactions

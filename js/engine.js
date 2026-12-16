@@ -409,6 +409,21 @@ function matchCardPayments(txns, cards, statements = [], accounts = {}) {
   }
 }
 
+/** Money moved between two of your own bank accounts at different banks: the same amount out of one and into
+ * another within 3 days, both described as a transfer. (ING's own transfers are already marked internal.) */
+const XFER = /\b(TRANSFER|TRANSFERS|TFR|XFER|TRF)\b/;
+function matchOwnTransfers(txns, cards) {
+  for (const t of txns) t._xfer = false;
+  const ins = new Map();
+  for (const t of txns) if (t.cents > 0 && !cards.has(t.acct) && XFER.test(t._F)) { if (!ins.has(t.cents)) ins.set(t.cents, []); ins.get(t.cents).push(t); }
+  for (const o of txns) {
+    if (o.cents >= 0 || cards.has(o.acct) || o._cardpay || !XFER.test(o._F)) continue;
+    let best = null, bd = 4;
+    for (const i of ins.get(-o.cents) || []) { if (i._xfer || i.acct === o.acct) continue; const d = Math.abs(dayNum(i.date) - dayNum(o.date)); if (d < bd) { bd = d; best = i; } }
+    if (best) o._xfer = best._xfer = true;
+  }
+}
+
 export function analyse(state, cfg, opts = {}) {
   const txns = state.txns;
   for (const t of txns) {
@@ -432,6 +447,7 @@ export function analyse(state, cfg, opts = {}) {
   const C = cfg.cats;
   const cards = opts.cards || new Set();
   matchCardPayments(txns, cards, state.statements || [], state.accounts || {});
+  matchOwnTransfers(txns, cards);
   const overrides = state.overrides || {};
   const guesses = state.guesses || {};
   // What each payee usually was in the spreadsheet.
@@ -474,6 +490,7 @@ export function analyse(state, cfg, opts = {}) {
     const onCard = cards.has(t.acct);
     if (t.cat && C.has(t.cat)) { cat = t.cat; src = 'manual'; }
     else if (t._cardpay && C.has('transfer.internal') && !(t._cardpay === 'guess' && ov && C.has(ov.cat) && (ov.sign || 'o') === dir)) { cat = 'transfer.internal'; src = t._cardpay === 'guess' ? 'cardpay-guess' : 'cardpay'; if (src === 'cardpay-guess') { t._why = 'card'; t._conf = 'medium'; } }
+    else if (t._xfer && C.has('transfer.internal') && !(ov && C.has(ov.cat) && (ov.sign || 'o') === dir)) { cat = 'transfer.internal'; src = 'xfer'; }
     else if (onCard && t.cents < 0 && BALANCE_TRANSFER.test(t._F) && C.has('transfer.internal')) { cat = 'transfer.internal'; src = 'rule'; }
     else if (onCard && t.cents < 0 && CARD_FEE.test(t._F) && (C.has(CAT_CARD_FEES) || C.has('fees.bank_fx'))) { cat = C.has(CAT_CARD_FEES) ? CAT_CARD_FEES : 'fees.bank_fx'; src = 'rule'; }
     else if (onCard && t.cents < 0 && CASH_ADVANCE.test(t._F) && C.has('cash.atm')) { cat = 'cash.atm'; src = 'rule'; }
