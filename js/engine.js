@@ -354,10 +354,18 @@ export const CARD_PAY_OUT = /\b(CREDIT ?CARD|CC PAYMENT|CARD REPAYMENT|AMEX|AMER
 export const CAT_CARD_FEES = 'fees.card', CAT_CARD_UNKNOWN = 'other.card_repay';
 
 /** Pair each repayment from a bank account with the payment received on a card (same amount, within 5 days). */
-function matchCardPayments(txns, cards) {
+const CARD_BRANDS = /\b(AMEX|AMERICAN EXPRESS|LATITUDE|DINERS CLUB|CITI ?CARD)\b/g;
+const GENERIC = new Set(['CARD', 'CREDIT', 'PLATINUM', 'GOLD', 'VISA', 'MASTERCARD', 'STATEMENT', 'ACCOUNT', 'BANK', 'REWARDS', 'LOW', 'RATE', 'THE', 'AND']);
+function matchCardPayments(txns, cards, statements = [], accounts = {}) {
   for (const t of txns) t._cardpay = null;
   if (!cards.size) return;
   const pays = txns.filter(t => cards.has(t.acct) && t.cents > 0 && CARD_PAYMENT_IN.test(t._F));
+  // The loaded cards' names and brands, to tell which card a bank payment is for.
+  const nameOf = c => { const a = accounts[c] || {}; return norm(`${a.nick || ''} ${a.product || ''} ${a.bank || ''}`); };
+  const words = [...cards].map(c => new Set(nameOf(c).split(/[^A-Z]+/).filter(w => w.length >= 4 && !GENERIC.has(w))));
+  const brandsOf = x => new Set((x.match(CARD_BRANDS) || []).map(b => b.replace(/ /g, '').replace('AMERICANEXPRESS', 'AMEX')));
+  const cardBrands = [...cards].map(c => brandsOf(nameOf(c)));
+  const otherBrand = t => [...brandsOf(t._F)].some(b => !cardBrands.some(cb => cb.has(b)));
   const outs = new Map();
   for (const t of txns) if (!cards.has(t.acct) && t.cents < 0) { const k = -t.cents; if (!outs.has(k)) outs.set(k, []); outs.get(k).push(t); }
   for (const p of pays) {
@@ -366,6 +374,38 @@ function matchCardPayments(txns, cards) {
     for (const b of list) { if (b._cardpay) continue; const d = Math.abs(dayNum(b.date) - dayNum(p.date)); if (d < bd) { bd = d; best = b; } }
     p._cardpay = best ? 'matched' : 'card';
     if (best) best._cardpay = 'matched';
+  }
+  // A repayment split across two bank payments (e.g. half from each partner's account): two payments out
+  // within 5 days that add up to the card payment, each looking like a payment or transfer.
+  const PAYLIKE = /BPAY|TRANSFER|PAYMENT|CARD/;
+  const loose = txns.filter(t => !cards.has(t.acct) && t.cents < 0 && !t._cardpay && !otherBrand(t) && (CARD_PAY_OUT.test(t._F) || PAYLIKE.test(t._F)));
+  for (const p of pays) {
+    if (p._cardpay !== 'card') continue;
+    const dp = dayNum(p.date);
+    const near = loose.filter(b => !b._cardpay && -b.cents < p.cents && Math.abs(dayNum(b.date) - dp) <= 5);
+    let pair = null, bd = 99;
+    for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) {
+      if (-(near[i].cents + near[j].cents) !== p.cents) continue;
+      const d = Math.abs(dayNum(near[i].date) - dp) + Math.abs(dayNum(near[j].date) - dp);
+      if (d < bd) { bd = d; pair = [near[i], near[j]]; }
+    }
+    if (pair) { p._cardpay = 'matched'; pair[0]._cardpay = pair[1]._cardpay = 'matched'; }
+  }
+  // Card statements loaded for these dates, but this bank payment to a card matched nothing on them:
+  // most likely still a repayment (amount or date differs), so count it as moving money, flagged to check.
+  // Covered dates: each card statement's period (or its transactions' dates), plus 5 days for the payment to arrive.
+  const span = new Map();
+  for (const t of txns) if (cards.has(t.acct)) { const s = span.get(t.acct) || [t.date, t.date]; if (t.date < s[0]) s[0] = t.date; if (t.date > s[1]) s[1] = t.date; span.set(t.acct, s); }
+  const spans = [...span.values(), ...statements.filter(x => cards.has(x.acct) && x.from && x.to).map(x => [x.from, x.to])].map(([a, b]) => [dayNum(a), dayNum(b) + 5]);
+  // Which card? A payment naming one of the loaded cards (a word of its name or bank) is that card's. With one card
+  // loaded, any card payment is taken as that card's, unless it names another card brand (an Amex payment when the
+  // loaded card isn't an Amex stays "no details": its statement isn't loaded).
+  for (const t of txns) {
+    if (t._cardpay || cards.has(t.acct) || t.cents >= 0 || !CARD_PAY_OUT.test(t._F)) continue;
+    const d = dayNum(t.date);
+    if (!spans.some(([a, b]) => d >= a && d <= b)) continue;
+    const named = words.some(ws => [...ws].some(w => t._F.includes(w)));
+    if (named || (cards.size === 1 && !otherBrand(t))) t._cardpay = 'guess';
   }
 }
 
@@ -391,7 +431,7 @@ export function analyse(state, cfg, opts = {}) {
   }
   const C = cfg.cats;
   const cards = opts.cards || new Set();
-  matchCardPayments(txns, cards);
+  matchCardPayments(txns, cards, state.statements || [], state.accounts || {});
   const overrides = state.overrides || {};
   const guesses = state.guesses || {};
   // What each payee usually was in the spreadsheet.
@@ -433,7 +473,7 @@ export function analyse(state, cfg, opts = {}) {
     t._why = null; t._conf = null;
     const onCard = cards.has(t.acct);
     if (t.cat && C.has(t.cat)) { cat = t.cat; src = 'manual'; }
-    else if (t._cardpay && C.has('transfer.internal')) { cat = 'transfer.internal'; src = 'cardpay'; }
+    else if (t._cardpay && C.has('transfer.internal') && !(t._cardpay === 'guess' && ov && C.has(ov.cat) && (ov.sign || 'o') === dir)) { cat = 'transfer.internal'; src = t._cardpay === 'guess' ? 'cardpay-guess' : 'cardpay'; if (src === 'cardpay-guess') { t._why = 'card'; t._conf = 'medium'; } }
     else if (onCard && t.cents < 0 && BALANCE_TRANSFER.test(t._F) && C.has('transfer.internal')) { cat = 'transfer.internal'; src = 'rule'; }
     else if (onCard && t.cents < 0 && CARD_FEE.test(t._F) && (C.has(CAT_CARD_FEES) || C.has('fees.bank_fx'))) { cat = C.has(CAT_CARD_FEES) ? CAT_CARD_FEES : 'fees.bank_fx'; src = 'rule'; }
     else if (onCard && t.cents < 0 && CASH_ADVANCE.test(t._F) && C.has('cash.atm')) { cat = 'cash.atm'; src = 'rule'; }
@@ -530,7 +570,7 @@ export function analyse(state, cfg, opts = {}) {
     else t._oneoff = cfg.oneoff.some(o => o.category_id === t._cat && Math.abs(t.cents) >= (o.min_amount || 0) * 100);
     t._flag = null;
     if (t._cat === UNCAT && t.cents < 0 && t._src !== 'confirmed' && t._src !== 'manual') t._flag = 'unknown';
-    else if (t._src === 'guess') t._flag = 'guess';
+    else if (t._src === 'guess' || t._src === 'cardpay-guess') t._flag = 'guess';
     t._class = c ? c.cls : 'living';
     t._group = c ? c.group : 'Other';
   }
