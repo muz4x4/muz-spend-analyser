@@ -24,6 +24,7 @@ On iPhone or iPad, open the link in Safari, then choose Share → **Add to Home 
 - Transfers between your own accounts at different banks (same amount out of one and into another within 3 days, both described as a transfer) count as transfers, not spending and income.
 - AI is your own: the app has no AI built in and never contacts one. You paste the app's request into your own AI chat (e.g. free Google Gemini) and paste the reply back; only the result (category matches, or a layout description) is loaded.
 - PDF layouts also read dates like "March 1" (year from the statement period) and skip opening/closing balance lines inside the table even when they start with a date.
+- Passphrase setup: a plain explanation (a new passphrase just for this app, not a bank or email password), a "Suggest one for me" button that picks 4 random everyday words on the device, a strength hint, the passphrase shown to write down (memory only), and a clear "I've written it down" box. Tips about saving it, installing the app and finding downloaded statements are shown for the device in use (iPhone/iPad, Android, Windows, Mac), detected on the device, with the others one tap away.
 - Help before setup: the welcome, passphrase and unlock screens have a Help button that opens the full help (starting with "How the app works"), so people can read how everything works, including security, before entering anything.
 - Welcome screen, then guided setup for new users: passphrase (with a check you've written it down), statements (a standard category set is applied straight away), what you need (optional features), categories, check trips (if Trips is on), Review, then backup and budget. A progress card on Overview leads back to it.
 - Categories with an AI: the app writes a request (payee names, sample statement text, in or out, how often; optionally rough yearly sizes) that you copy into Claude, ChatGPT or another AI chat yourself. Paste the reply back, check and edit the suggested categories, then apply. Later runs send only unsorted payees. No amounts, dates, balances, account numbers or payments to people are included, and the app itself sends nothing.
@@ -73,5 +74,7 @@ A personal project by muz4x4, provided as-is with no warranty. It is not financi
 ## Licence
 
 MIT. See [LICENSE](LICENSE). Includes [pdf.js](https://github.com/mozilla/pdf.js) (Apache 2.0, see `vendor/pdfjs/LICENSE`).
+
+`js/words.js` (words for suggested passphrases) is the [EFF Short Wordlist #1](https://www.eff.org/dice) by the Electronic Frontier Foundation, licensed under [CC BY 3.0 US](https://creativecommons.org/licenses/by/3.0/us/). A few words were removed.
 
 `data/places.txt` (Australian place names and locations, used offline to find trips) is from [GeoNames](https://www.geonames.org), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Filtered and simplified.

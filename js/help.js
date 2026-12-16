@@ -22,7 +22,7 @@ export const HELP = [
   ['setup', 'Setting up (step by step)', `
 <p>A new app starts with a welcome screen, then <b>Set up</b>: six or seven steps, one at a time. You can stop and come back; the card at the top of Overview takes you back. Already set up? Skip this.</p>
 <ol>
-<li><b>Passphrase.</b> Choose one, write it down, tick <b>I've written it down</b> and tap <b>Continue to step 2</b>. You need it to restore a backup; it cannot be recovered. If Safari offers a <b>Strong Password</b>, it's saved in the Passwords app under muz4x4.github.io; tap <b>Other Options → Choose My Own Password</b> to type your own instead.</li>
+<li><b>Passphrase.</b> Make up a new one just for this app (it can be anything), or tap <b>Suggest one for me</b> for 4 random words. Write it down, tick <b>I've written my passphrase down</b> and tap <b>Continue to step 2</b>. You need it to restore a backup; it cannot be recovered. If Safari offers a <b>Strong Password</b>, it's saved in the Passwords app under muz4x4.github.io; tap <b>Other Options → Choose My Own Password</b> to type your own instead.</li>
 <li><b>Bank statements.</b> Download PDFs for each account from your bank (quarterly, plus an interim one for recent weeks), then tap <b>Choose PDFs</b> and pick them all. A standard set of categories is used straight away, so totals show at once.</li>
 <li><b>What do you need?</b> Turn on <b>Trips</b>, the <b>Spreadsheet for your accountant</b> and <b>Business accounts</b> if you want them. All start off. Change them any time in <b>Settings → Features</b>.</li>
 <li><b>Categories.</b> Pick one way to start. Most people should let an AI suggest them:</li>
@@ -54,7 +54,7 @@ export const HELP = [
 <li><b>Encrypted on the device.</b> AES-256, the standard banks use, built into Safari. The key is protected by your passphrase. Data is compressed before it's encrypted, so years of transactions take little space.</li>
 <li><b>Backups are encrypted</b> with the passphrase you choose. Without it a backup file is unreadable, even to the developer. Lost passphrase = lost backup.</li>
 <li><b>Open code.</b> The source is public on GitHub, so anyone can check these claims.</li>
-<li><b>Why does Safari mention muz4x4.github.io?</b> That's this app's web address: it's hosted free on GitHub Pages. When Safari offers to save your passphrase “for muz4x4.github.io”, it means this app. Nothing is sent to GitHub. Saving it is fine: it's kept encrypted in the Passwords app and can fill in with Face ID. Anyone who can unlock your phone could look it up there, so decide what suits your household, and write it down as well.</li>
+<li><b>Why does my browser mention muz4x4.github.io?</b> That's this app's web address: it's hosted free on GitHub Pages. When Safari offers to save your passphrase “for muz4x4.github.io”, it means this app. Nothing is sent to GitHub. Saving it is fine: it's kept encrypted in the Passwords app and can fill in with Face ID. Anyone who can unlock your phone could look it up there, so decide what suits your household, and write it down as well.</li>
 </ul>
 <p><b>What it can't protect against</b></p>
 <ul>
@@ -77,12 +77,13 @@ export const HELP = [
 <li>Exit demo doesn't ask for your passphrase. If you hand your phone around, keep that in mind, or tap the eye button to hide amounts first.</li>
 </ul>`],
 
-  ['start', 'Installing on iPhone or iPad', `
-<ol>
-<li>Open the app in <b>Safari</b>, tap <b>Share → Add to Home Screen</b>, and from then on open it from that icon.</li>
-<li>Safari and the Home Screen icon keep separate data. Use one of them, normally the icon.</li>
+  ['start', 'Installing the app (iPhone, iPad, Android, computer)', `
+<p>Installing puts the app on your Home Screen (or in its own window on a computer), so it opens like any other app and works offline. The steps for the device you're using are shown first.</p>
+<!--DEV:install-->
+<ul>
+<li>The browser and the installed app keep separate data. Pick one, normally the installed app, and use it from then on.</li>
 <li>The first time, the app walks you through setup (see <b>Setting up</b>).</li>
-</ol>`],
+</ul>`],
 
   ['statements', 'Loading statements', `
 <ol>
