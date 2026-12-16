@@ -119,6 +119,22 @@ export const HELP = [
 </ul>
 <p><b>CSV files</b> from other banks can use the same help: on the <b>Set up this CSV</b> screen, tap <b>Ask an AI to fill this in</b>. You still see the preview and confirm.</p>`],
 
+  ['cards', 'Credit cards', `
+<p>Credit card statements (PDF or CSV) can be loaded alongside your bank accounts, so card purchases get payees, categories, trips and budgets like everything else.</p>
+<ol>
+<li>Load the card statement. The first time, its result says <b>Credit card statement</b>: tap <b>Set up with AI</b> (see <b>Other banks and new layouts</b>). After that, that card's statements load straight away.</li>
+<li>The card shows as its own account, marked 💳, in the account filter and on the Statements tab.</li>
+</ol>
+<ul>
+<li><b>Nothing counted twice.</b> Paying the card from your bank account shows up twice: as money out of the bank, and as a payment received on the card. The app pairs them (same amount, within 5 days) and counts both as a transfer, not spending. The spending is the purchases on the card.</li>
+<li><b>Card statement not loaded?</b> A payment to a credit card from your bank account (words like Credit card, Amex or Mastercard payment) goes in <b>Credit card repayment (no details)</b>, so it's clear the amount is real spending but what it bought is unknown. Load the card's statements to see the details.</li>
+<li><b>Interest and fees</b> on the card go in <b>Card interest & fees</b>. Cash advances count as cash, balance transfers as transfers.</li>
+<li><b>Signs:</b> card statements usually show spending as a positive number. The layout records this, so purchases count as spending and payments and refunds as money in.</li>
+<li><b>The check:</b> most card statements have no running balance, so the app checks that the opening balance plus every transaction equals the closing balance. If the statement does show a running balance, every line is checked too.</li>
+<li>Pending transactions aren't on statements, so they appear once the next statement is loaded.</li>
+<li>You can still change any category; your choice always wins over these automatic ones.</li>
+</ul>`],
+
   ['csv', 'CSV files (ING history and other banks)', `
 <p>Most banks let you download your transactions as a <b>CSV</b> file in online banking (usually on the website, not the phone app: look for <b>Export</b> or <b>Download</b> on an account's transaction list).</p>
 <ul>
