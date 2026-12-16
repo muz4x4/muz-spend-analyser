@@ -22,7 +22,7 @@ export const HELP = [
   ['setup', 'Setting up (step by step)', `
 <p>A new app starts with a welcome screen, then <b>Set up</b>: six or seven steps, one at a time. You can stop and come back; the card at the top of Overview takes you back. Already set up? Skip this.</p>
 <ol>
-<li><b>Passphrase.</b> Choose one, write it down, tick <b>I've written it down</b> and tap <b>Continue to step 2</b>. You need it to restore a backup; it cannot be recovered. If Safari offers a <b>Strong Password</b>, it's saved in the Passwords app under muz4x4.github.io; tap <b>Other Options → Choose My Own Password</b> to type your own instead.</li>
+<li><b>Passphrase.</b> Make up a new one just for this app (it can be anything), or tap <b>Suggest one for me</b> for 4 random words. Write it down, tick <b>I've written my passphrase down</b> and tap <b>Continue to step 2</b>. You need it to restore a backup; it cannot be recovered. If Safari offers a <b>Strong Password</b>, it's saved in the Passwords app under muz4x4.github.io; tap <b>Other Options → Choose My Own Password</b> to type your own instead.</li>
 <li><b>Bank statements.</b> Download PDFs for each account from your bank (quarterly, plus an interim one for recent weeks), then tap <b>Choose PDFs</b> and pick them all. A standard set of categories is used straight away, so totals show at once.</li>
 <li><b>What do you need?</b> Turn on <b>Trips</b>, the <b>Spreadsheet for your accountant</b> and <b>Business accounts</b> if you want them. All start off. Change them any time in <b>Settings → Features</b>.</li>
 <li><b>Categories.</b> Pick one way to start. Most people should let an AI suggest them:</li>
@@ -54,7 +54,7 @@ export const HELP = [
 <li><b>Encrypted on the device.</b> AES-256, the standard banks use, built into Safari. The key is protected by your passphrase. Data is compressed before it's encrypted, so years of transactions take little space.</li>
 <li><b>Backups are encrypted</b> with the passphrase you choose. Without it a backup file is unreadable, even to the developer. Lost passphrase = lost backup.</li>
 <li><b>Open code.</b> The source is public on GitHub, so anyone can check these claims.</li>
-<li><b>Why does Safari mention muz4x4.github.io?</b> That's this app's web address: it's hosted free on GitHub Pages. When Safari offers to save your passphrase “for muz4x4.github.io”, it means this app. Nothing is sent to GitHub. Saving it is fine: it's kept encrypted in the Passwords app and can fill in with Face ID. Anyone who can unlock your phone could look it up there, so decide what suits your household, and write it down as well.</li>
+<li><b>Why does my browser mention muz4x4.github.io?</b> That's this app's web address: it's hosted free on GitHub Pages. When Safari offers to save your passphrase “for muz4x4.github.io”, it means this app. Nothing is sent to GitHub. Saving it is fine: it's kept encrypted in the Passwords app and can fill in with Face ID. Anyone who can unlock your phone could look it up there, so decide what suits your household, and write it down as well.</li>
 </ul>
 <p><b>What it can't protect against</b></p>
 <ul>
@@ -77,12 +77,13 @@ export const HELP = [
 <li>Exit demo doesn't ask for your passphrase. If you hand your phone around, keep that in mind, or tap the eye button to hide amounts first.</li>
 </ul>`],
 
-  ['start', 'Installing on iPhone or iPad', `
-<ol>
-<li>Open the app in <b>Safari</b>, tap <b>Share → Add to Home Screen</b>, and from then on open it from that icon.</li>
-<li>Safari and the Home Screen icon keep separate data. Use one of them, normally the icon.</li>
+  ['start', 'Installing the app (iPhone, iPad, Android, computer)', `
+<p>Installing puts the app on your Home Screen (or in its own window on a computer), so it opens like any other app and works offline. The steps for the device you're using are shown first.</p>
+<!--DEV:install-->
+<ul>
+<li>The browser and the installed app keep separate data. Pick one, normally the installed app, and use it from then on.</li>
 <li>The first time, the app walks you through setup (see <b>Setting up</b>).</li>
-</ol>`],
+</ul>`],
 
   ['statements', 'Loading statements', `
 <ol>
@@ -384,19 +385,32 @@ export const HELP = [
 <li>With Sort with AI, business payees are sent as <b>biz:NAME</b> so the AI puts them in Business groups.</li>
 </ul>`],
 
+  ['passphrase', 'Your passphrase: where it\'s used', `
+<p>You choose one passphrase when you set up the app: your <b>app passphrase</b>. It's new and just for this app, and can be anything (4 random words is best: tap <b>Suggest one for me</b>).</p>
+<ul>
+<li><b>It encrypts your data on this device.</b> Your transactions are stored locked with it.</li>
+<li><b>Opening the app.</b> Normally the app opens straight in, protected by your device's own lock (Face ID or code), so you aren't asked. It asks for the passphrase only if you turn on <b>Settings → Security → ask every time</b>, or if the app can't open automatically.</li>
+<li><b>Backups.</b> Each time you back up, you choose: <b>your app passphrase</b> (recommended: one passphrase to remember, and the app checks you typed it correctly) or <b>a different passphrase just for that backup</b> (write it down with the backup's date; the app keeps no record of it).</li>
+<li><b>Restoring.</b> You type the passphrase that backup was made with, usually your app passphrase.</li>
+<li><b>Changing it</b> (Settings → Security → Change passphrase) changes it for the app from then on. <b>Older backups still need the passphrase they were made with</b>, so make a fresh backup after changing it.</li>
+<li><b>Forgotten?</b> Nobody can recover it, including us. That's what keeps your data private. Keep it written down somewhere safe.</li>
+</ul>
+<h4>Letting your device save it</h4>
+<p>Your phone or browser may offer to save the passphrase. That's optional and fine on your own device. It's saved under this app's web address, <b class="nolig">muz4x4.github.io</b>, with the name <b>Muz Spend Analyser</b>, so you can tell it apart from other apps at the same address. It can then fill in the passphrase when the app asks, and in the backup and restore boxes. Anyone who can unlock your device could look it up, so write it down as well.</p>`],
+
   ['backup', 'Backups', `
 <p><b>Why:</b> your data lives only on this device. There's no cloud copy and no account. If this phone or iPad is lost, replaced or reset, or Safari clears its storage, a backup is the only way to get your categories, choices, notes, trips and budget back. The app reminds you on Overview after a lot of work (loading statements, sorting with AI, about 25 review changes, saving a budget) or after a month with changes. <b>Later</b> waits a week, or until you've done more.</p>
 <h4>Making a backup</h4>
 <ol>
 <li><b>Settings → Data → Export encrypted backup</b> (or <b>Back up now</b> on the reminder).</li>
-<li>Enter a passphrase for the file. Your usual one is fine. Without it the file can't be opened, by anyone, including the developer.</li>
+<li>Choose the passphrase for the file: <b>My app passphrase</b> (recommended; the app checks it's right) or <b>A different passphrase just for this backup</b> (type it twice, or tap <b>Suggest one for me</b>, and write it down with the backup's date). Without it the file can't be opened, by anyone, including the developer. See <b>Your passphrase: where it's used</b>.</li>
 <li>Tap <b>Save</b>, then <b>Download</b>. The file goes to the Files app → <b>Downloads</b> in iCloud Drive, which keeps it safe if this device is lost.</li>
 </ol>
 <p>The backup holds everything: transactions, categories file, payee choices and rules, notes, trips, budget, saved CSV layouts, spreadsheet and settings. It's encrypted (AES-256) and compressed, so even years of data make a small file.</p>
 <p><b>Nothing leaves your device</b> unless you move the file yourself. The app never uploads it.</p>
 <h4>Restoring</h4>
 <ol>
-<li><b>Settings → Data → Restore from backup</b>, pick the file and enter the passphrase it was made with (even if this device uses a different one).</li>
+<li><b>Settings → Data → Restore from backup</b>, pick the file and enter the passphrase it was made with: usually your app passphrase, or the one you chose for that backup (even if this device now uses a different one). Your device may offer to fill it in.</li>
 <li>Everything comes back, except two settings that belong to the device: <b>Face ID unlock</b> and <b>open without passphrase</b>. Switch them on again in Settings → Security if you use them.</li>
 </ol>
 <h4>Moving your data to another device (iPhone to iPad, or a new phone)</h4>
