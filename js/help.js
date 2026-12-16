@@ -15,7 +15,12 @@ export const HELP = [
 <li><b>You keep a backup.</b> The data lives only on this device, so make an encrypted backup file now and then (the app reminds you).</li>
 </ol>
 <p><b>Is it safe?</b> Your data is encrypted on the device with your passphrase and is never sent anywhere: there's no server and no account. See <b>Is my data safe?</b> below.</p>
-<p><b>Which banks?</b> ING statements are read built in. For any other bank or card, the first statement is set up once with a free AI chat (it sees only a masked sample, never your details), and every later statement loads straight away. See <b>Other banks and new layouts</b>.</p>
+<p><b>Which banks?</b> Any bank or credit card, using either kind of file:</p>
+<ul>
+<li><b>PDF statements</b> (best). They're the official record, and the app checks every balance so nothing is missed. ING statements are read straight away. For any other bank or card, the first statement is set up once with your own AI chat: it sees only a masked sample, never your details. Every later statement like it then loads straight away. See <b>Other banks and new layouts</b>.</li>
+<li><b>CSV files</b> (transaction downloads from online banking). Handy for years of history in one go. ING's is recognised automatically. For other banks you match the columns once, or let your own AI chat do it. Some CSV files have no balance column, so the app can't prove nothing is missing; it tells you when that's the case. You choose which account a CSV belongs to the first time. See <b>CSV files</b>.</li>
+</ul>
+<p><b>Both together?</b> Fine. Where a PDF and a CSV cover the same dates, the PDF is used, so nothing is counted twice.</p>
 <p><b>Want to look first?</b> Tap <b>See a demo first</b> on the welcome screen: made-up data, nothing saved.</p>
 <p>Setting up takes about 15 minutes. <b>Setting up (step by step)</b> below walks through it.</p>`],
 
