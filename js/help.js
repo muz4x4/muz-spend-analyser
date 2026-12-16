@@ -114,7 +114,7 @@ export const HELP = [
 <p>The result for each file shows straight after loading, and again under <b>Statements → Last upload</b>. All checks happen on this device; the file is never sent anywhere.</p>`],
 
   ['formats', 'Other banks and new layouts (set up with AI)', `
-<p>The app reads ING statements by itself. For another bank, a credit card, or if ING changes its layout, you can teach it the new layout <b>once</b> with an AI chat such as Claude or ChatGPT. After that, files like it load straight away.</p>
+<p>The app reads ING statements by itself. For another bank, a credit card, or if ING changes its layout, you can teach it the new layout <b>once</b> with your own AI chat (e.g. Google Gemini or ChatGPT). After that, files like it load straight away.</p>
 <ol>
 <li>Load the file. If it isn't recognised, its result has a <b>Set up with AI</b> button.</li>
 <li>Tap <b>Copy the request</b>. It holds a <b>masked sample</b> of the file and instructions for the AI.</li>
