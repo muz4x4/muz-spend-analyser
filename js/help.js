@@ -127,6 +127,14 @@ export const HELP = [
 <li>Paste it into the AI chat and send. Copy the AI's whole reply, paste it back into the app and tap <b>Check it</b>.</li>
 <li>The app reads the file with the AI's description and runs the usual checks. If they pass, you see the transactions it found: tap <b>Save layout and load</b>. If not, tap <b>Copy the follow-up for the AI</b>, which tells the AI what went wrong, and try again.</li>
 </ol>
+<p><b>Several new statements at once</b></p>
+<ul>
+<li>Choose them all together. Files the app already knows load straight away. The rest wait on a list, grouped by bank.</li>
+<li>Set them up <b>one bank at a time</b> (Bank 1 of 3, 2 of 3…). Once a bank's layout is saved, its other statements in the list load by themselves, so 12 monthly statements from one bank need only one AI reply.</li>
+<li>Stuck on one? Tap <b>Skip this bank for now</b>. You can set it up later from <b>Statements → Last upload</b>, or by loading the file again.</li>
+<li>Waiting files are held on this device only while the app is open (statements are never saved as files). If you close the app first, just choose them again.</li>
+<li>During setup, categories come after every statement is in or skipped, so one categories request covers all your banks and they match.</li>
+</ul>
 <p><b>What the AI sees</b></p>
 <ul>
 <li>Only a masked sample of the first pages: names, payees and addresses become <i>xxxx</i>, account, card and phone numbers become <i>####</i>, and every amount is replaced with a made-up one of the same shape. Headings, dates and everyday banking words (Date, Balance, Debit, Visa, BPAY…) stay, because they describe the layout.</li>
