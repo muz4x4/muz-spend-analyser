@@ -5,7 +5,7 @@ import { toLines } from './parser.js';
 import { csvDate, csvCents } from './csv.js';
 
 const MON = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec';
-const DATE_ANY = new RegExp(`(^|\\s)(\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2}|\\d{1,2} (${MON})[a-z]*\\.?( \\d{2,4})?|(${MON})[a-z]* \\d{1,2},? \\d{4})(\\s|$)`, 'i');
+const DATE_ANY = new RegExp(`(^|\\s)(\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2}|\\d{1,2} (${MON})[a-z]*\\.?( \\d{2,4})?|(${MON})[a-z]* \\d{1,2}(,? \\d{4})?)(\\s|$)`, 'i');
 const MONEY_ANY = /(^|\s|\$|\()-?\$?-?\d{1,3}(,\d{3})*(\.\d{2})(\s?(CR|DR))?\)?(\s|$)/i;
 // Wording only credit card statements use.
 export const CARD_WORDS = /credit limit|available credit|minimum (monthly )?(payment|repayment|amount)|closing balance owing|amount owing|payment due( date)?|purchase rate|cash advance rate|interest[- ]free (days|period)/i;

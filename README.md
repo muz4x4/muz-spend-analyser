@@ -21,6 +21,9 @@ On iPhone or iPad, open the link in Safari, then choose Share → **Add to Home 
 - Only flags problems: unknown payees (largest first) and guesses. Small unknown spending on a trip goes to "Trip – other"; items over $300 are flagged.
 - Transactions can be in a category and on a trip at once (for example, fuel on a trip).
 - One-offs count in totals but are left out of averages and charts.
+- Transfers between your own accounts at different banks (same amount out of one and into another within 3 days, both described as a transfer) count as transfers, not spending and income.
+- AI is your own: the app has no AI built in and never contacts one. You paste the app's request into your own AI chat (e.g. free Google Gemini) and paste the reply back; only the result (category matches, or a layout description) is loaded.
+- PDF layouts also read dates like "March 1" (year from the statement period) and skip opening/closing balance lines inside the table even when they start with a date.
 - Help before setup: the welcome, passphrase and unlock screens have a Help button that opens the full help (starting with "How the app works"), so people can read how everything works, including security, before entering anything.
 - Welcome screen, then guided setup for new users: passphrase (with a check you've written it down), statements (a standard category set is applied straight away), what you need (optional features), categories, check trips (if Trips is on), Review, then backup and budget. A progress card on Overview leads back to it.
 - Categories with an AI: the app writes a request (payee names, sample statement text, in or out, how often; optionally rough yearly sizes) that you copy into Claude, ChatGPT or another AI chat yourself. Paste the reply back, check and edit the suggested categories, then apply. Later runs send only unsorted payees. No amounts, dates, balances, account numbers or payments to people are included, and the app itself sends nothing.
