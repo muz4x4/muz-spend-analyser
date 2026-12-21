@@ -17,7 +17,7 @@ import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSam
 import { suggestPassphrase } from './words.js';
 import { device } from './device.js';
 
-export const VERSION = '0.15.7';
+export const VERSION = '0.15.8';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -3021,6 +3021,35 @@ function ask({ title, label, type = 'password', confirm = false, note = '', valu
     $('#sheet-card').onkeydown = e => { if (e.key === 'Enter') ok(); };
   });
 }
+/** Before the lock goes on, make sure the passphrase is known: without it, the data could never be opened again. */
+function provePassphrase() {
+  return new Promise(res => {
+    openSheet(`<h3>Type your passphrase first</h3>
+      <p class="small">Once this is off, the app opens only with your passphrase. <b>Nobody can recover it for you</b>, so check that you know it now.</p>
+      ${APP_USER}<input type="password" id="pv1" placeholder="Your app passphrase" autocomplete="current-password">
+      <div class="err small" id="pverr" style="color:var(--bad)"></div>
+      <p class="small muted">Not sure what it is? Tap Cancel, then <b>Change passphrase</b> to set a new one.</p>
+      <div class="btns"><button class="iconbtn" id="pv-cancel">Cancel</button><button class="primary" id="pv-ok">Turn the lock on</button></div>`);
+    const i = $('#pv1'); i.focus();
+    const done = v => { closeSheet(); res(v); };
+    $('#pv-cancel').onclick = () => done(false);
+    let busy = false;
+    const ok = async () => {
+      if (busy) return;
+      const raw = i.value, v = raw.trim();
+      if (!v) { $('#pverr').textContent = 'Type your passphrase first.'; return; }
+      busy = true; $('#pv-ok').disabled = true;
+      const good = await store.checkPassphrase(raw) || (raw !== v && await store.checkPassphrase(v));
+      busy = false;
+      if (!$('#pv-ok')) return; // closed while checking
+      $('#pv-ok').disabled = false;
+      if (good) return done(true);
+      $('#pverr').textContent = 'That isn\'t your app passphrase. The lock has not been turned on.';
+    };
+    $('#pv-ok').onclick = ok;
+    $('#sheet-card').onkeydown = e => { if (e.key === 'Enter') ok(); };
+  });
+}
 function confirmBox(title, text, okLabel = 'OK', danger = false) {
   return new Promise(res => {
     openSheet(`<h3>${esc(title)}</h3><p>${text}</p><div class="btns"><button class="iconbtn" id="c-no">Cancel</button><button class="${danger ? 'iconbtn danger' : 'primary'}" id="c-yes">${esc(okLabel)}</button></div>`);
@@ -3342,7 +3371,9 @@ document.addEventListener('click', async e => {
       }
       case 'unlock': {
         el.disabled = true; el.innerHTML = '<span class="spinner"></span>Unlocking…';
-        if (await store.unlockWithPassphrase($('#p1').value)) return enterApp();
+        const typed = $('#p1').value, tidy = typed.trim();
+        // iPad and iPhone keyboards often add a space at the end, so try without it too.
+        if (await store.unlockWithPassphrase(typed) || (tidy !== typed && await store.unlockWithPassphrase(tidy))) return enterApp();
         el.disabled = false; el.textContent = 'Unlock';
         $('#gerr').textContent = 'Wrong passphrase.';
         return;
@@ -3503,7 +3534,7 @@ document.addEventListener('click', async e => {
         toast(`${FEATURES.find(f => f[0] === k)[1]}: ${FEAT(k) ? 'on' : 'off'}.`); return;
       }
       case 'lock-toggle':
-        if (lockOff) { await store.disableDevice(); lockOff = false; S.settings.lockChoice = 'on'; toast('The app will now ask for your passphrase when it opens.', 5000); }
+        if (lockOff) { if (!(await provePassphrase())) return; await store.disableDevice(); lockOff = false; S.settings.lockChoice = 'on'; toast('The app will now ask for your passphrase when it opens.', 5000); }
         else { await store.enableDevice(); lockOff = true; S.settings.lockChoice = 'off'; toast('The app now opens without a passphrase on this device.', 5000); }
         await persist(); updateLockUI(); render(); return;
       case 'close-sheet': closeSheet(); return;

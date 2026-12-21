@@ -319,7 +319,13 @@ processed type summary your customer branch bank everyday savings transaction ch
 jan feb mar apr may jun jul aug sep oct nov dec january february march april june july august september october november december
 mon tue wed thu fri sat sun thank you received`.split(/\s+/));
 
-function scramble(s) { return s.replace(/\d/g, d => String((+d * 7 + 3) % 10)); }
+// Random digits, so a real amount can't be worked out from its masked one. The first digit is never 0, to keep the shape.
+function randomDigit(min) {
+  const n = 10 - min, limit = 256 - (256 % n), b = new Uint8Array(1);
+  do crypto.getRandomValues(b); while (b[0] >= limit); // reject values that would make some digits likelier
+  return min + (b[0] % n);
+}
+function scramble(s) { let first = true; return s.replace(/\d/g, () => { const d = randomDigit(first ? 1 : 0); first = false; return d; }); }
 function maskWord(w) {
   if (!w) return w;
   if (/^\(?[-+]?\$?[-+]?\(?\d{1,3}(,?\d{3})*\.\d{2}\)?(CR|DR)?-?$/i.test(w) || /^[-+]?\$?\d+\.\d{2}$/.test(w)) return scramble(w);                  // money: same shape, made-up digits
