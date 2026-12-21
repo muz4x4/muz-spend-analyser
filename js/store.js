@@ -38,7 +38,7 @@ async function idb(mode, fn) {
     const tx = d.transaction(STORE, mode);
     const req = fn(tx.objectStore(STORE));
     tx.oncomplete = () => { d.close(); res(req && req.result); };
-    tx.onerror = () => { d.close(); rej(tx.error); };
+    tx.onerror = tx.onabort = () => { d.close(); rej(tx.error || new Error('Storage stopped part way')); };
   });
 }
 const get = k => idb('readonly', s => s.get(k));
@@ -117,14 +117,32 @@ export async function changePassphrase(pass) {
 
 export function lock() { dataKey = null; rawKeyForWrap = null; }
 
+/** The saved data, or null only when nothing has ever been saved. Throws if saved data is there but can't be read. */
 export async function load() {
-  const box = await get('data');
-  if (!box) return null;
-  return JSON.parse(dec.decode(await open(dataKey, box)));
+  // iPhone and iPad sometimes lose their connection to storage for a moment, so try a few times.
+  for (let n = 0; ; n++) {
+    try {
+      const box = await get('data');
+      if (!box) {
+        const meta = await get('meta');
+        if (meta?.saved) throw new Error('The saved data is missing');
+        return null;
+      }
+      return JSON.parse(dec.decode(await open(dataKey, box)));
+    } catch (e) {
+      if (n >= 3) throw e;
+      await new Promise(r => setTimeout(r, 200 * (n + 1)));
+    }
+  }
 }
 export async function save(state) {
   const box = await seal(dataKey, enc.encode(JSON.stringify(state)), true);
-  await put('data', box);
+  // Also note that data has been saved, so missing data is never mistaken for a new, empty app.
+  await idb('readwrite', s => {
+    s.put(box, 'data');
+    const m = s.get('meta');
+    m.onsuccess = () => { if (m.result && !m.result.saved) s.put({ ...m.result, saved: true }, 'meta'); };
+  });
 }
 
 export async function erase() {

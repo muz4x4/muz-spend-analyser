@@ -17,7 +17,7 @@ import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSam
 import { suggestPassphrase } from './words.js';
 import { device } from './device.js';
 
-export const VERSION = '0.15.8';
+export const VERSION = '0.15.9';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -137,7 +137,7 @@ function migrate(s) {
   s.schema = SCHEMA;
   return s;
 }
-async function persist() { if (DEMO) return; await store.save(strip(S)); } // the demo is never saved
+async function persist() { if (DEMO || !S) return; await store.save(strip(S)); } // the demo is never saved
 
 // ---------------------------------------------------------------- demo mode (v0.12.1)
 // A made-up household for showing the app to friends. Your own data stays encrypted on the device and
@@ -344,8 +344,9 @@ async function showGate() {
   $('#gate').classList.remove('hidden');
   closeSheet();
   const body = $('#gate-body');
-  if (!(await store.hasVault())) return welcome();
-  const meta = await store.getMeta();
+  let meta;
+  try { meta = await store.getMeta(); } catch (e) { return cantOpen(e); }
+  if (!meta) return welcome();
 
   if (meta.dev && !showGate.manual) {
     body.innerHTML = '<p class="muted"><span class="spinner"></span>Opening…</p>';
@@ -415,14 +416,34 @@ function passphraseDone() {
     <p class="small muted">Want the app to ask for your passphrase every time it opens? You can turn that on later in <b>Settings → Security</b>.</p>`;
   $('#p-written').onchange = e => { $('#pp-written').classList.toggle('on', e.target.checked); $('#pp-written').classList.remove('nudge'); $('#gerr2').textContent = ''; };
 }
+// The saved data is there but can't be read. Nothing is saved from here on, so it can't be written over.
+function cantOpen(err) {
+  console.error('Load', err);
+  S = null;
+  closeSheet();
+  $('#app').classList.add('hidden');
+  $('#gate').classList.remove('hidden');
+  $('#gate-body').innerHTML = `
+    <h2 class="gate-h2">Your data couldn't be opened</h2>
+    <p class="small" style="text-align:left"><b>Nothing has been deleted or changed.</b> This is usually a passing problem with this device's storage.</p>
+    <ol class="small" style="text-align:left;padding-left:20px">
+      <li>Tap <b>Try again</b>.</li>
+      <li>If that doesn't work, close the app fully, open it again, then restart the device.</li>
+      <li>Only if it still won't open: erase the app's data on this device, then restore your latest backup.</li>
+    </ol>
+    <button class="primary" data-act="load-again">Try again</button>
+    <div class="err" id="gerr">${esc(err?.message || '')}</div>
+    <p class="small"><button class="linkbtn" data-act="load-erase">Erase and restore a backup</button> · <button class="linkbtn" data-act="gate-help">Help</button></p>`;
+}
 async function enterApp() {
-  let data = null;
-  try { data = await store.load(); } catch (e) { console.error(e); }
-  S = migrate(data);
+  let data;
+  try { data = migrate(await store.load()); } catch (e) { return cantOpen(e); }
+  const isNew = !data.appVersion;
+  S = data;
   const migrated = S._migrated; delete S._migrated;
   const upgraded = data && data.appVersion && data.appVersion !== VERSION;
   S.appVersion = VERSION;
-  if (!data || upgraded || migrated) await persist();
+  if (isNew || upgraded || migrated) await persist();
   loadConfig();
   // The list of Australian places, for trips by distance. If it can't load, trips work by dates only.
   if (!placesReady()) loadPlaces().then(() => { if (S) refresh(); }).catch(e => console.warn('Places not loaded', e));
@@ -3382,6 +3403,12 @@ document.addEventListener('click', async e => {
         try { if (await store.unlockWithBio()) return enterApp(); } catch (err) { console.error(err); }
         $('#gerr').textContent = 'Face ID / Touch ID did not unlock. Use your passphrase.';
         return;
+      case 'load-again': location.reload(); return;
+      case 'load-erase':
+        if (await confirmBox('Erase and restore a backup', 'This permanently deletes the data on this device. Only do it if you have a backup file and know its passphrase. After this, create a passphrase, then go to Settings → Data → Restore from backup.', 'Erase this device', true)) {
+          await store.erase(); location.reload();
+        }
+        return;
       case 'forgot':
         if (await confirmBox('Forgot passphrase', 'Your data cannot be recovered without the passphrase. You can erase everything and start again, then restore from a backup file if you have one (it needs the passphrase that was used when the backup was made).', 'Erase and start again', true)) {
           await store.erase(); location.reload();
@@ -3964,8 +3991,9 @@ document.addEventListener('change', async e => {
     try {
       const data = await store.importBackup(await file.text(), p);
       if (!(await confirmBox('Replace data?', `The backup has ${data.txns?.length || 0} transactions and ${data.statements?.length || 0} statements. This replaces everything currently on this device (it doesn't merge). Afterwards, switch Face ID and “open without passphrase” on again in Settings if you use them.`, 'Replace'))) return;
-      S = migrate(data); delete S._migrated; S.appVersion = VERSION;
-      loadConfig(); await persist(); refresh(); toast('Backup restored.');
+      const next = migrate(data); delete next._migrated; next.appVersion = VERSION;
+      try { await store.save(strip(next)); } catch (e) { console.error(e); throw new Error('The backup could not be saved on this device. Your current data has not been changed.'); }
+      S = next; loadConfig(); refresh(); toast('Backup restored.');
     } catch (err) { toast(esc(err.message), 5000); }
   }
 });
