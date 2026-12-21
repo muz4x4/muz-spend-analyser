@@ -63,7 +63,7 @@ export const HELP = [
 </ul>
 <p><b>What it can't protect against</b></p>
 <ul>
-<li><b>Someone using your unlocked device.</b> By default the app opens without the passphrase and relies on your lock screen. For more protection: <b>Settings → Security</b>, turn off <b>Open without passphrase on this device</b>.</li>
+<li><b>Someone using your unlocked device.</b> By default the app opens without the passphrase and relies on your lock screen. For more protection: <b>Settings → Security</b>, turn off <b>Open without passphrase on this device</b>. You type your passphrase once to do this, so you can't lock yourself out by accident.</li>
 <li><b>Files you save yourself.</b> The accountant spreadsheet and the categories file are <i>not</i> encrypted. Send them only to people you trust, and delete copies you don't need.</li>
 <li><b>Using an AI is optional and stays in your hands.</b> You talk to <b>your own AI account</b> directly; the app never contacts it. <b>Sort with AI</b> puts payee names (no amounts, dates or account numbers) on your clipboard for you to paste, and only the AI's category suggestions come back into the app.</li>
 <li><b>What you choose to share.</b> <b>Search the web</b> sends a payee's name to Google. <b>Set up with your AI</b> copies a masked sample of a statement's layout (names, numbers and amounts hidden); you can read it first.</li>
