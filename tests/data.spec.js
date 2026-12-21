@@ -1,0 +1,87 @@
+import { test, expect, setUp, reopen, txns, failReads, app, THREE, PASS } from './helpers.js';
+
+test('saved data is there when the app is opened again', async ({ page }) => {
+  await setUp(page);
+  expect(await txns(page)).toEqual(THREE);
+});
+
+test('a brief storage problem at start-up is retried', async ({ page }) => {
+  await setUp(page);
+  await failReads(page, 2);
+  await reopen(page);
+  expect(await txns(page)).toEqual(THREE);
+});
+
+test('if saved data can’t be read, it is never written over', async ({ page }) => {
+  await setUp(page);
+  await failReads(page, 50);
+  await page.reload();
+  await expect(page.getByText('Your data couldn\'t be opened')).toBeVisible();
+  await expect(app(page)).toHaveCount(0);
+  await page.evaluate(() => { sessionStorage.failReads = 0; });
+  await page.locator('[data-act=load-again]').click();
+  await expect(app(page)).toBeVisible();
+  expect(await txns(page)).toEqual(THREE);
+});
+
+test('missing data is reported, not treated as a new app', async ({ page }) => {
+  await setUp(page);
+  await page.evaluate(() => new Promise((res, rej) => {
+    const r = indexedDB.open('muz-spend-analyser', 1);
+    r.onsuccess = () => { const t = r.result.transaction('kv', 'readwrite'); t.objectStore('kv').delete('data'); t.oncomplete = () => { r.result.close(); res(); }; t.onerror = rej; };
+  }));
+  await page.reload();
+  await expect(page.getByText('Your data couldn\'t be opened')).toBeVisible();
+});
+
+const exportBackup = (page, pass) => page.evaluate(async p => {
+  const s = await import('/js/store.js'), { _test } = await import('/js/app.js');
+  return s.exportBackup(_test.state(), p);
+}, pass);
+async function restore(page, text, pass) {
+  await page.locator('#backup-file').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+  await page.locator('#sheet-card input[type=password]').fill(pass);
+  await page.keyboard.press('Enter');
+}
+const changeFirst = page => page.evaluate(async () => { const { _test } = await import('/js/app.js'); _test.state().txns[0].desc = 'CHANGED LATER'; await _test.persist(); });
+
+test('a backup restores what was in it', async ({ page }) => {
+  await setUp(page);
+  const file = await exportBackup(page, 'another made up phrase');
+  expect(file).not.toContain('MADE UP SHOP');
+  await changeFirst(page);
+  await restore(page, file, 'another made up phrase');
+  await page.getByRole('button', { name: 'Replace', exact: true }).click();
+  await expect.poll(() => txns(page)).toEqual(THREE);
+  await reopen(page);
+  expect(await txns(page)).toEqual(THREE);
+});
+
+test('a wrong passphrase or damaged backup changes nothing', async ({ page }) => {
+  await setUp(page);
+  const file = await exportBackup(page, PASS);
+  await changeFirst(page);
+  const now = ['CHANGED LATER', ...THREE.slice(1)];
+  for (const [text, pass] of [[file, 'wrong phrase'], [file.replace(/"ct":"......../, '"ct":"AAAAAAAA'), PASS], ['{"app":"other"}', PASS]]) {
+    await restore(page, text, pass);
+    await expect(page.getByText(/Wrong passphrase for this backup|not a Muz Spend Analyser backup/).first()).toBeVisible();
+    await reopen(page);
+    expect(await txns(page)).toEqual(now);
+  }
+});
+
+test('running out of space while restoring changes nothing', async ({ page }) => {
+  await setUp(page);
+  const file = await exportBackup(page, PASS);
+  await changeFirst(page);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (v, k) { if (k === 'data') throw new DOMException('full', 'QuotaExceededError'); return put.call(this, v, k); };
+  });
+  await restore(page, file, PASS);
+  await page.getByRole('button', { name: 'Replace', exact: true }).click();
+  await expect(page.getByText('Your current data has not been changed')).toBeVisible();
+  expect((await txns(page))[0]).toBe('CHANGED LATER');
+  await reopen(page);
+  expect((await txns(page))[0]).toBe('CHANGED LATER');
+});

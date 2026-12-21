@@ -1,0 +1,31 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Code has no syntax errors
+        run: for f in js/*.js sw.js; do node --check "$f" || exit 1; done
+      - name: Versions match and the offline file list is complete
+        run: node tests/check.mjs
+      - name: Install the test tools
+        working-directory: tests
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts
+          npx playwright install --with-deps chromium webkit
+      - name: Run the tests
+        working-directory: tests
+        run: npx playwright test

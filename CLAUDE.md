@@ -4,13 +4,15 @@ Reads bank statements (PDF or CSV) and analyses spending, entirely in the browse
 
 ## Commands
 - Syntax check: `for f in js/*.js sw.js; do node --check "$f"; done`
-- There are no automated tests yet. Say what you checked and what still needs a real statement or device. Muz tests with real statements himself; never ask him to paste one.
+- Tests: `node tests/check.mjs`, then `cd tests && npm install && npx playwright install chromium webkit && npx playwright test`. GitHub runs them on every pull request.
+- Every fix or feature that touches saved data, backups, the lock or masking gets a test. Never weaken or delete a test to make it pass: tell Muz why it fails.
+- Say what you checked and what still needs a real statement or device. Muz tests with real statements himself; never ask him to paste one.
 
 ## Every release
 1. Set the same new version in `VERSION` in both `js/app.js` and `sw.js`. If `sw.js` is missed, installed copies never update.
 2. Add any new file to `ASSETS` in `sw.js`, or the app breaks offline.
 3. Update `js/help.js` and `README.md` if anything the user sees, or any privacy claim, has changed.
-4. Work on a `release-vX.Y.Z` branch and open a pull request. Muz merges it.
+4. Work on a `release-vX.Y.Z` branch and open a pull request. Muz merges it once the Tests check is green.
 
 ## Privacy rules
 - Nothing leaves the device. Never loosen the Content Security Policy in `index.html`, and never add analytics, remote fonts, a CDN or an API call. Libraries go in `vendor/`.
@@ -21,11 +23,13 @@ Reads bank statements (PDF or CSV) and analyses spending, entirely in the browse
 
 ## Data rules
 - Losing the passphrase means losing the data, so be very careful in `js/store.js`. Existing vaults and old backups must still open after any change.
+- If saved data can't be read, stop and say so (`cantOpen` in `js/app.js`). Never treat it as a new, empty app, and never save over it.
 - Changing the shape of saved data means raising `SCHEMA` and extending `migrate()` in `js/app.js`.
 - A statement is saved only if it passes the balance check. Never weaken that check to make a file load.
 - Never count money twice: overlapping files, transfers between own accounts, and card repayments are all handled in code. Check these after any change to importing.
 
 ## Gotchas
+- Never rename this repo. It changes the app's web address, and data in installed copies does not move with it.
 - All of Muz's apps share the `muz4x4.github.io` browser storage, so code in another app can reach this app's stored files. Treat the passphrase lock as the real protection.
 - Keep the `muz-spend` prefix on databases and caches, and never clear storage you did not create.
 

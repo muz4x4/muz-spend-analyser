@@ -460,6 +460,7 @@ export const HELP = [
 <li><b>A trip is found that wasn't a trip</b> (or home is wrong): check <b>Trips → Home</b>, add another usual place, or tap <b>Not a trip</b>.</li>
 <li><b>A trip purchase isn't tagged:</b> some statements cut the town off. Tap the transaction and choose the trip, or use <b>Select several → Trip…</b>.</li>
 <li><b>Wrong category everywhere for one payee:</b> tap one of its transactions, choose the right category and keep <b>Always</b> ticked.</li>
+<li><b>“Your data couldn't be opened”:</b> nothing has been deleted. Tap <b>Try again</b>, then close and reopen the app, then restart the device. Only erase and restore a backup if it still won't open.</li>
 <li><b>Data gone after a reset or new device:</b> restore from your backup.</li>
 </ul>`],
 ];
