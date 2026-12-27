@@ -19,7 +19,7 @@ Reads bank statements (PDF or CSV) and analyses spending, entirely in the browse
 - The only ways out are ones the user starts: Search the web, copying a request for their own AI chat, and files they export. Ask Muz before adding another.
 - AI requests must never include real names, account numbers, balances or payments to people. If you touch the masking in `js/formats.js`, test it with made-up names, addresses, card numbers and amounts.
 - Treat pasted AI replies and imported files as untrusted data: validate every field, escape it on screen, never run it.
-- This repo is public. Never commit statements, transactions, backups or a personal categories file. Use obviously fake data in demos, tests and screenshots.
+- This repo is public. Never commit statements, transactions, backups or a personal categories file. Use obviously fake data in demos, tests and screenshots. No real person's name goes in the app, code, help, commits or pull requests.
 
 ## Data rules
 - Losing the passphrase means losing the data, so be very careful in `js/store.js`. Existing vaults and old backups must still open after any change.
