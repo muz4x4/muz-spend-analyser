@@ -38,3 +38,12 @@ test('the page still blocks connections to other sites', async ({ page }) => {
   expect(csp).toContain('connect-src \'self\'');
   expect(csp).not.toMatch(/https?:/);
 });
+
+test('the welcome screen shows the own-risk line, and Help credits other people’s work', async ({ page }) => {
+  await page.goto('/index.html');
+  await expect(page.getByText('Use at your own risk.')).toBeVisible();
+  await page.locator('[data-act=gate-help]').first().click();
+  await page.locator('details[data-h=credits] summary').click();
+  await page.locator('[data-act=licence]').click();
+  await expect(page.locator('.lic')).toContainText('Apache License');
+});

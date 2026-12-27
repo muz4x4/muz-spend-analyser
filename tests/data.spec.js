@@ -93,3 +93,55 @@ test('running out of space while restoring changes nothing', async ({ page }) =>
   await reopen(page);
   expect((await txns(page))[0]).toBe('CHANGED LATER');
 });
+
+test('a second window never writes over the first one’s change', async ({ page, context }) => {
+  await setUp(page);
+  const other = await context.newPage();
+  await other.goto('/index.html');
+  await expect(app(other)).toBeVisible();
+  await changeFirst(page);
+  await other.evaluate(async () => {
+    const { _test } = await import('/js/app.js');
+    _test.state().txns[1].desc = 'STALE';
+    await _test.persist().catch(() => {});
+  });
+  await expect(other.getByText('Your last change wasn\'t saved')).toBeVisible();
+  await other.locator('[data-act=reload]').click();
+  await expect(app(other)).toBeVisible();
+  expect(await txns(other)).toEqual(['CHANGED LATER', ...THREE.slice(1)]);
+  await changeFirst(other); // up to date again, so it can save
+  await expect(other.getByText('Your last change wasn\'t saved')).toHaveCount(0);
+});
+
+test('several quick saves in one window all go through', async ({ page }) => {
+  await setUp(page);
+  await page.evaluate(async () => {
+    const { _test } = await import('/js/app.js');
+    await Promise.all([1, 2, 3, 4].map(n => { _test.state().txns[0].desc = 'QUICK ' + n; return _test.persist(); }));
+  });
+  await reopen(page);
+  expect((await txns(page))[0]).toMatch(/QUICK/);
+});
+
+test('restoring says when the backup was made and warns about newer changes', async ({ page }) => {
+  await setUp(page);
+  const file = await exportBackup(page, PASS);
+  await restore(page, file, PASS);
+  await expect(page.locator('#sheet-card')).toContainText('This backup was made');
+  await expect(page.locator('#sheet-card')).not.toContainText('newer changes');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await changeFirst(page);
+  await restore(page, file, PASS);
+  await expect(page.locator('#sheet-card')).toContainText('This device has newer changes');
+});
+
+test('a backup from a newer version is refused', async ({ page }) => {
+  await setUp(page);
+  const file = await page.evaluate(async p => {
+    const s = await import('/js/store.js'), { _test } = await import('/js/app.js');
+    return s.exportBackup({ ..._test.state(), schema: 99, txns: [] }, p);
+  }, PASS);
+  await restore(page, file, PASS);
+  await expect(page.getByText('saved by a newer version')).toBeVisible();
+  expect(await txns(page)).toEqual(THREE);
+});

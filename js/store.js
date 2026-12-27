@@ -82,6 +82,7 @@ export async function getMeta() { return get('meta'); }
 export async function hasVault() { return !!(await get('meta')); }
 
 export async function create(pass) {
+  if (await hasVault()) throw changedElsewhere(); // set up in another window meanwhile
   const raw = rand(32);
   const salt = rand(16);
   const meta = { v: 1, salt: b64(salt), iter: ITER, pw: await seal(await passKey(pass, salt), raw), bio: null, created: new Date().toISOString() };
@@ -117,6 +118,10 @@ export async function changePassphrase(pass) {
 
 export function lock() { dataKey = null; rawKeyForWrap = null; }
 
+// Every save has its own random iv, so it also tells saves apart. These are the ones this window has read or written.
+const mine = new Set();
+const changedElsewhere = () => Object.assign(new Error('The app was changed in another window or tab. Reload, then try again.'), { elsewhere: true });
+
 /** The saved data, or null only when nothing has ever been saved. Throws if saved data is there but can't be read. */
 export async function load() {
   // iPhone and iPad sometimes lose their connection to storage for a moment, so try a few times.
@@ -128,21 +133,33 @@ export async function load() {
         if (meta?.saved) throw new Error('The saved data is missing');
         return null;
       }
-      return JSON.parse(dec.decode(await open(dataKey, box)));
+      const state = JSON.parse(dec.decode(await open(dataKey, box)));
+      mine.clear(); mine.add(box.iv);
+      return state;
     } catch (e) {
       if (n >= 3) throw e;
       await new Promise(r => setTimeout(r, 200 * (n + 1)));
     }
   }
 }
+/** Saves everything, unless another window has saved since this one last read or saved. Then nothing is written. */
 export async function save(state) {
   const box = await seal(dataKey, enc.encode(JSON.stringify(state)), true);
-  // Also note that data has been saved, so missing data is never mistaken for a new, empty app.
-  await idb('readwrite', s => {
-    s.put(box, 'data');
-    const m = s.get('meta');
-    m.onsuccess = () => { if (m.result && !m.result.saved) s.put({ ...m.result, saved: true }, 'meta'); };
-  });
+  let why;
+  try {
+    await idb('readwrite', s => {
+      const meta = s.get('meta'), now = s.get('data');
+      now.onsuccess = () => {
+        try {
+          if (!meta.result || (now.result ? !mine.has(now.result.iv) : meta.result.saved)) throw changedElsewhere();
+          mine.add(box.iv);
+          s.put(box, 'data');
+          // Also note that data has been saved, so missing data is never mistaken for a new, empty app.
+          if (!meta.result.saved) s.put({ ...meta.result, saved: true }, 'meta');
+        } catch (e) { why = e; s.transaction.abort(); }
+      };
+    });
+  } catch (e) { throw why || e; }
 }
 
 export async function erase() {
@@ -244,7 +261,7 @@ export async function importBackup(text, pass) {
   if (f.app !== 'muz-spend-analyser' || f.kind !== 'encrypted-backup') throw new Error('This is not a Muz Spend Analyser backup file.');
   try {
     const key = await passKey(pass, unb64(f.salt), f.iter);
-    return JSON.parse(dec.decode(await open(key, f)));
+    return { created: f.created, data: JSON.parse(dec.decode(await open(key, f))) };
   } catch { throw new Error('Wrong passphrase for this backup.'); }
 }
 

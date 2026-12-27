@@ -430,6 +430,7 @@ export const HELP = [
 <h4>Restoring</h4>
 <ol>
 <li><b>Settings → Data → Restore from backup</b>, pick the file and enter the passphrase it was made with: usually your app passphrase, or the one you chose for that backup (even if this device now uses a different one). Your device may offer to fill it in.</li>
+<li>The app shows when the backup was made, and warns you if this device has newer changes that would be lost.</li>
 <li>Everything comes back, except two settings that belong to the device: <b>Face ID unlock</b> and <b>open without passphrase</b>. Switch them on again in Settings → Security if you use them.</li>
 </ol>
 <h4>Moving your data to another device (iPhone to iPad, or a new phone)</h4>
@@ -461,6 +462,16 @@ export const HELP = [
 <li><b>A trip purchase isn't tagged:</b> some statements cut the town off. Tap the transaction and choose the trip, or use <b>Select several → Trip…</b>.</li>
 <li><b>Wrong category everywhere for one payee:</b> tap one of its transactions, choose the right category and keep <b>Always</b> ticked.</li>
 <li><b>“Your data couldn't be opened”:</b> nothing has been deleted. Tap <b>Try again</b>, then close and reopen the app, then restart the device. Only erase and restore a backup if it still won't open.</li>
+<li><b>“Your last change wasn't saved”:</b> usually the app is open in two windows or tabs, and the other one saved first. Tap <b>Reload</b>, make the change again, and keep one window open.</li>
 <li><b>Data gone after a reset or new device:</b> restore from your backup.</li>
 </ul>`],
+
+  ['credits', 'Licences and credits', `
+<p>© Muz. All rights reserved. Other people's work in this app keeps its own licence:</p>
+<ul>
+<li><b>pdf.js</b> by Mozilla reads the PDFs. Apache License 2.0.</li>
+<li><b>EFF Short Wordlist</b> by the Electronic Frontier Foundation (eff.org/dice) suggests passphrases. CC BY 3.0 US. A few words were removed.</li>
+<li><b>GeoNames</b> (geonames.org) supplies the Australian place names and locations. CC BY 4.0. Filtered and simplified.</li>
+</ul>
+<button class="linkbtn" data-act="licence">Show the Apache licence</button>`],
 ];
