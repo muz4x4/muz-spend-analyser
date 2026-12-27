@@ -74,7 +74,9 @@ A personal project by muz4x4, provided as-is with no warranty. It is not financi
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE). Includes [pdf.js](https://github.com/mozilla/pdf.js) (Apache 2.0, see `vendor/pdfjs/LICENSE`).
+© 2026 Muz. All rights reserved. Other people's work in this app keeps its own licence:
+
+Includes [pdf.js](https://github.com/mozilla/pdf.js) (Apache 2.0, see `vendor/pdfjs/LICENSE`).
 
 `js/words.js` (words for suggested passphrases) is the [EFF Short Wordlist #1](https://www.eff.org/dice) by the Electronic Frontier Foundation, licensed under [CC BY 3.0 US](https://creativecommons.org/licenses/by/3.0/us/). A few words were removed.
 
