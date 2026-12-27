@@ -34,6 +34,14 @@ test('missing data is reported, not treated as a new app', async ({ page }) => {
   await expect(page.getByText('Your data couldn\'t be opened')).toBeVisible();
 });
 
+test('settings opens in the demo before anything is set up', async ({ page }) => {
+  await page.goto('/index.html');
+  await page.locator('.demo-start').click();
+  await expect(app(page)).toBeVisible();
+  await page.locator('[data-go=settings]:visible, [data-act=settings]:visible').first().click();
+  await expect(page.locator('#storage')).toContainText('MB used');
+});
+
 const exportBackup = (page, pass) => page.evaluate(async p => {
   const s = await import('/js/store.js'), { _test } = await import('/js/app.js');
   return s.exportBackup(_test.state(), p);
