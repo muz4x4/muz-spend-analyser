@@ -145,3 +145,9 @@ test('a backup from a newer version is refused', async ({ page }) => {
   await expect(page.getByText('saved by a newer version')).toBeVisible();
   expect(await txns(page)).toEqual(THREE);
 });
+
+test('the welcome screen says how to install first, for this device', async ({ page }) => {
+  await page.goto('/index.html');
+  await expect(page.locator('#gate-body')).toContainText('Everything stays on this device');
+  await expect(page.locator('#gate-body .devbox')).toContainText('Add to Home Screen');
+});
