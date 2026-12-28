@@ -8,7 +8,7 @@ import {
 import { DEFAULT_CONFIG } from './merchants.js';
 import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
-import { HELP } from './help.js';
+import { HELP, OWN_RISK } from './help.js';
 import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
 import { makeGuesser } from './guess.js';
 import { demoData } from './demo.js';
@@ -17,7 +17,7 @@ import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSam
 import { suggestPassphrase } from './words.js';
 import { device } from './device.js';
 
-export const VERSION = '0.16.0';
+export const VERSION = '0.16.1';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -353,7 +353,6 @@ function devTips(kind, intro = '') {
 }
 
 // ---------------------------------------------------------------- gate
-const TERMS = '<a href="https://muz4x4.github.io/muz-apps/terms.html" target="_blank" rel="noopener noreferrer">Terms</a>';
 async function showGate() {
   $('#app').classList.add('hidden');
   $('#gate').classList.remove('hidden');
@@ -392,7 +391,7 @@ function welcome() {
     <button class="primary" data-act="gate-start">Get started</button>
     <button class="iconbtn demo-start" data-act="demo-start">See a demo first (made-up data)</button>
     <button class="iconbtn gate-help" data-act="gate-help">${icon('help')} How it works: read the help</button>
-    <p class="muted small">Use at your own risk. ${TERMS}</p>`;
+    <p class="muted small">${OWN_RISK}</p>`;
 }
 let NEW_PASS = ''; // the passphrase just chosen, kept in memory only until step 2 starts, so it can be shown to write down
 function passphraseForm() {
@@ -2926,8 +2925,7 @@ function vSettings() {
     <div class="setrow"><div>Reset app<div class="d">Erases everything on this device (statements, categories, spreadsheet, choices, keys) so you can start again.</div></div><button class="iconbtn danger" data-act="erase">Reset</button></div>
   </div>
   <p class="muted small" style="text-align:center">Muz Spend Analyser v${VERSION} · data format ${SCHEMA}<br>Personal project · provided as-is · no warranty · not financial advice<br>
-  Runs entirely on this device; it makes no network requests apart from loading the app itself.</p>
-  <p style="text-align:center">${TERMS}</p>`;
+  Runs entirely on this device; it makes no network requests apart from loading the app itself.</p>`;
 }
 
 async function afterSettings() {

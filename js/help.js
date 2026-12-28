@@ -2,6 +2,8 @@
 // matching section in the same change as any feature.
 // Each section: [id, title, html]. Use <ol> for steps, <ul> for points, <b> for tap paths.
 
+export const OWN_RISK = '© 2026 Muz. Free to use at your own risk. <a href="https://muz4x4.github.io/muz-apps/terms.html" target="_blank" rel="noopener noreferrer">Terms</a>';
+
 export const HELP = [
   ['how', 'How the app works (start here)', `
 <p>Muz Spend Analyser shows where your money goes, using the statements your bank already gives you. It runs entirely on your iPhone or iPad.</p>
@@ -467,7 +469,8 @@ export const HELP = [
 </ul>`],
 
   ['credits', 'Licences and credits', `
-<p>© Muz. All rights reserved. Other people's work in this app keeps its own licence:</p>
+<p>${OWN_RISK}</p>
+<p>All rights reserved. Other people's work in this app keeps its own licence:</p>
 <ul>
 <li><b>pdf.js</b> by Mozilla reads the PDFs. Apache License 2.0.</li>
 <li><b>EFF Short Wordlist</b> by the Electronic Frontier Foundation (eff.org/dice) suggests passphrases. CC BY 3.0 US. A few words were removed.</li>
