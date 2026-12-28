@@ -44,6 +44,7 @@ test('the welcome screen shows the own-risk line, and Help credits other people�
   await expect(page.getByText('© 2026 Muz. Free to use at your own risk.')).toBeVisible();
   await page.locator('[data-act=gate-help]').first().click();
   await page.locator('details[data-h=credits] summary').click();
+  await expect(page.locator('details[data-h=credits]')).toContainText('© 2026 Muz. Free to use at your own risk.');
   await page.locator('[data-act=licence]').click();
   await expect(page.locator('.lic')).toContainText('Apache License');
 });

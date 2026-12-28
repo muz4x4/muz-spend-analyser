@@ -8,7 +8,7 @@ import {
 import { DEFAULT_CONFIG } from './merchants.js';
 import { icon, groupIcon } from './icons.js';
 import { buildXlsx } from './xlsx.js';
-import { HELP } from './help.js';
+import { HELP, OWN_RISK } from './help.js';
 import { loadPlaces, placesReady, searchPlaces, locate, guessHome, findTrips, regularPayees } from './geo.js';
 import { makeGuesser } from './guess.js';
 import { demoData } from './demo.js';
@@ -353,7 +353,6 @@ function devTips(kind, intro = '') {
 }
 
 // ---------------------------------------------------------------- gate
-const OWN_RISK = '© 2026 Muz. Free to use at your own risk. <a href="https://muz4x4.github.io/muz-apps/terms.html" target="_blank" rel="noopener noreferrer">Terms</a>';
 async function showGate() {
   $('#app').classList.add('hidden');
   $('#gate').classList.remove('hidden');
@@ -522,8 +521,7 @@ function setShare(on) {
 const helpBody = () => `<div class="searchbox" style="margin-bottom:12px">${icon('search')}<input type="search" id="help-q" placeholder="Search help…" autocomplete="off"></div>
   <div class="card help">${HELP.map(([id, title, body]) => `<details name="help" data-h="${id}"><summary>${esc(title)}${icon('chev', 'chev')}</summary><div class="hb">${body.replace('<!--DEV:install-->', devTips('install'))}</div></details>`).join('')}
   <p class="muted small" id="help-none" hidden>Nothing matches. Try another word.</p></div>
-  <p class="muted small" style="text-align:center;margin-top:14px">Muz Spend Analyser v${VERSION}</p>
-  <p style="text-align:center">${OWN_RISK}</p>`;
+  <p class="muted small" style="text-align:center;margin-top:14px">Muz Spend Analyser v${VERSION}</p>`;
 function vHelp() {
   return `<div class="pagehead"><span class="gi" style="--c:var(--accent)">${icon('help')}</span><div><h1>Help</h1><div class="muted small">How Muz Spend works. Tap a heading to open it.</div></div></div>
   ${helpBody()}`;
@@ -2926,9 +2924,8 @@ function vSettings() {
     <div class="setrow"><div>Storage<div class="d" id="storage">${plural(S.txns.length, 'transaction')} · ${plural(S.statements.length, 'statement')} · ${plural(Object.keys(S.overrides).length, 'payee choice')}</div></div></div>
     <div class="setrow"><div>Reset app<div class="d">Erases everything on this device (statements, categories, spreadsheet, choices, keys) so you can start again.</div></div><button class="iconbtn danger" data-act="erase">Reset</button></div>
   </div>
-  <p class="muted small" style="text-align:center">Muz Spend Analyser v${VERSION} · data format ${SCHEMA}<br>No warranty · not financial advice<br>
-  Runs entirely on this device; it makes no network requests apart from loading the app itself.</p>
-  <p style="text-align:center">${OWN_RISK}</p>`;
+  <p class="muted small" style="text-align:center">Muz Spend Analyser v${VERSION} · data format ${SCHEMA}<br>Personal project · provided as-is · no warranty · not financial advice<br>
+  Runs entirely on this device; it makes no network requests apart from loading the app itself.</p>`;
 }
 
 async function afterSettings() {
