@@ -17,7 +17,7 @@ import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSam
 import { suggestPassphrase } from './words.js';
 import { device } from './device.js';
 
-export const VERSION = '0.15.11';
+export const VERSION = '0.16.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -99,6 +99,8 @@ const fdy = iso => { const [y, m, d] = iso.split('-'); return `${+d} ${MON[+m - 
 const strip = o => JSON.parse(JSON.stringify(o, (k, v) => (k[0] === '_' ? undefined : v)));
 const maskAcct = n => '••' + String(n).slice(-4);
 const localDate = iso => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+// A date and time the way this device shows them.
+const moment = iso => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const localISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const plural = (n, w) => `${n.toLocaleString('en-AU')} ${w}${n === 1 ? '' : 's'}`;
 
@@ -113,6 +115,7 @@ function blank() {
 // Upgrades data saved by older versions. Add a step here whenever the schema changes.
 function migrate(s) {
   if (!s) return blank();
+  if (s.schema > SCHEMA) throw new Error('This was saved by a newer version of the app. Update the app, then try again.');
   const b = blank();
   if ((s.schema || 1) < 2) {
     // v0.2: new categories. Old categories, rules and per-transaction choices no longer apply.
@@ -137,7 +140,18 @@ function migrate(s) {
   s.schema = SCHEMA;
   return s;
 }
-async function persist() { if (DEMO || !S) return; await store.save(strip(S)); } // the demo is never saved
+async function persist(changed = true) {
+  if (DEMO || !S) return; // the demo is never saved
+  if (changed) S.settings.changed = new Date().toISOString();
+  try { await store.save(strip(S)); } catch (e) { saveFailed(e); throw e; }
+}
+function saveFailed(e) {
+  console.error('Save', e);
+  e.shown = true;
+  openSheet(`<h3>Your last change wasn't saved</h3>
+    <p>${e.elsewhere ? 'The app was also changed in another window or tab. Nothing was written over. Reload to get the latest, then make your change again.' : `This device's storage had a problem: ${esc(e.message)}. Your earlier data has not been changed. Reload, then make your change again.`}</p>
+    <div class="btns"><button class="primary" data-act="reload">Reload</button></div>`);
+}
 
 // ---------------------------------------------------------------- demo mode (v0.12.1)
 // A made-up household for showing the app to friends. Your own data stays encrypted on the device and
@@ -339,6 +353,7 @@ function devTips(kind, intro = '') {
 }
 
 // ---------------------------------------------------------------- gate
+const TERMS = '<a href="https://muz4x4.github.io/muz-apps/terms.html" target="_blank" rel="noopener noreferrer">Terms</a>';
 async function showGate() {
   $('#app').classList.add('hidden');
   $('#gate').classList.remove('hidden');
@@ -376,7 +391,8 @@ function welcome() {
     </div>
     <button class="primary" data-act="gate-start">Get started</button>
     <button class="iconbtn demo-start" data-act="demo-start">See a demo first (made-up data)</button>
-    <button class="iconbtn gate-help" data-act="gate-help">${icon('help')} How it works: read the help</button>`;
+    <button class="iconbtn gate-help" data-act="gate-help">${icon('help')} How it works: read the help</button>
+    <p class="muted small">Use at your own risk. ${TERMS}</p>`;
 }
 let NEW_PASS = ''; // the passphrase just chosen, kept in memory only until step 2 starts, so it can be shown to write down
 function passphraseForm() {
@@ -443,7 +459,7 @@ async function enterApp() {
   const migrated = S._migrated; delete S._migrated;
   const upgraded = data && data.appVersion && data.appVersion !== VERSION;
   S.appVersion = VERSION;
-  if (isNew || upgraded || migrated) await persist();
+  if (isNew || upgraded || migrated) await persist(false);
   loadConfig();
   // The list of Australian places, for trips by distance. If it can't load, trips work by dates only.
   if (!placesReady()) loadPlaces().then(() => { if (S) refresh(); }).catch(e => console.warn('Places not loaded', e));
@@ -2911,7 +2927,7 @@ function vSettings() {
   </div>
   <p class="muted small" style="text-align:center">Muz Spend Analyser v${VERSION} · data format ${SCHEMA}<br>Personal project · provided as-is · no warranty · not financial advice<br>
   Runs entirely on this device; it makes no network requests apart from loading the app itself.</p>
-  <p style="text-align:center"><a href="https://muz4x4.github.io/muz-apps/terms.html" target="_blank" rel="noopener noreferrer">Terms of use</a></p>`;
+  <p style="text-align:center">${TERMS}</p>`;
 }
 
 async function afterSettings() {
@@ -3350,6 +3366,8 @@ document.addEventListener('click', async e => {
         passphraseDone();
         return;
       }
+      case 'reload': location.reload(); return;
+      case 'licence': el.outerHTML = `<pre class="lic">${esc(await (await fetch('vendor/pdfjs/LICENSE')).text())}</pre>`; return;
       case 'gate-start': passphraseForm(); return;
       case 'gate-back': welcome(); return;
       case 'gate-help': gateHelp(); return;
@@ -3934,7 +3952,7 @@ document.addEventListener('click', async e => {
         const text = await store.exportBackup(strip(S), p);
         hideToast();
         if (await saveFile(`muz-spend-backup-${localISO()}.json`, text, 'application/json', { title: 'Backup ready', note: 'Tap <b>Save</b>, then <b>Download</b>. It goes to the Files app → <b>Downloads</b>. Move it to iCloud Drive (or keep it there) so it survives losing this iPad. It opens only with the passphrase you just chose.' })) {
-          S.settings.lastBackup = new Date().toISOString(); S.settings.bk = { n: 0, big: 0 }; await persist(); render(); toast('Backup saved to Files → Downloads.', 6000);
+          S.settings.lastBackup = new Date().toISOString(); S.settings.bk = { n: 0, big: 0 }; await persist(false); render(); toast('Backup saved to Files → Downloads.', 6000);
         }
         return;
       }
@@ -3950,6 +3968,7 @@ document.addEventListener('click', async e => {
       case 'apply-update': applyUpdate(); return;
     }
   } catch (err) {
+    if (err.shown) return;
     console.error(err);
     toast('Something went wrong: ' + esc(err.message || String(err)), 6000);
   }
@@ -3990,10 +4009,11 @@ document.addEventListener('change', async e => {
     const p = await ask({ title: 'Restore backup', label: 'Passphrase used for this backup', ac: 'current-password', user: true, note: 'Type the passphrase this backup was made with: usually your app passphrase. Your device may offer to fill it in.' });
     if (!p) return;
     try {
-      const data = await store.importBackup(await file.text(), p);
-      if (!(await confirmBox('Replace data?', `The backup has ${data.txns?.length || 0} transactions and ${data.statements?.length || 0} statements. This replaces everything currently on this device (it doesn't merge). Afterwards, switch Face ID and “open without passphrase” on again in Settings if you use them.`, 'Replace'))) return;
+      const { created, data } = await store.importBackup(await file.text(), p);
       const next = migrate(data); delete next._migrated; next.appVersion = VERSION;
-      try { await store.save(strip(next)); } catch (e) { console.error(e); throw new Error('The backup could not be saved on this device. Your current data has not been changed.'); }
+      const changed = S.txns.length && S.settings.changed > created ? `<b>This device has newer changes, made ${moment(S.settings.changed)}. They will be lost.</b> Cancel and back up first if you want to keep them.</p><p>` : '';
+      if (!(await confirmBox('Replace data?', `${changed}This backup was made ${moment(created)}. It has ${data.txns?.length || 0} transactions and ${data.statements?.length || 0} statements. This replaces everything currently on this device (it doesn't merge). Afterwards, switch Face ID and “open without passphrase” on again in Settings if you use them.`, 'Replace'))) return;
+      try { await store.save(strip(next)); } catch (e) { if (e.elsewhere) return saveFailed(e); console.error(e); throw new Error('The backup could not be saved on this device. Your current data has not been changed.'); }
       S = next; loadConfig(); refresh(); toast('Backup restored.');
     } catch (err) { toast(esc(err.message), 5000); }
   }
@@ -4057,7 +4077,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 
 // Show unexpected errors on screen (there is no console on an iPad).
 addEventListener('error', e => toast('Unexpected error: ' + esc(e.message || String(e.error)), 8000));
-addEventListener('unhandledrejection', e => toast('Unexpected error: ' + esc(e.reason?.message || String(e.reason)), 8000));
+addEventListener('unhandledrejection', e => e.reason?.shown || toast('Unexpected error: ' + esc(e.reason?.message || String(e.reason)), 8000));
 
 // ---------------------------------------------------------------- boot
 document.querySelectorAll('.ver').forEach(el => (el.textContent = 'v' + VERSION));

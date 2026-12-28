@@ -398,6 +398,7 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 .help .hb ol, .help .hb ul { margin: 0 0 8px; padding-left: 22px; }
 .help .hb li { margin: 4px 0; }
 .help .hb b { font-weight: 650; }
+.lic { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
 
 /* v0.7 guided setup */
 .steps { display: flex; flex-direction: column; gap: 10px; }
