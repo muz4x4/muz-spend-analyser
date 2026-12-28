@@ -17,7 +17,7 @@ import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSam
 import { suggestPassphrase } from './words.js';
 import { device } from './device.js';
 
-export const VERSION = '0.16.1';
+export const VERSION = '0.16.2';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -314,6 +314,7 @@ function refresh() {
 
 // ---------------------------------------------------------------- messages for this device
 const DEV = device();
+const installed = () => navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 const SITE = '<b class="nolig">muz4x4.github.io</b>';
 // Password managers file a saved password under the web address. A username field (out of sight) makes them save it
 // as "Muz Spend Analyser" too, so it can be told apart from other apps at the same address.
@@ -385,9 +386,9 @@ function welcome() {
         <li>${icon('lock')}<span>Everything stays on this device, encrypted. Nothing is sent anywhere.</span></li>
         <li>${icon('spark')}<span>Setting up takes about 15 minutes, one step at a time. You can stop and come back.</span></li>
         <li>${icon('review')}<span>Optional: use <b>your own AI chat</b> (e.g. free Google Gemini) to sort payees faster. You talk to it directly; only its category suggestions come back into the app.</span></li>
-        <li>${icon('help')}<span>Want the details first? <b>How it works</b> below opens the full help. Later it's under the <b>?</b> button at the top of every screen.</span></li>
       </ul>
     </div>
+    ${installed() ? '' : `<div class="small gate-note devbox">${devTips('install', '<p class="small" style="margin:0 0 4px"><b>Do this first.</b> The browser and the installed app keep separate data, so always open it the same way.</p>')}</div>`}
     <button class="primary" data-act="gate-start">Get started</button>
     <button class="iconbtn demo-start" data-act="demo-start">See a demo first (made-up data)</button>
     <button class="iconbtn gate-help" data-act="gate-help">${icon('help')} How it works: read the help</button>
