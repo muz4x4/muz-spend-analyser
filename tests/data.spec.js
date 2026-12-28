@@ -106,7 +106,7 @@ test('a second window never writes over the first one’s change', async ({ page
     await _test.persist().catch(() => {});
   });
   await expect(other.getByText('Your last change wasn\'t saved')).toBeVisible();
-  await other.locator('[data-act=reload]').click();
+  await Promise.all([other.waitForEvent('load'), other.locator('[data-act=reload]').click()]);
   await expect(app(other)).toBeVisible();
   expect(await txns(other)).toEqual(['CHANGED LATER', ...THREE.slice(1)]);
   await changeFirst(other); // up to date again, so it can save
