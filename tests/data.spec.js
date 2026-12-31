@@ -151,3 +151,31 @@ test('the welcome screen says how to install first, for this device', async ({ p
   await expect(page.locator('#gate-body')).toContainText('Everything stays on this device');
   await expect(page.locator('#gate-body .devbox')).toContainText('Add to Home Screen');
 });
+
+test('the logo, version, syncing sign and buttons don’t squash or cover each other at any width', async ({ page }) => {
+  await setUp(page);
+  await page.evaluate(async () => {
+    const { icon } = await import('/js/icons.js'), el = document.querySelector('#syncsign');
+    el.innerHTML = icon('synced');
+    for (const b of [el, document.querySelector('#lockbtn')]) { b.classList.remove('hidden'); b.style.display = ''; } // the most crowded it gets
+  });
+  for (const width of [320, 341, 360, 375, 390, 402, 430, 480, 481, 600, 601, 820]) {
+    await page.setViewportSize({ width, height: 800 });
+    const { wrong, mark } = await page.evaluate(() => {
+      // Measures what is drawn (the text or picture), because the tap areas reach further on purpose.
+      const drawn = q => { const r = document.createRange(); r.selectNodeContents(document.querySelector(q)); return r.getBoundingClientRect(); };
+      const box = q => document.querySelector(q).getBoundingClientRect();
+      const parts = { logo: box('.brand .mark'), version: drawn('.brand .ver'), sign: drawn('#syncsign'), demo: box('#demobtn'), share: box('#share'), help: box('#helpbtn'), gear: box('#gear'), lock: box('#lockbtn') };
+      if (!parts.gear.width) delete parts.gear; // on a wide screen, Settings is in the menu instead
+      const wrong = [], all = Object.entries(parts);
+      for (const [n, a] of all) {
+        if (!a.width || a.left < 0 || a.right > innerWidth) wrong.push(`${n} is missing or off the screen`);
+        for (const [m, b] of all) if (n < m && a.left < b.right - .5 && b.left < a.right - .5 && a.top < b.bottom - .5 && b.top < a.bottom - .5) wrong.push(`${n} covers ${m}`);
+      }
+      return { wrong, mark: { w: Math.round(parts.logo.width), h: Math.round(parts.logo.height) } };
+    });
+    expect(wrong, `at ${width} wide`).toEqual([]);
+    expect(mark.w, `logo is square at ${width} wide`).toBe(mark.h);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/w${width}.png`, clip: { x: 0, y: 0, width, height: 90 } });
+  }
+});
