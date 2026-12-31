@@ -1,13 +1,13 @@
 // Service worker: caches the app so it opens offline. Never sees your data.
 // Bump VERSION with every release so devices pick up the new files.
-const VERSION = '0.18.0';
+const VERSION = '0.19.0';
 const CACHE = 'muz-spend-' + VERSION;
 const ASSETS = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/store.js', 'js/parser.js', 'js/engine.js', 'js/merchants.js', 'js/icons.js', 'js/xlsx.js', 'js/help.js',
   'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs', 'vendor/pdfjs/LICENSE', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'help/setup-steps.png', 'help/ai-copy.png', 'help/ai-preview.png',
-  'js/geo.js', 'js/guess.js', 'js/csv.js', 'js/demo.js', 'js/check.js', 'js/formats.js', 'js/words.js', 'js/device.js', 'js/update.js', 'js/google.js', 'js/drive.js', 'data/places.txt',
+  'js/geo.js', 'js/guess.js', 'js/csv.js', 'js/demo.js', 'js/check.js', 'js/formats.js', 'js/words.js', 'js/device.js', 'js/update.js', 'js/google.js', 'js/drive.js', 'js/sync.js', 'js/sync-rules.js', 'data/places.txt',
 ];
 // A download that hangs would hold up every later version. So each file has a time limit and three tries, and files
 // that have arrived are kept for the next try.

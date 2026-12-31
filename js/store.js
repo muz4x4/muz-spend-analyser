@@ -143,8 +143,9 @@ export async function load() {
   }
 }
 /** Saves everything, unless another window has saved since this one last read or saved. Then nothing is written. */
-export async function save(state) {
+export async function save(state, sync) {
   const box = await seal(dataKey, enc.encode(JSON.stringify(state)), true);
+  const notes = sync && await seal(dataKey, enc.encode(JSON.stringify(sync)), true);
   let why;
   try {
     await idb('readwrite', s => {
@@ -154,6 +155,7 @@ export async function save(state) {
           if (!meta.result || (now.result ? !mine.has(now.result.iv) : meta.result.saved)) throw changedElsewhere();
           mine.add(box.iv);
           s.put(box, 'data');
+          if (notes) s.put(notes, 'sync'); // both or neither, or old data here could look like new changes
           // Also note that data has been saved, so missing data is never mistaken for a new, empty app.
           if (!meta.result.saved) s.put({ ...meta.result, saved: true }, 'meta');
         } catch (e) { why = e; s.transaction.abort(); }
@@ -257,11 +259,11 @@ export async function exportBackup(state, pass) {
   return JSON.stringify({ app: 'muz-spend-analyser', kind: 'encrypted-backup', v: 1, created: new Date().toISOString(), salt: b64(salt), iter: ITER, ...box });
 }
 // ---------- Backups made without typing the passphrase (Google Drive) ----------
-/** The key a backup made with this passphrase uses, so later ones can be made by themselves. Keep it only through saveDrive. */
-export async function backupKey(pass) {
-  const salt = rand(16), base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveBits']);
-  const key = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: ITER, hash: 'SHA-256' }, base, 256);
-  return { salt: b64(salt), iter: ITER, key: b64(key) };
+/** `from` gives the salt of a file to open. Without it: the key a backup made with this passphrase uses, so later ones can be made by themselves. Keep it only through saveDrive. */
+export async function backupKey(pass, from) {
+  const salt = from ? unb64(from.salt) : rand(16), iter = from?.iter || ITER, base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveBits']);
+  const key = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, 256);
+  return { salt: b64(salt), iter, key: b64(key) };
 }
 /** The same file as exportBackup makes, opened with the passphrase that the key came from. */
 export async function sealBackup(state, { salt, iter, key }) {
@@ -277,6 +279,34 @@ export async function loadDrive() {
 export async function saveDrive(d) { await put('drive', await seal(dataKey, enc.encode(JSON.stringify(d)))); }
 /** False if another window has saved since this one last read or saved. */
 export async function isCurrent() { const box = await get('data'); return !!box && mine.has(box.iv); }
+
+// ---------- Syncing ----------
+/** What this device knows about syncing: every synced item and when it changed. Null if there is none. Throws if it can't be read. */
+export async function loadSync() {
+  const box = await get('sync');
+  return box ? JSON.parse(dec.decode(await open(dataKey, box))) : null;
+}
+/** Saved only if no other window has changed the data since. */
+export async function saveSync(sync) {
+  const box = await seal(dataKey, enc.encode(JSON.stringify(sync)), true);
+  let why;
+  try {
+    await idb('readwrite', s => {
+      const now = s.get('data');
+      now.onsuccess = () => { if (now.result && mine.has(now.result.iv)) s.put(box, 'sync'); else { why = changedElsewhere(); s.transaction.abort(); } };
+    });
+  } catch (e) { throw why || e; }
+}
+export const clearSync = () => idb('readwrite', s => s.delete('sync'));
+/** Locks and opens what goes between devices. lock: { salt, iter, key } from backupKey. */
+export async function sealSync(value, { salt, iter, key }) {
+  return JSON.stringify({ app: 'muz-spend-analyser', kind: 'sync', v: 1, salt, iter, ...(await seal(await importData(unb64(key)), enc.encode(JSON.stringify(value)), true)) });
+}
+export async function openSync(text, { key }) {
+  const f = JSON.parse(text);
+  if (f.app !== 'muz-spend-analyser' || f.kind !== 'sync') throw new Error('Not a sync file.');
+  return JSON.parse(dec.decode(await open(await importData(unb64(key)), f)));
+}
 
 export async function importBackup(text, pass) {
   const f = JSON.parse(text);
