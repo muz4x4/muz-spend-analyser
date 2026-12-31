@@ -1,6 +1,6 @@
 // Updating between two versions, with the real service worker. This server can publish a new version number.
 import { createServer } from 'node:http';
-import { test as base, expect, setUp, txns, THREE, PASS } from './helpers.js';
+import { test as base, expect, setUp, reopen, txns, THREE, PASS } from './helpers.js';
 import { VERSION } from './version.mjs';
 
 const test = base.extend({
@@ -28,7 +28,7 @@ const ready = page => page.evaluate(async () => { await navigator.serviceWorker.
 const shown = page => page.locator('.brand .ver');
 
 test('a new version takes over by itself, and keeps the data and the tab', async ({ page, site }) => {
-  await setUp(page); await ready(page); await page.reload();
+  await setUp(page); await ready(page); await reopen(page);
   await page.locator('[data-go=statements]').first().dispatchEvent('click');
   await expect(shown(page)).toHaveText('v' + VERSION);
   site.version = NEXT;
@@ -39,7 +39,7 @@ test('a new version takes over by itself, and keeps the data and the tab', async
 });
 
 test('it waits for unfinished work, says why, then switches', async ({ page, site }) => {
-  await setUp(page); await ready(page); await page.reload();
+  await setUp(page); await ready(page); await reopen(page);
   await page.locator('#share').click();
   site.version = NEXT;
   await comeBack(page);
@@ -73,7 +73,7 @@ test('with the passphrase lock on, it never locks someone out part way, and the 
 });
 
 test('a version that has already arrived opens straight away next time', async ({ page, site }) => {
-  await setUp(page); await ready(page); await page.reload();
+  await setUp(page); await ready(page); await reopen(page);
   await page.locator('#share').click(); // holds the switch
   site.version = NEXT;
   await comeBack(page);
@@ -83,7 +83,7 @@ test('a version that has already arrived opens straight away next time', async (
 });
 
 test('tapping the version says when it is the newest, and when it can’t tell', async ({ page, site }) => {
-  await setUp(page); await ready(page); await page.reload();
+  await setUp(page); await ready(page); await reopen(page);
   await shown(page).click();
   await expect(page.locator('#toast')).toContainText('You have the newest version');
   site.stall = 'sw.js';
@@ -92,9 +92,8 @@ test('tapping the version says when it is the newest, and when it can’t tell',
 });
 
 test('it still opens offline', async ({ page, site }) => {
-  await setUp(page); await ready(page); await page.reload();
+  await setUp(page); await ready(page); await reopen(page);
   site.down = true;
-  await page.reload();
-  await expect(page.locator('#app:not(.hidden)')).toBeVisible();
+  await reopen(page);
   expect(await txns(page)).toEqual(THREE);
 });

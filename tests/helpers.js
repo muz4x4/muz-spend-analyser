@@ -25,7 +25,7 @@ export async function setUp(page) {
   await page.locator('[data-act=create]').click();
   await page.locator('#p-written').check();
   await page.locator('[data-act=gate-continue]').click();
-  await expect(app(page)).toBeVisible();
+  await opened(page);
   await page.evaluate(async () => {
     const { _test } = await import('/js/app.js'), S = _test.state();
     S.txns = [1, 2, 3].map(n => ({ id: 't' + n, acct: 'a', date: '2026-12-0' + n, desc: 'MADE UP SHOP ' + n, amt: -10 * n }));
@@ -34,7 +34,10 @@ export async function setUp(page) {
   });
   await reopen(page);
 }
-export async function reopen(page) { await page.reload(); await expect(app(page)).toBeVisible(); }
+// Opening saves once more after the app shows, and only then hides the lock button. Reloading before that cuts the save off,
+// which Safari's engine reports as an error on the page.
+export async function opened(page) { await expect(app(page)).toBeVisible(); await expect(page.locator('#lockbtn')).toHaveClass(/hidden/); }
+export async function reopen(page) { await page.reload(); await opened(page); }
 export const txns = page => page.evaluate(async () => (await import('/js/app.js'))._test.state().txns.map(t => t.desc));
 export const THREE = ['MADE UP SHOP 1', 'MADE UP SHOP 2', 'MADE UP SHOP 3'];
 
