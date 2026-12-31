@@ -20,7 +20,7 @@ import { startUpdates, switchBeforeStart } from './update.js';
 import * as drive from './drive.js';
 import * as sync from './sync.js';
 
-export const VERSION = '0.19.0';
+export const VERSION = '0.19.1';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -387,6 +387,7 @@ async function showGate() {
     <div class="err" id="gerr"></div>
     <p class="small"><button class="linkbtn" data-act="forgot">Forgot passphrase?</button> · <button class="linkbtn" data-act="gate-help">Help</button></p>`;
   if (!meta.bio) $('#p1').focus();
+  if (S === null) renewAtLock();
 }
 
 // New on this device: a welcome screen, then the passphrase, then a check that it's written down.
@@ -658,8 +659,14 @@ setInterval(async () => {
   ticking = true;
   try { await sync.tick(Date.now() - lastActive); if (S && !DEMO) await drive.tick(Date.now() - lastActive); } catch (e) { console.warn('Google Drive', e); } finally { ticking = false; }
 }, 3000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) sync.look(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) sync.leave(); else { sync.look(); renewAtLock(); } });
 addEventListener('online', () => sync.look());
+addEventListener('offline', () => sync.offline());
+/** Renews Google's sign-in while the app is locked, unless the user has started to unlock it. */
+function renewAtLock() {
+  const since = Date.now();
+  if (!S && $('#gate-body [data-act=unlock]')) drive.renewLocked(() => !S && lastActive < since && !typing());
+}
 
 function updateLockUI() {
   $('#lockbtn').classList.toggle('hidden', lockOff);
@@ -4333,8 +4340,11 @@ addEventListener('unhandledrejection', e => e.reason?.shown || toast('Unexpected
 document.querySelectorAll('.ver').forEach(el => (el.textContent = 'v' + VERSION));
 document.querySelectorAll('[data-icon]').forEach(el => (el.innerHTML = icon(el.dataset.icon)));
 // Google's answer works only once, so a page that brings one never reloads first.
-(drive.cameFromGoogle ? Promise.resolve(false) : switchBeforeStart()).then(leaving => {
+(drive.cameFromGoogle ? Promise.resolve(false) : switchBeforeStart()).then(async leaving => {
   if (leaving) return;
+  // Before the lock screen shows, so it never goes away under a passphrase being typed.
+  const meta = await store.getMeta().catch(() => null);
+  if (meta && !meta.dev && await drive.renewLocked()) return;
   updates = startUpdates({ version: VERSION, holding: updateHeld, show: showUpdate, leaving: rememberPlace });
   return showGate();
 });

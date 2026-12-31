@@ -7,6 +7,7 @@ import { device } from './device.js';
 const KEEP = 7;               // for each device, since two devices can hold different data
 const WAIT = 20e3;            // after the last change, so one backup holds a run of them
 const MARGIN = 60e3;          // a sign-in this close to its end counts as over
+const LOCKED = 'locked';
 const RENEW_GAP = 10 * 60e3;  // so a sign-in that doesn't work can't go round and round
 
 let D = null;                 // this device's record, only while unlocked
@@ -30,8 +31,10 @@ export async function start(a) {
   app = a; problem = ''; checked = '';
   D = await store.loadDrive() || { device: crypto.randomUUID() };
   const got = answer; answer = null;
+  if (isOn() && D.expiresAt && !(await store.loadPassTime())) await store.savePassTime({ until: D.expiresAt, tried: 0 }); // connected before 0.19.1
   if (!got || !isOn()) return '';
-  if (got.token) await keep({ token: got.token, expiresAt: got.expiresAt, mustAsk: false });
+  if (got.token) { await keep({ token: got.token, expiresAt: got.expiresAt, mustAsk: false }); await store.savePassTime({ until: got.expiresAt, tried: 0 }); }
+  else if (got.then === LOCKED) return ''; // tried without the account's name, so it says little. The app tries again or asks.
   else { await keep({ token: '', mustAsk: true }); if (got.reason !== 'signed-out') problem = new GoogleError(got.reason).message; }
   return got.token ? got.then : '';
 }
@@ -44,7 +47,7 @@ export async function connect(pass) {
 }
 export const signIn = then => leaveForGoogle({ email: D.email, then });
 export async function passphraseChanged(pass) { if (isOn()) await keep(await store.backupKey(pass)); }
-export async function disconnect() { D = { device: D.device }; problem = ''; await store.saveDrive(D); }
+export async function disconnect() { D = { device: D.device }; problem = ''; await store.saveDrive(D); await store.savePassTime(null); }
 export const later = () => keep({ later: Date.now() + 864e5 });
 
 /** Another account's Drive looks empty, so backing up there would seem to work while the real backups go stale. */
@@ -114,8 +117,20 @@ export async function tick(idle) {
 /** Gets a new pass without asking, if that interrupts nothing. */
 export async function renew(idle) {
   if (!D.email || D.mustAsk || idle < 10e3 || app.held() || Date.now() - (D.renewed || 0) < RENEW_GAP) return;
-  await keep({ renewed: Date.now() });
-  if (!app.held()) { app.leaving(); await leaveForGoogle({ email: D.email, silent: true }).catch(() => {}); }
+  if (Date.now() < noNet + NET_GAP) return;
+  // Counts as a try only once Google can be reached. Otherwise one try with no connection would stop them all for a while.
+  try { await leaveForGoogle({ email: D.email, silent: true, ready: async () => { if (app.held()) return false; await keep({ renewed: Date.now() }); app.leaving(); return !app.held(); } }); } catch { noNet = Date.now(); }
+}
+let noNet = 0; // when Google last couldn't be reached
+const NET_GAP = 20e3;
+/** At the lock screen, where a trip to Google interrupts nothing. Once unlocked it would, as coming back needs the passphrase again.
+ * still: false once the user has started to unlock. True if the page is leaving. */
+export async function renewLocked(still = () => true) {
+  try {
+    const t = await store.loadPassTime();
+    if (answer || !t || Date.now() < t.until - 10 * 60e3 || Date.now() - t.tried < RENEW_GAP) return false;
+    return await leaveForGoogle({ silent: true, then: LOCKED, wait: 2000, ready: async () => { await store.savePassTime({ ...t, tried: Date.now() }); return still(); } });
+  } catch { return false; }
 }
 /** Only the user can sign in now. */
 const cantRenew = () => isOn() && !busy && !token() && (D.mustAsk || !D.email || Date.now() - (D.renewed || 0) < RENEW_GAP || app.locks());

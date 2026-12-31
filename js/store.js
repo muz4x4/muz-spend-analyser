@@ -277,6 +277,9 @@ export async function loadDrive() {
   try { return JSON.parse(dec.decode(await open(dataKey, box))); } catch { return null; }
 }
 export async function saveDrive(d) { await put('drive', await seal(dataKey, enc.encode(JSON.stringify(d)))); }
+/** When Google's pass runs out: { until, tried }. Only times, so it can be read while the app is locked. Null if there is no pass to renew. */
+export const loadPassTime = async () => (await get('pass')) || null;
+export const savePassTime = t => (t ? put('pass', t) : idb('readwrite', s => s.delete('pass')));
 /** False if another window has saved since this one last read or saved. */
 export async function isCurrent() { const box = await get('data'); return !!box && mine.has(box.iv); }
 

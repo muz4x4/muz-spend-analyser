@@ -25,14 +25,17 @@ export class GoogleError extends Error { constructor(reason, text) { super(text 
 // have to be loaded from Google. Must match an address listed in the Google project exactly.
 const home = () => location.origin + location.pathname.replace(/index\.html$/, '');
 
-export async function leaveForGoogle({ email, silent = false, then = '' }) {
+/** ready: asked once Google is known to be there. False stays here. */
+export async function leaveForGoogle({ email, silent = false, then = '', ready = () => true, wait = 5000 }) {
   // A Home Screen app has no Back button, so never leave for a page that won't load.
-  try { await fetch(API + '/generate_204', { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(5000) }); } catch { throw new GoogleError('offline'); }
+  try { await fetch(API + '/generate_204', { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(wait) }); } catch { throw new GoogleError('offline'); }
+  if (!(await ready())) return false;
   const state = crypto.randomUUID();
   sessionStorage.setItem(PENDING, JSON.stringify({ state, then }));
   const q = new URLSearchParams({ client_id: CLIENT, redirect_uri: home(), response_type: 'token', scope: SCOPE, state, prompt: silent ? 'none' : 'select_account' });
   if (email) q.set('login_hint', email);
   location.replace('https://accounts.google.com/o/oauth2/v2/auth?' + q);
+  return true;
 }
 /** Google's answer, if this page was opened by one. It comes in the address, so it is taken out of there at once. */
 export function takeAnswer() {
