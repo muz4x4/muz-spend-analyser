@@ -22,7 +22,7 @@ Reads bank statements (PDF or CSV) and analyses spending, entirely in the browse
 - This repo is public. Never commit statements, transactions, backups or a personal categories file. Use obviously fake data in demos, tests and screenshots. No real person's name goes in the app, code, help, commits or pull requests.
 
 ## Data rules
-- Google Drive: permission `drive.file` only. The `drive` record (sign-in and backup key) is encrypted with the data key, belongs to the device, and never goes in a backup. An old backup is binned only after the new one is confirmed.
+- Google Drive: permission `drive.file` only. The `drive` record (sign-in and backup key) is encrypted with the data key, belongs to the device, and never goes in a backup. An old backup is binned only after the new one is confirmed. The `pass` record is readable while locked, so it holds only two times, never the sign-in or an email address.
 - Syncing: every kind of saved data goes through `takeApart` and `putTogether` in `js/sync-rules.js`. Give a new kind its own rule there and a place in the random three-device test. If older versions couldn't join it, raise `FORMAT` in `js/sync.js`, so they stop and ask to be updated. A change to how files replace each other when loading needs the same change in `rowsShown`. Data and the `sync` record are saved in one go when another device's changes are joined.
 - Losing the passphrase means losing the data, so be very careful in `js/store.js`. Existing vaults and old backups must still open after any change.
 - If saved data can't be read, stop and say so (`cantOpen` in `js/app.js`). Never treat it as a new, empty app, and never save over it.

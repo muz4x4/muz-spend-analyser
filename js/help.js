@@ -461,7 +461,7 @@ export const HELP = [
 <li>It keeps the <b>newest 7 from each device</b>, in the folder <b>Muz Spend Analyser</b>. A day's later automatic backup replaces its earlier one. Old ones go to the Drive bin.</li>
 <li><b>Restore</b> lists the backups from all your devices. It asks for the passphrase, shows what's inside, then replaces everything on this device.</li>
 <li><b>A backup isn't syncing.</b> To keep devices the same, see <b>Syncing your devices</b> below.</li>
-<li>Google's sign-in lasts about an hour. The app renews it by going to Google and straight back when you're not using it. If it can't, Overview asks you to sign in.</li>
+<li>Google's sign-in lasts about an hour. The app renews it by going to Google and straight back when you're not using it, or at the lock screen if the passphrase lock is on. If it can't, Overview asks you to sign in.</li>
 <li>After you <b>change your passphrase</b>, new backups use the new one. Older backups still need the old one.</li>
 <li><b>Disconnect</b> stops the backups, and syncing on this device. Those already in your Drive stay until you delete them there.</li>
 </ul>`],
@@ -477,6 +477,7 @@ export const HELP = [
 <h4>How it works</h4>
 <ul>
 <li>Changes are sent a few seconds after you make them and looked for about once a minute, while the app is open and online. The app waits until you've finished what's on screen.</li>
+<li>Changes made <b>offline</b> wait on the device and are sent by themselves once it's back online, usually within seconds. If the sign stays red, tap it to see why.</li>
 <li>The sign beside the version number shows how it's going. Tap it for details. <b>Synced</b> means your other devices can get every change made here.</li>
 <li><b>Statements, transactions, choices, categories, notes, trips and budget</b> all sync. The same statement loaded on two devices counts once.</li>
 <li><b>If two devices change the same thing while apart, the later change wins.</b> Changes to different things are all kept.</li>

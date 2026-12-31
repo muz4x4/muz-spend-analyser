@@ -225,3 +225,55 @@ test('what syncing knows is encrypted on the device, never in a backup, and gone
   expect(await raw()).toBeUndefined();
   expect(await shops(page)).toEqual(ALL);
 });
+
+test('back online, it tries again within seconds, even if the first try is too early', async ({ page }) => {
+  const g = await first(page);
+  await page.route('https://www.googleapis.com/**', r => r.abort());
+  await run(page, `S => { S.txns[0].note = 'offline edit'; }`);
+  await page.evaluate(() => dispatchEvent(new Event('online'))); // the connection isn't really there yet
+  await expect.poll(() => status(page), { timeout: 15_000 }).toBe('offline');
+  await page.waitForTimeout(4000);
+  await google(page, g); // and now it is, with no further sign from the browser
+  await expect.poll(() => status(page), { timeout: 15_000 }).toBe('synced');
+});
+
+test('it syncs when the browser goes on saying it is offline', async ({ page }) => {
+  await first(page);
+  await page.evaluate(() => { Object.defineProperty(navigator, 'onLine', { get: () => false }); dispatchEvent(new Event('offline')); });
+  await run(page, `S => { S.txns[0].note = 'x'; }`);
+  await expect.poll(() => status(page), { timeout: 25_000 }).toBe('synced');
+});
+
+const runOut = page => page.evaluate(async () => { const s = await import('/js/store.js'); await s.saveDrive({ ...(await s.loadDrive()), token: '', expiresAt: 1, renewed: 0 }); await s.savePassTime({ until: 1, tried: 0 }); });
+test('a renewal tried with no connection is tried again soon, without asking', async ({ page }) => {
+  const g = await first(page);
+  await runOut(page); await page.route('https://www.googleapis.com/**', r => r.abort());
+  await reopen(page);
+  await page.waitForTimeout(16_000); // long enough untouched for one try
+  expect(await status(page)).not.toBe('sign-in');
+  await google(page, g);
+  await expect.poll(() => g.log.at(-1), { timeout: 45_000 }).toBe('silent');
+  await opened(page);
+  await expect.poll(() => status(page), { timeout: 20_000 }).toBe('synced');
+});
+
+test('with the passphrase lock on, the sign-in is renewed at the lock screen', async ({ page }) => {
+  const g = await first(page);
+  await page.evaluate(async () => { const { _test } = await import('/js/app.js'); await (await import('/js/store.js')).disableDevice(); _test.state().settings.lockChoice = 'on'; await _test.persist(); });
+  expect(await page.evaluate(async () => Object.keys(await (await import('/js/store.js')).loadPassTime()).sort())).toEqual(['tried', 'until']); // readable while locked, so only times
+  await runOut(page);
+  await page.reload();
+  await expect.poll(() => g.log.at(-1), { timeout: 10_000 }).toBe('silent');
+  await expect(page.locator('#p1')).toBeVisible();
+  expect(page.url()).not.toContain('pass');
+  await page.locator('#p1').fill(PASS); await page.locator('[data-act=unlock]').click();
+  await expect(page.locator('#app')).toBeVisible();
+  await expect.poll(() => status(page), { timeout: 20_000 }).toBe('synced');
+  // If Google won't, the lock screen comes up as usual, and the app asks once it is open.
+  g.refuse = 'interaction_required'; await runOut(page);
+  await page.reload();
+  await expect.poll(() => g.log.length, { timeout: 10_000 }).toBe(3);
+  await expect(page.locator('#p1')).toBeVisible();
+  await page.locator('#p1').fill(PASS); await page.locator('[data-act=unlock]').click();
+  await expect.poll(() => status(page), { timeout: 20_000 }).toBe('sign-in');
+});

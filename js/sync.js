@@ -12,11 +12,13 @@ import { device } from './device.js';
 
 /** Raise when the cells change in a way an older version can't join. Older versions then stop syncing and ask to be updated. */
 const FORMAT = 1;
-const LOOK = 60e3, SETTLE = 3e3, RETRY = 60e3;
+const LOOK = 60e3, SETTLE = 3e3;
+/** Tries again soon at first, because a phone says it is online before it really is, then less often. */
+const retry = () => Math.min(5e3 * 2 ** (fails - 1), 60e3);
 const PARTS = ['rest', 'rows']; // in this order, so choices are never missing for rows that have arrived
 
 let doc = null;           // { cells, view, clock, at, seen, sent, dirty, last }
-let app = null, state = '', problem = '', looked = 0, failed = 0, wanted = false, shown = '';
+let app = null, state = '', problem = '', looked = 0, failed = 0, fails = 0, wanted = false, shown = '';
 const got = new Map();    // files already fetched, while they wait for a good moment to be joined
 
 const sync = () => drive.forSync.record()?.sync;
@@ -28,7 +30,7 @@ const pending = () => doc.dirty.rows || doc.dirty.rest || doc.at !== app.state()
 /** off, synced, syncing, waiting, offline, sign-in, update, passphrase or problem. Synced only if the other devices can get every change. */
 export function status() {
   if (!isOn()) return { is: 'off', problem };
-  const is = state === 'update' || state === 'passphrase' ? state : !navigator.onLine || state === 'offline' ? 'offline' : !drive.forSync.hasPass() ? (drive.needsUserToSync() ? 'sign-in' : 'waiting')
+  const is = state === 'update' || state === 'passphrase' ? state : state === 'offline' ? 'offline' : !drive.forSync.hasPass() ? (drive.needsUserToSync() ? 'sign-in' : 'waiting')
     : state === 'syncing' ? state : problem ? 'problem' : app.state() && pending() ? 'waiting' : !doc.last || !looked || state === 'held' ? 'waiting' : 'synced';
   return { is, problem, last: doc.last };
 }
@@ -37,7 +39,7 @@ function say() { const s = JSON.stringify(status()); if (s !== shown) { shown = 
 /** app: { state(): the live data or null, held(): true while a change on screen would interrupt, check(S): throws if S can't be used,
  * take(S, save): show S and save it, changed(): the status is different } */
 export async function start(a) {
-  app = a; doc = null; state = problem = shown = ''; looked = failed = 0; wanted = true; got.clear();
+  app = a; doc = null; state = problem = shown = ''; looked = failed = fails = 0; if (!navigator.onLine) state = 'offline'; wanted = true; got.clear();
   if (!sync()) return say();
   let saved = null;
   try { saved = await store.loadSync(); } catch (e) { console.warn('Sync notes', e); }
@@ -147,10 +149,11 @@ async function run() {
 /** Everything a sync does, once. Errors end up in the status. */
 export async function now() {
   if (!isOn() || drive.isBusy()) return;
-  state = 'syncing'; wanted = false; say();
-  try { await drive.forSync.job(run); problem = ''; failed = 0; looked = Date.now(); if (state === 'syncing') state = ''; } catch (e) {
+  if (state !== 'offline') state = 'syncing'; // still offline until it gets through
+  wanted = false; say();
+  try { await drive.forSync.job(run); problem = ''; failed = fails = 0; looked = Date.now(); if (['syncing', 'offline'].includes(state)) state = ''; } catch (e) {
     state = e.reason === 'offline' ? 'offline' : '';
-    if (!e.quiet) { failed = Date.now(); console.warn('Sync', e); if (doc) problem = ['offline', 'signed-out'].includes(e.reason) ? '' : e instanceof GoogleError || /window/.test(e.message) ? e.message : `Syncing had a problem: ${e.message}`; }
+    if (!e.quiet) { failed = Date.now(); fails++; console.warn('Sync', e); if (doc) problem = ['offline', 'signed-out'].includes(e.reason) ? '' : e instanceof GoogleError || /window/.test(e.message) ? e.message : `Syncing had a problem: ${e.message}`; }
   }
   say();
 }
@@ -158,14 +161,19 @@ export async function now() {
 export async function tick(idle) {
   if (!isOn()) return;
   say();
-  if (document.hidden || !navigator.onLine || !app.state() || drive.isBusy()) return;
+  // Not whether the browser says it is online: an iPhone app can go on saying no after the connection is back. So it tries.
+  if (document.hidden || !app.state() || drive.isBusy()) return;
   if (!drive.forSync.hasPass()) return drive.renew(idle);
-  if (failed && Date.now() - failed < RETRY && !wanted) return;
+  if (failed && Date.now() - failed < retry() && !wanted) return;
   const changed = Math.abs(Date.now() - (Date.parse(app.state().settings.changed) || 0)) > SETTLE && pending() && state !== 'update' && state !== 'passphrase';
   if (wanted || changed || (state === 'held' && !app.held()) || Date.now() - looked > LOOK) await now();
 }
 /** Look now, for example when the app is opened again. */
-export const look = () => { if (isOn()) { wanted = true; got.clear(); } };
+export const look = () => { if (isOn()) { wanted = true; fails = 0; } };
+/** The browser says the connection has gone. */
+export const offline = () => { if (isOn() && state !== 'update' && state !== 'passphrase') { state = 'offline'; say(); } };
+/** The app is going into the background, so send what is waiting now if there is time. */
+export const leave = () => { if (isOn() && app.state() && drive.forSync.hasPass() && state === '' && pending()) now(); };
 
 // ---------------------------------------------------------------- turning it on
 /** What is in Drive already: null, or { label, at, isNewer }. */
