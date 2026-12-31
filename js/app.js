@@ -20,7 +20,7 @@ import { startUpdates, switchBeforeStart } from './update.js';
 import * as drive from './drive.js';
 import * as sync from './sync.js';
 
-export const VERSION = '0.19.2';
+export const VERSION = '0.19.3';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
