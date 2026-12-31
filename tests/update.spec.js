@@ -6,8 +6,9 @@ import { VERSION } from './version.mjs';
 const test = base.extend({
   serviceWorkers: 'allow',
   site: async ({}, use) => {
-    const site = { version: VERSION, stall: '' };
+    const site = { version: VERSION, stall: '', down: false };
     const server = createServer(async (req, res) => {
+      if (site.down) return req.socket.destroy(); // no connection
       if (site.stall && req.url.includes(site.stall)) return; // never answers
       const r = await fetch('http://127.0.0.1:8099' + req.url);
       let body = Buffer.from(await r.arrayBuffer());
@@ -81,7 +82,7 @@ test('a version that has already arrived opens straight away next time', async (
   await expect(shown(page)).toHaveText('v' + NEXT, { timeout: 8_000 });
 });
 
-test('tapping the version says when it is the newest, and when it can’t tell', async ({ page, site, context }) => {
+test('tapping the version says when it is the newest, and when it can’t tell', async ({ page, site }) => {
   await setUp(page); await ready(page); await page.reload();
   await shown(page).click();
   await expect(page.locator('#toast')).toContainText('You have the newest version');
@@ -90,9 +91,9 @@ test('tapping the version says when it is the newest, and when it can’t tell',
   await expect(page.locator('#toast')).toContainText('Could not check', { timeout: 15_000 });
 });
 
-test('it still opens offline', async ({ page, context }) => {
+test('it still opens offline', async ({ page, site }) => {
   await setUp(page); await ready(page); await page.reload();
-  await context.setOffline(true);
+  site.down = true;
   await page.reload();
   await expect(page.locator('#app:not(.hidden)')).toBeVisible();
   expect(await txns(page)).toEqual(THREE);
