@@ -711,7 +711,7 @@ body.demo .brand .mark { background: #e8590c; }
 .syncsign.wait { color: var(--accent); }
 .syncsign.bad { color: var(--bad); }
 @media (prefers-reduced-motion: reduce) { .syncsign.on .ic { animation: none; } }
-/* v0.19.4: on phones the version sits under the logo, so neither is squashed or covered by the Demo button.
+/* v0.19.5: on phones the version sits under the logo, so neither is squashed or covered by the Demo button.
    The version's tap area reaches up over the logo, to stay easy to hit. */
 @media (max-width: 480px) {
   .brand { flex-wrap: wrap; align-content: center; gap: 0 2px; }
