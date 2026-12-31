@@ -697,3 +697,7 @@ body.demo .brand .mark { background: #e8590c; }
 .q-row.wait b { color: var(--warn, #b45309); }
 .q-wait { border: 1px solid var(--warn, #b45309); border-radius: 12px; padding: 10px 12px; margin: 8px 0 12px; }
 .q-wait .sbtns { margin-top: 8px; align-items: center; }
+
+/* v0.18.0: backups in Google Drive */
+.dlist { display: grid; gap: 8px; max-height: 45vh; overflow: auto; margin: 10px 0; }
+.dlist button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; height: auto; padding: 10px 14px; text-align: left; }

@@ -32,11 +32,12 @@ test('masked samples for an AI chat hide names, numbers and amounts', async ({ p
   for (const a of r.amounts) expect(a).toMatch(/^\$[1-9]\d,\d{3}\.\d{2}$/);
 });
 
-test('the page still blocks connections to other sites', async ({ page }) => {
+test('the page can connect only to itself and Google Drive', async ({ page }) => {
   await page.goto('/index.html');
   const csp = await page.locator('meta[http-equiv=Content-Security-Policy]').getAttribute('content');
-  expect(csp).toContain('connect-src \'self\'');
-  expect(csp).not.toMatch(/https?:/);
+  expect(csp).toContain("connect-src 'self' https://www.googleapis.com;");
+  expect(csp.match(/https?:/g)).toHaveLength(1);
+  expect(csp).not.toContain('*');
 });
 
 test('the welcome screen shows the own-risk line, and Help credits other people’s work', async ({ page }) => {

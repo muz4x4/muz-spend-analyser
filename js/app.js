@@ -17,8 +17,9 @@ import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSam
 import { suggestPassphrase } from './words.js';
 import { device } from './device.js';
 import { startUpdates, switchBeforeStart } from './update.js';
+import * as drive from './drive.js';
 
-export const VERSION = '0.17.0';
+export const VERSION = '0.18.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -160,7 +161,7 @@ function saveFailed(e) {
 // A made-up household for showing the app to friends. Your own data stays encrypted on the device and
 // untouched in memory; nothing done in the demo is saved, and anything that would change or export data is off.
 let DEMO = false, REAL = null;
-const DEMO_BLOCK = new Set(['backup', 'restore', 'pick', 'import-config', 'export-config', 'import-labels', 'del-labels', 'erase', 'change-pass', 'bio-on', 'bio-off', 'lock-toggle', 'basic-config', 'su-file']);
+const DEMO_BLOCK = new Set(['backup', 'restore', 'pick', 'import-config', 'export-config', 'import-labels', 'del-labels', 'erase', 'change-pass', 'bio-on', 'bio-off', 'lock-toggle', 'basic-config', 'su-file', 'drive-connect', 'drive-backup', 'drive-restore', 'drive-signin', 'drive-off']);
 function demoUI(on) {
   document.body.classList.toggle('demo', on);
   $('#demobar').classList.toggle('hidden', !on);
@@ -195,26 +196,30 @@ const BK = () => (S.settings.bk ||= { n: 0, big: 0 });
 function noteWork(n = 1, big = false) { if (DEMO || !S) return; const b = BK(); b.n += n; if (big) b.big++; }
 function backupDue() {
   if (DEMO || !S?.txns.length) return false;
+  if (drive.isOn()) return !drive.isBackedUp() && !drive.needsUser() && Date.now() - (drive.status().at || Date.now()) > 3 * 864e5;
   const b = BK(), now = Date.now();
   const old = S.settings.lastBackup && now - Date.parse(S.settings.lastBackup) > 30 * 864e5;
   const want = b.big > 0 || b.n >= 25 || (old && b.n > 0);
   const snoozed = b.until && now < Date.parse(b.until) && b.n - (b.sn || 0) < 25 && b.big === (b.sb || 0);
   return want && !snoozed;
 }
+const backupAct = () => (drive.isOn() ? 'drive-backup' : 'backup');
 function backupCard() {
+  if (!DEMO && S?.txns.length && drive.needsUser() && !drive.status().snoozed) return `<div class="card bkcard"><div class="bkhead">${icon('lock')}<div><b>Sign in to Google to keep backing up</b><div class="small">${esc(drive.status().problem || 'Google’s sign-in has run out.')} Your latest changes are saved on this device, but not in Google Drive yet.</div></div></div>
+    <div class="sbtns"><button class="primary sm" data-act="drive-signin">Sign in to Google</button><button class="iconbtn" data-act="drive-later">Later</button></div></div>`;
   if (!backupDue()) return '';
-  const last = S.settings.lastBackup;
-  return `<div class="card bkcard"><div class="bkhead">${icon('lock')}<div><b>Time for a backup</b><div class="small">You've done a lot since ${last ? `your last backup (${localDate(last)})` : 'you started, and there\'s no backup yet'}. Your data lives only on this device, so a backup is your safety copy if it's lost, replaced or reset.</div></div></div>
-    <div class="sbtns"><button class="primary sm" data-act="backup">Back up now</button><button class="iconbtn" data-act="bk-later">Later</button><button class="linkbtn small" data-act="bk-why">Why?</button><button class="linkbtn small" data-act="help-open" data-h="backup">More help</button></div></div>`;
+  const last = drive.isOn() ? drive.status().at : S.settings.lastBackup;
+  return `<div class="card bkcard"><div class="bkhead">${icon('lock')}<div><b>Time for a backup</b><div class="small">You've done a lot since ${last ? `your last backup (${localDate(last)})` : 'you started, and there\'s no backup yet'}. A backup is your safety copy if this device is lost, replaced or reset.</div></div></div>
+    <div class="sbtns"><button class="primary sm" data-act="${backupAct()}">Back up now</button><button class="iconbtn" data-act="bk-later">Later</button><button class="linkbtn small" data-act="bk-why">Why?</button><button class="linkbtn small" data-act="help-open" data-h="backup">More help</button></div></div>`;
 }
 function backupWhy() {
   return `<h3>Why back up?</h3>
-    <p><b>Your data lives only on this device.</b> There's no cloud copy and no account. If this phone or iPad is lost, replaced or reset, or Safari clears its storage, a backup is the only way to get your categories, choices, notes and budget back.</p>
+    <p><b>Your data lives only on this device.</b> Unless you connect Google Drive, there's no cloud copy. If this phone or iPad is lost, replaced or reset, or Safari clears its storage, a backup is the only way to get your categories, choices, notes and budget back.</p>
     <p><b>How it works.</b> A backup is one file, encrypted with a passphrase: your app passphrase (recommended, so there's only one to remember) or a different one just for that backup. Save it to the Files app: iCloud Drive keeps it safe if the device is lost. Without the passphrase nobody can open it, including the developer.</p>
-    <p><b>Nothing leaves your device</b> unless you move the file yourself. The app never uploads it.</p>
+    <p><b>Backing up by itself.</b> Connect Google Drive in Settings → Data, and the app keeps encrypted backups in your own Drive. If you don't, nothing leaves your device unless you move the file yourself.</p>
     <p><b>Restoring.</b> Settings → Data → <b>Restore from backup</b>, pick the file, enter its passphrase. Everything comes back. Two settings belong to the device, so you switch them on again: Face ID unlock, and opening without the passphrase.</p>
     <p><b>Moving to another device</b> (phone to iPad, or a new phone): back up on one, open the app on the other, then restore the file there (via iCloud Drive or AirDrop). A restore <b>replaces</b> what's on that device: it's a copy, not a sync.</p>
-    <div class="btns"><button class="iconbtn" data-act="help-open" data-h="backup">More help</button><button class="primary" data-act="backup">Back up now</button></div>`;
+    <div class="btns"><button class="iconbtn" data-act="help-open" data-h="backup">More help</button><button class="primary" data-act="${backupAct()}">Back up now</button></div>`;
 }
 function exitDemo() {
   if (!DEMO) return;
@@ -386,7 +391,7 @@ function welcome() {
     <div class="welcome">
       <p><b>Welcome.</b> This app reads your bank statements (PDF or CSV) and shows where your money goes: categories, budget, trips and more.</p>
       <ul>
-        <li>${icon('lock')}<span>Everything stays on this device, encrypted. Nothing is sent anywhere.</span></li>
+        <li>${icon('lock')}<span>Everything stays on this device, encrypted, unless you choose to back it up.</span></li>
         <li>${icon('spark')}<span>Setting up takes about 15 minutes, one step at a time. You can stop and come back.</span></li>
         <li>${icon('review')}<span>Optional: use <b>your own AI chat</b> (e.g. free Google Gemini) to sort payees faster. You talk to it directly; only its category suggestions come back into the app.</span></li>
       </ul>
@@ -489,7 +494,76 @@ async function enterApp() {
     toast('The app now opens without a passphrase on this device; your device lock protects it. Change this in Settings → Security.', 8000);
   }
   updateLockUI();
+  await openDrive();
 }
+// ---------------------------------------------------------------- Google Drive backup (v0.18.0)
+async function openDrive() {
+  const next = await drive.start({
+    state: () => (DEMO || !S ? null : strip(S)), held: updateHeld, leaving: rememberPlace,
+    locks: () => !lockOff,
+    changed: () => {
+      if (!S || DEMO) return;
+      const row = $('#driverow');
+      if (row) row.outerHTML = driveRow();
+      else if (view === 'overview' && !document.querySelector('.sheet:not(.hidden)')) render();
+    },
+  });
+  if (drive.status().problem) toast(esc(drive.status().problem), 7000);
+  else if (!next && drive.status().unfinished) toast('The last Google Drive backup was interrupted. The app makes it again by itself.', 6000);
+  if (drive.needsUser() && view === 'overview') render();
+  if (next === 'connected') {
+    let found;
+    try { found = await drive.backups(); } catch (e) { return toast(esc(e.message), 8000); }
+    if (found.length) return driveList(found, true);
+  }
+  if (next === 'connected' || next === 'backup') return driveBackup();
+  if (next === 'restore') return driveRestore();
+}
+const driveSignIn = async then => { rememberPlace(); try { await drive.signIn(then); } catch (e) { toast(esc(e.message), 6000); } };
+/** For something the user asked for. True if it went well. */
+async function driveJob(text, work, then) {
+  if (drive.status().needsSignIn) { driveSignIn(then); return null; }
+  const say = t => toast(`<span class="spinner"></span>${esc(t)}… Don’t leave the app.`, 0);
+  say(text);
+  try { const r = await work(say); hideToast(); return r ?? true; } catch (e) {
+    if (['signed-out', 'account'].includes(e.reason)) { hideToast(); openSheet(`<h3>Sign in to Google</h3><p>${esc(e.message)}</p><div class="btns"><button class="iconbtn" data-act="close-sheet">Later</button><button class="primary" data-act="drive-signin" data-then="${then}">Sign in to Google</button></div>`); } else toast(esc(e.message), 8000);
+    return null;
+  }
+}
+async function driveBackup() {
+  if (!S.txns.length) return toast('There’s nothing to back up yet. Load a statement first.', 5000);
+  if (await driveJob('Backing up to Google Drive', say => drive.backUp(false, say), 'backup')) toast('Backed up to Google Drive.', 4000);
+}
+let DLIST = [];
+async function driveRestore() {
+  const found = await driveJob('Looking in Google Drive', drive.backups, 'restore');
+  if (found) driveList(found);
+}
+function driveList(found, isNew = false) {
+  DLIST = found;
+  openSheet(`<h3>${isNew ? 'Connected. Your Drive already has backups' : 'Backups in Google Drive'}</h3>
+    <p class="small">${found.length ? `${isNew ? 'To bring your data to this device, pick one. Otherwise, back up this device: the others stay.' : 'Pick one to restore. You see its date and size of data before anything is replaced.'}` : 'There are none yet.'}</p>
+    <div class="dlist">${found.map((f, i) => `<button class="iconbtn" data-act="drive-pick" data-i="${i}"><b>${moment(f.at)}</b><span class="small muted">${esc(f.label || 'Unknown device')}${f.here ? ' · this device' : ''} · ${Math.max(1, Math.round(f.size / 1024)).toLocaleString('en-AU')} KB</span></button>`).join('')}</div>
+    <div class="btns"><button class="iconbtn" data-act="close-sheet">Close</button>${isNew && S.txns.length ? '<button class="primary" data-act="drive-backup">Back up this device</button>' : ''}</div>`);
+}
+async function driveConnect() {
+  const pass = await provePassphrase({ title: 'Back up to Google Drive', ok: 'Continue to Google', wrong: 'Nothing has been connected.', text: `The app will keep encrypted backups in <b>your own</b> Google Drive, by itself after you make changes: the newest 7 from this device.</p>
+    <p class="small">They're locked with your app passphrase before they leave. Google can't read them, but it can see that they exist, their size and when they were made. The app can't see anything else in your Drive.</p>
+    <p class="small"><b>You need your passphrase to open them.</b> Nobody can recover it.` });
+  if (!pass) return;
+  rememberPlace();
+  toast('<span class="spinner"></span>Opening Google…', 0);
+  try { await drive.connect(pass); } catch (e) { toast(esc(e.message), 6000); render(); }
+}
+function driveRow() {
+  const d = drive.status();
+  if (!d.on) return `<div class="setrow" id="driverow"><div>Google Drive backup<div class="d">Off. Turn it on and the app keeps encrypted backups in your own Google Drive, by itself. <button class="linkbtn small" data-act="help-open" data-h="drive">How it works</button></div></div><button class="iconbtn" data-act="drive-connect">Connect</button></div>`;
+  const now = drive.isBusy() ? 'Backing up…' : d.problem ? `<b>${esc(d.problem)}</b>` : d.saved ? 'Everything is backed up.' : d.needsSignIn && drive.needsUser() ? '<b>Sign in to Google to back up your latest changes.</b>' : 'Your latest changes will be backed up shortly.';
+  return `<div class="setrow" id="driverow"><div>Google Drive backup<div class="d">${now} ${d.at ? `Last backup ${moment(d.at)}.` : 'No backup yet.'}${d.email && !share ? ` ${esc(d.email)}.` : ''} <button class="linkbtn small" data-act="help-open" data-h="drive">How it works</button></div>
+    <div class="sbtns">${d.needsSignIn ? '<button class="primary sm" data-act="drive-signin">Sign in to Google</button>' : '<button class="primary sm" data-act="drive-backup">Back up now</button>'}<button class="iconbtn" data-act="drive-restore">Restore</button><button class="iconbtn" data-act="drive-off">Disconnect</button></div></div></div>`;
+}
+setInterval(() => { if (S && !DEMO) drive.tick(Date.now() - lastActive); }, 5000);
+
 function updateLockUI() {
   $('#lockbtn').classList.toggle('hidden', lockOff);
 }
@@ -498,7 +572,7 @@ function lockNow() {
   if (DEMO) { DEMO = false; demoUI(false); if (REAL) S = REAL.S; REAL = null; }
   showGate.manual = true;
   S = null; A = null; CFG = null;
-  store.lock();
+  store.lock(); drive.stop();
   $('#view').innerHTML = '';
   setShare(false);
   showGate();
@@ -2924,13 +2998,14 @@ function vSettings() {
   ${formatsCard()}
   <div class="card"><h2>Data</h2>
     ${FEAT('accountant') ? '<div class="setrow"><div>Spreadsheet for your accountant<div class="d">Excel file for one account and financial year: every transaction with its category, and totals by category.</div></div><button class="iconbtn" data-act="xp-open">Create</button></div>' : ''}
-    <div class="setrow"><div>Export encrypted backup<div class="d">${S.settings.lastBackup ? `Last backup ${localDate(S.settings.lastBackup)}` : 'No backup yet'}. Includes everything: transactions, categories, choices, notes, budget. Encrypted with a passphrase; it never leaves the device unless you move it. <button class="linkbtn small" data-act="bk-why">Why back up?</button> · <button class="linkbtn small" data-act="help-open" data-h="backup">More help</button></div></div><button class="iconbtn" data-act="backup">Export</button></div>
+    <div class="setrow"><div>Export encrypted backup<div class="d">${S.settings.lastBackup ? `Last backup ${localDate(S.settings.lastBackup)}` : 'No backup yet'}. Includes everything: transactions, categories, choices, notes, budget. A file you save yourself, encrypted with a passphrase. <button class="linkbtn small" data-act="bk-why">Why back up?</button> · <button class="linkbtn small" data-act="help-open" data-h="backup">More help</button></div></div><button class="iconbtn" data-act="backup">Export</button></div>
+    ${driveRow()}
     <div class="setrow"><div>Restore from backup<div class="d">Replaces all data on this device with the backup (a copy, not a merge). Also how you move your data to another phone or iPad. Afterwards, switch Face ID and “open without passphrase” on again if you use them.</div></div><button class="iconbtn" data-act="restore">Import</button></div>
     <div class="setrow"><div>Storage<div class="d" id="storage">${plural(S.txns.length, 'transaction')} · ${plural(S.statements.length, 'statement')} · ${plural(Object.keys(S.overrides).length, 'payee choice')}</div></div></div>
     <div class="setrow"><div>Reset app<div class="d">Erases everything on this device (statements, categories, spreadsheet, choices, keys) so you can start again.</div></div><button class="iconbtn danger" data-act="erase">Reset</button></div>
   </div>
   <p class="muted small" style="text-align:center">Muz Spend Analyser v${VERSION} · data format ${SCHEMA}<br>Personal project · provided as-is · no warranty · not financial advice<br>
-  Runs entirely on this device; it makes no network requests apart from loading the app itself.</p>`;
+  Runs on this device. It uses the internet only to update itself and, if you connect it, to keep encrypted backups in your Google Drive.</p>`;
 }
 
 async function afterSettings() {
@@ -3063,14 +3138,14 @@ function ask({ title, label, type = 'password', confirm = false, note = '', valu
   });
 }
 /** Before the lock goes on, make sure the passphrase is known: without it, the data could never be opened again. */
-function provePassphrase() {
+function provePassphrase({ title = 'Type your passphrase first', text = 'Once this is off, the app opens only with your passphrase. <b>Nobody can recover it for you</b>, so check that you know it now.', ok: okLabel = 'Turn the lock on', wrong = 'The lock has not been turned on.' } = {}) {
   return new Promise(res => {
-    openSheet(`<h3>Type your passphrase first</h3>
-      <p class="small">Once this is off, the app opens only with your passphrase. <b>Nobody can recover it for you</b>, so check that you know it now.</p>
+    openSheet(`<h3>${title}</h3>
+      <p class="small">${text}</p>
       ${APP_USER}<input type="password" id="pv1" placeholder="Your app passphrase" autocomplete="current-password">
       <div class="err small" id="pverr" style="color:var(--bad)"></div>
       <p class="small muted">Not sure what it is? Tap Cancel, then <b>Change passphrase</b> to set a new one.</p>
-      <div class="btns"><button class="iconbtn" id="pv-cancel">Cancel</button><button class="primary" id="pv-ok">Turn the lock on</button></div>`);
+      <div class="btns"><button class="iconbtn" id="pv-cancel">Cancel</button><button class="primary" id="pv-ok">${okLabel}</button></div>`);
     const i = $('#pv1'); i.focus();
     const done = v => { closeSheet(); res(v); };
     $('#pv-cancel').onclick = () => done(false);
@@ -3080,12 +3155,12 @@ function provePassphrase() {
       const raw = i.value, v = raw.trim();
       if (!v) { $('#pverr').textContent = 'Type your passphrase first.'; return; }
       busy = true; $('#pv-ok').disabled = true;
-      const good = await store.checkPassphrase(raw) || (raw !== v && await store.checkPassphrase(v));
+      const good = (await store.checkPassphrase(raw)) ? raw : (raw !== v && await store.checkPassphrase(v)) ? v : '';
       busy = false;
       if (!$('#pv-ok')) return; // closed while checking
       $('#pv-ok').disabled = false;
-      if (good) return done(true);
-      $('#pverr').textContent = 'That isn\'t your app passphrase. The lock has not been turned on.';
+      if (good) return done(good);
+      $('#pverr').textContent = `That isn't your app passphrase. ${wrong}`;
     };
     $('#pv-ok').onclick = ok;
     $('#sheet-card').onkeydown = e => { if (e.key === 'Enter') ok(); };
@@ -3929,7 +4004,7 @@ document.addEventListener('click', async e => {
       case 'bio-off': await store.disableBio(); toast('Face ID / Touch ID unlock is off.'); render(); return;
       case 'change-pass': {
         const p = await ask({ title: 'New app passphrase', label: 'New passphrase (8+ characters)', confirm: true, ac: 'new-password', user: true, note: 'Write it down. Your <b>older backups still need the passphrase they were made with</b>, so make a fresh backup with the new one afterwards.' });
-        if (p) { await store.changePassphrase(p); toast('Passphrase changed. Make a fresh backup now, so a backup opens with the new one.', 8000); }
+        if (p) { await store.changePassphrase(p); await drive.passphraseChanged(p); toast(`Passphrase changed. ${drive.isOn() ? 'Google Drive backups use the new one from now on.' : 'Make a fresh backup now, so a backup opens with the new one.'}`, 8000); if (drive.isOn()) await persist(); }
         return;
       }
       case 'xp-open': openSheet(xpSheet()); return;
@@ -3960,6 +4035,18 @@ document.addEventListener('click', async e => {
         return;
       }
       case 'restore': $('#backup-file').click(); return;
+      case 'drive-connect': await driveConnect(); return;
+      case 'drive-backup': closeSheet(); await driveBackup(); return;
+      case 'drive-restore': await driveRestore(); return;
+      case 'drive-pick': {
+        const f = DLIST[+el.dataset.i]; closeSheet();
+        const text = await driveJob('Getting the backup', () => drive.read(f), 'restore');
+        if (text) await restoreBackup(text);
+        return;
+      }
+      case 'drive-signin': closeSheet(); await driveSignIn(el.dataset.then || 'backup'); return;
+      case 'drive-later': await drive.later(); render(); return;
+      case 'drive-off': if (await confirmBox('Disconnect Google Drive?', 'The app stops backing up to Google Drive from this device. Backups already there stay, in the folder “Muz Spend Analyser”. Your data on this device stays too.', 'Disconnect')) { await drive.disconnect(); render(); toast('Disconnected. The backups are still in your Drive.', 5000); } return;
       case 'bk-later': { const b = BK(); b.until = new Date(Date.now() + 7 * 864e5).toISOString(); b.sn = b.n; b.sb = b.big; await persist(); render(); toast('OK, a reminder again in a week, or after more changes.'); return; }
       case 'bk-why': openSheet(backupWhy()); return;
       case 'erase': {
@@ -4010,18 +4097,22 @@ document.addEventListener('change', async e => {
   if (e.target.id === 'backup-file') {
     const file = e.target.files[0]; e.target.value = '';
     if (!file) return;
+    await restoreBackup(await file.text());
+  }
+});
+/** Asks for the passphrase, says what is in the backup, then replaces everything or nothing. */
+async function restoreBackup(text) {
     const p = await ask({ title: 'Restore backup', label: 'Passphrase used for this backup', ac: 'current-password', user: true, note: 'Type the passphrase this backup was made with: usually your app passphrase. Your device may offer to fill it in.' });
     if (!p) return;
     try {
-      const { created, data } = await store.importBackup(await file.text(), p);
+      const { created, data } = await store.importBackup(text, p);
       const next = migrate(data); delete next._migrated; next.appVersion = VERSION;
       const changed = S.txns.length && S.settings.changed > created ? `<b>This device has newer changes, made ${moment(S.settings.changed)}. They will be lost.</b> Cancel and back up first if you want to keep them.</p><p>` : '';
       if (!(await confirmBox('Replace data?', `${changed}This backup was made ${moment(created)}. It has ${data.txns?.length || 0} transactions and ${data.statements?.length || 0} statements. This replaces everything currently on this device (it doesn't merge). Afterwards, switch Face ID and “open without passphrase” on again in Settings if you use them.`, 'Replace'))) return;
       try { await store.save(strip(next)); } catch (e) { if (e.elsewhere) return saveFailed(e); console.error(e); throw new Error('The backup could not be saved on this device. Your current data has not been changed.'); }
       S = next; loadConfig(); refresh(); toast('Backup restored.');
     } catch (err) { toast(esc(err.message), 5000); }
-  }
-});
+}
 let searchTimer = null, aiTimer = null;
 document.addEventListener('input', e => {
   if (e.target.dataset?.lq) { LQ[e.target.dataset.lq] = e.target.value; lqApply(e.target.dataset.lq); return; }
@@ -4068,13 +4159,15 @@ let picking = 0; // when a file picker was opened: choosing a file can take a wh
 document.addEventListener('click', e => { if (e.target.type === 'file') picking = Date.now(); }, true);
 for (const ev of ['change', 'cancel', 'pointerdown']) document.addEventListener(ev, () => { picking = 0; }, true);
 const TYPED = 'input:not([type]), input[type=text], input[type=password], input[type=number], input[type=date], textarea';
+const typing = () => [...document.querySelectorAll(TYPED)].some(i => i.value !== i.defaultValue && i.checkVisibility?.() !== false);
 function updateHeld() {
+  if (drive.isBusy()) return 'the backup has finished';
   if (saving || document.querySelector('#toast:not(.hidden) .spinner, #view .spinner, #sheet .spinner')) return 'the app has finished what it is doing';
   if (picking && Date.now() - picking < 5 * 60e3) return 'you have chosen a file';
   if (NEW_PASS || $('#p-written') || (S && !DEMO && view === 'setup')) return 'you have finished or left setup';
   if (DEMO) return 'you exit the demo';
   if (document.querySelector('.sheet:not(.hidden)')) return 'you close the open window';
-  if ([...document.querySelectorAll(TYPED)].some(i => i.value !== i.defaultValue && i.checkVisibility?.() !== false)) return 'you have saved or cleared what you typed';
+  if (typing()) return 'you have saved or cleared what you typed';
   if (!S) return '';
   if (pendingAi().length) return 'the statements waiting to be set up are done or skipped';
   if (SEL.on || RSEL.size || TSEL.size || ALW.size) return 'you have finished with the items you ticked or edited';
@@ -4117,7 +4210,7 @@ async function askUpdate() {
     ${held && held !== 'the app locks' ? '<p><b>Anything you haven’t saved is lost,</b> such as typing, ticks or statements still waiting to be set up.</p>' : ''}
     ${S && !DEMO && !lockOff ? '<p>You’ll need to unlock the app again.</p>' : ''}
     ${backupDue() ? '<p>You have changes that aren’t backed up. A backup first is a good idea.</p>' : ''}
-    <div class="btns"><button class="iconbtn" data-act="close-sheet">Later</button>${backupDue() ? '<button class="iconbtn" data-act="backup">Back up first</button>' : ''}<button class="primary" data-act="apply-update">Update now</button></div>`);
+    <div class="btns"><button class="iconbtn" data-act="close-sheet">Later</button>${backupDue() ? `<button class="iconbtn" data-act="${backupAct()}">Back up first</button>` : ''}<button class="primary" data-act="apply-update">Update now</button></div>`);
 }
 async function applyUpdate() {
   if (saving) return toast('Still saving. Try again in a moment.');
@@ -4132,7 +4225,8 @@ addEventListener('unhandledrejection', e => e.reason?.shown || toast('Unexpected
 // ---------------------------------------------------------------- boot
 document.querySelectorAll('.ver').forEach(el => (el.textContent = 'v' + VERSION));
 document.querySelectorAll('[data-icon]').forEach(el => (el.innerHTML = icon(el.dataset.icon)));
-switchBeforeStart().then(leaving => {
+// Google's answer works only once, so a page that brings one never reloads first.
+(drive.cameFromGoogle ? Promise.resolve(false) : switchBeforeStart()).then(leaving => {
   if (leaving) return;
   updates = startUpdates({ version: VERSION, holding: updateHeld, show: showUpdate, leaving: rememberPlace });
   return showGate();
