@@ -20,7 +20,7 @@ import { startUpdates, switchBeforeStart } from './update.js';
 import * as drive from './drive.js';
 import * as sync from './sync.js';
 
-export const VERSION = '0.19.1';
+export const VERSION = '0.19.2';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -366,6 +366,7 @@ function devTips(kind, intro = '') {
 }
 
 // ---------------------------------------------------------------- gate
+let unlocking = false;
 async function showGate() {
   $('#app').classList.add('hidden');
   $('#gate').classList.remove('hidden');
@@ -380,6 +381,12 @@ async function showGate() {
     if (await store.unlockWithDevice()) { lockOff = true; return enterApp(); }
   }
   showGate.manual = false;
+  // Before there is anything to tap or type, so unlocking and renewing can't get in each other's way.
+  const pass = await drive.lockedRenewal();
+  if (pass) {
+    body.innerHTML = '<p class="muted"><span class="spinner"></span>Renewing Google’s sign-in…</p>';
+    if (await drive.renewLocked(pass)) await new Promise(r => setTimeout(r, 10e3)); // the page is leaving. If it can't, carry on.
+  }
   body.innerHTML = `
     ${APP_USER}<input type="password" id="p1" placeholder="Passphrase" autocomplete="current-password">
     <button class="primary" data-act="unlock">Unlock</button>
@@ -387,7 +394,6 @@ async function showGate() {
     <div class="err" id="gerr"></div>
     <p class="small"><button class="linkbtn" data-act="forgot">Forgot passphrase?</button> · <button class="linkbtn" data-act="gate-help">Help</button></p>`;
   if (!meta.bio) $('#p1').focus();
-  if (S === null) renewAtLock();
 }
 
 // New on this device: a welcome screen, then the passphrase, then a check that it's written down.
@@ -575,7 +581,7 @@ const SYNC_WORDS = {
   synced: 'Synced.', syncing: 'Syncing…', waiting: 'Changes are waiting to sync.', offline: 'Offline. Changes sync once you’re online.', 'sign-in': 'Sign in to Google to keep syncing.',
   update: 'Another device has a newer version of the app. Update this one to keep syncing.', passphrase: 'The passphrase was changed on another device. Type the new one to keep syncing.',
 };
-const syncWords = s => (s.is === 'problem' ? s.problem : SYNC_WORDS[s.is]);
+const syncWords = s => (s.is === 'problem' ? s.problem : s.is === 'sign-in' && drive.status().refused ? 'Sign in to Google to keep syncing. The app couldn’t renew it by itself.' : SYNC_WORDS[s.is]);
 function showSync() {
   const s = sync.status(), el = $('#syncsign');
   el.classList.toggle('hidden', s.is === 'off');
@@ -662,10 +668,10 @@ setInterval(async () => {
 document.addEventListener('visibilitychange', () => { if (document.hidden) sync.leave(); else { sync.look(); renewAtLock(); } });
 addEventListener('online', () => sync.look());
 addEventListener('offline', () => sync.offline());
-/** Renews Google's sign-in while the app is locked, unless the user has started to unlock it. */
-function renewAtLock() {
-  const since = Date.now();
-  if (!S && $('#gate-body [data-act=unlock]')) drive.renewLocked(() => !S && lastActive < since && !typing());
+/** Coming back to the lock screen: it is shown again, which renews Google's sign-in first if that is due. */
+async function renewAtLock() {
+  const waiting = () => !S && !unlocking && $('#gate-body [data-act=unlock]') && !$('#p1').value;
+  if (waiting() && await drive.lockedRenewal() && waiting()) { showGate.manual = true; showGate(); }
 }
 
 function updateLockUI() {
@@ -3602,7 +3608,8 @@ document.addEventListener('click', async e => {
         return;
       }
       case 'unlock-bio':
-        try { if (await store.unlockWithBio()) return enterApp(); } catch (err) { console.error(err); }
+        unlocking = true;
+        try { if (await store.unlockWithBio()) return enterApp(); } catch (err) { console.error(err); } finally { unlocking = false; }
         $('#gerr').textContent = 'Face ID / Touch ID did not unlock. Use your passphrase.';
         return;
       case 'load-again': location.reload(); return;
@@ -4340,11 +4347,8 @@ addEventListener('unhandledrejection', e => e.reason?.shown || toast('Unexpected
 document.querySelectorAll('.ver').forEach(el => (el.textContent = 'v' + VERSION));
 document.querySelectorAll('[data-icon]').forEach(el => (el.innerHTML = icon(el.dataset.icon)));
 // Google's answer works only once, so a page that brings one never reloads first.
-(drive.cameFromGoogle ? Promise.resolve(false) : switchBeforeStart()).then(async leaving => {
+(drive.cameFromGoogle ? Promise.resolve(false) : switchBeforeStart()).then(leaving => {
   if (leaving) return;
-  // Before the lock screen shows, so it never goes away under a passphrase being typed.
-  const meta = await store.getMeta().catch(() => null);
-  if (meta && !meta.dev && await drive.renewLocked()) return;
   updates = startUpdates({ version: VERSION, holding: updateHeld, show: showUpdate, leaving: rememberPlace });
   return showGate();
 });

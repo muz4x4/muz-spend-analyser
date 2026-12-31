@@ -257,9 +257,45 @@ test('a renewal tried with no connection is tried again soon, without asking', a
   await expect.poll(() => status(page), { timeout: 20_000 }).toBe('synced');
 });
 
+const lockOn = page => page.evaluate(async () => { const { _test } = await import('/js/app.js'); await (await import('/js/store.js')).disableDevice(); _test.state().settings.lockChoice = 'on'; await _test.persist(); });
+const passTime = (page, t) => page.evaluate(async t => (await import('/js/store.js')).savePassTime(t), t);
+const unlock = async page => { await page.locator('#p1').fill(PASS); await page.locator('[data-act=unlock]').click(); await expect(page.locator('#app')).toBeVisible(); };
+
+test('unlocking straight away doesn’t stop the sign-in being renewed', async ({ page }) => {
+  const g = await first(page);
+  await lockOn(page); await page.reload(); await unlock(page);
+  await runOut(page);
+  // A phone's connection takes a moment after it wakes.
+  await page.route('**/generate_204', async r => { await new Promise(f => setTimeout(f, 700)); await r.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } }).catch(() => {}); });
+  await page.locator('#lockbtn').click();
+  await page.waitForTimeout(250); await page.mouse.click(5, 5); // the user is already tapping
+  await expect.poll(() => g.log.at(-1), { timeout: 8_000 }).toBe('silent');
+  await unlock(page);
+  await expect.poll(() => status(page), { timeout: 20_000 }).toBe('synced');
+});
+
+test('a sign-in with little time left is renewed at the lock screen, and a fresh one isn’t', async ({ page }) => {
+  const g = await first(page); await lockOn(page);
+  await passTime(page, { until: Date.now() + 40 * 60e3, tried: 0 });
+  await page.reload(); await expect(page.locator('#p1')).toBeVisible(); await page.waitForTimeout(1000);
+  expect(g.log).toEqual(['asked']);
+  await passTime(page, { until: Date.now() + 20 * 60e3, tried: 0 });
+  await page.reload();
+  await expect.poll(() => g.log.at(-1), { timeout: 8_000 }).toBe('silent');
+  await unlock(page);
+});
+
+test('with no connection the lock screen still comes up', async ({ page }) => {
+  await first(page); await lockOn(page); await runOut(page);
+  await page.route('https://www.googleapis.com/**', () => {}); // never answers
+  await page.reload();
+  await expect(page.locator('#p1')).toBeVisible({ timeout: 6_000 });
+  await unlock(page);
+});
+
 test('with the passphrase lock on, the sign-in is renewed at the lock screen', async ({ page }) => {
   const g = await first(page);
-  await page.evaluate(async () => { const { _test } = await import('/js/app.js'); await (await import('/js/store.js')).disableDevice(); _test.state().settings.lockChoice = 'on'; await _test.persist(); });
+  await lockOn(page);
   expect(await page.evaluate(async () => Object.keys(await (await import('/js/store.js')).loadPassTime()).sort())).toEqual(['tried', 'until']); // readable while locked, so only times
   await runOut(page);
   await page.reload();
@@ -276,4 +312,5 @@ test('with the passphrase lock on, the sign-in is renewed at the lock screen', a
   await expect(page.locator('#p1')).toBeVisible();
   await page.locator('#p1').fill(PASS); await page.locator('[data-act=unlock]').click();
   await expect.poll(() => status(page), { timeout: 20_000 }).toBe('sign-in');
+  await settings(page); await expect(page.locator('#syncrow')).toContainText('couldn’t renew it by itself');
 });

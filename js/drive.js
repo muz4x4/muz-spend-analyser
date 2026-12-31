@@ -11,6 +11,7 @@ const LOCKED = 'locked';
 const RENEW_GAP = 10 * 60e3;  // so a sign-in that doesn't work can't go round and round
 
 let D = null;                 // this device's record, only while unlocked
+let refused = false;          // Google wouldn't renew the sign-in at the lock screen
 let answer = takeAnswer();    // read straight away, so the pass never stays in the address
 let checked = '';             // the pass already known to be for the right account
 let busy = '', problem = '', app = null;
@@ -22,19 +23,19 @@ export const isBackingUp = () => busy === 'user';
 const token = () => (D?.token && Date.now() < D.expiresAt - MARGIN ? D.token : '');
 const change = () => app.state()?.settings.changed || 'start';
 export const isBackedUp = () => isOn() && !D.unfinished && D.saved === change();
-export const status = () => ({ on: isOn(), email: D?.email || '', at: D?.at || null, problem, needsSignIn: isOn() && !token(), saved: isBackedUp(), unfinished: !!D?.unfinished, snoozed: Date.now() < (D?.later || 0) });
+export const status = () => ({ on: isOn(), email: D?.email || '', at: D?.at || null, problem, needsSignIn: isOn() && !token(), refused: refused && !token(), saved: isBackedUp(), unfinished: !!D?.unfinished, snoozed: Date.now() < (D?.later || 0) });
 const keep = async patch => { if (!D) throw new Error('The app locked before Google Drive had finished.'); D = { ...D, ...patch }; await store.saveDrive(D); };
 
 /** app: { state(): the data to back up or null, held(): what leaving would interrupt, locks(): true if opening again
  * needs the passphrase, leaving(): about to go to Google, changed(): something here changed } */
 export async function start(a) {
-  app = a; problem = ''; checked = '';
+  app = a; problem = ''; checked = ''; refused = false;
   D = await store.loadDrive() || { device: crypto.randomUUID() };
   const got = answer; answer = null;
   if (isOn() && D.expiresAt && !(await store.loadPassTime())) await store.savePassTime({ until: D.expiresAt, tried: 0 }); // connected before 0.19.1
   if (!got || !isOn()) return '';
   if (got.token) { await keep({ token: got.token, expiresAt: got.expiresAt, mustAsk: false }); await store.savePassTime({ until: got.expiresAt, tried: 0 }); }
-  else if (got.then === LOCKED) return ''; // tried without the account's name, so it says little. The app tries again or asks.
+  else if (got.then === LOCKED) { refused = true; return ''; } // tried without the account's name, so not the last word
   else { await keep({ token: '', mustAsk: true }); if (got.reason !== 'signed-out') problem = new GoogleError(got.reason).message; }
   return got.token ? got.then : '';
 }
@@ -123,14 +124,17 @@ export async function renew(idle) {
 }
 let noNet = 0; // when Google last couldn't be reached
 const NET_GAP = 20e3;
-/** At the lock screen, where a trip to Google interrupts nothing. Once unlocked it would, as coming back needs the passphrase again.
- * still: false once the user has started to unlock. True if the page is leaving. */
-export async function renewLocked(still = () => true) {
+/** While the app is locked a trip to Google interrupts nothing. Once unlocked it would, as coming back needs the passphrase again.
+ * So the pass is renewed at the lock screen when it has under half an hour left. Gives its times if that is due, or null. */
+export async function lockedRenewal() {
   try {
     const t = await store.loadPassTime();
-    if (answer || !t || Date.now() < t.until - 10 * 60e3 || Date.now() - t.tried < RENEW_GAP) return false;
-    return await leaveForGoogle({ silent: true, then: LOCKED, wait: 2000, ready: async () => { await store.savePassTime({ ...t, tried: Date.now() }); return still(); } });
-  } catch { return false; }
+    return !answer && t && Date.now() > t.until - 30 * 60e3 && Date.now() - t.tried > RENEW_GAP ? t : null;
+  } catch { return null; }
+}
+/** True if the page is leaving for Google. */
+export async function renewLocked(t) {
+  try { return await leaveForGoogle({ silent: true, then: LOCKED, wait: 2000, ready: async () => { await store.savePassTime({ ...t, tried: Date.now() }); return true; } }); } catch { return false; }
 }
 /** Only the user can sign in now. */
 const cantRenew = () => isOn() && !busy && !token() && (D.mustAsk || !D.email || Date.now() - (D.renewed || 0) < RENEW_GAP || app.locks());
