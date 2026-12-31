@@ -16,8 +16,9 @@ import { pdfFacts, pdfKind, csvFacts, csvLooksLikeTransactions, STATUS, bankHint
 import { extractJson, validateFormat, parseWithFormat, csvLayoutOf, maskedPdfSample, maskedCsvSample, aiRequest as fmtRequest, formatSummary } from './formats.js';
 import { suggestPassphrase } from './words.js';
 import { device } from './device.js';
+import { startUpdates, switchBeforeStart } from './update.js';
 
-export const VERSION = '0.16.2';
+export const VERSION = '0.17.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -140,10 +141,12 @@ function migrate(s) {
   s.schema = SCHEMA;
   return s;
 }
+let saving = 0;
 async function persist(changed = true) {
   if (DEMO || !S) return; // the demo is never saved
   if (changed) S.settings.changed = new Date().toISOString();
-  try { await store.save(strip(S)); } catch (e) { saveFailed(e); throw e; }
+  saving++;
+  try { await store.save(strip(S)); } catch (e) { saveFailed(e); throw e; } finally { saving--; }
 }
 function saveFailed(e) {
   console.error('Save', e);
@@ -472,6 +475,7 @@ async function enterApp() {
   } else if (!S.config || !S.txns.length) view = S.config ? 'statements' : 'overview';
   setShare(false);
   refresh();
+  returnToPlace();
   touch();
   if (migrated) toast(`Updated to v${VERSION}. The old categories were removed; your statements were kept. Import your categories file to continue, or reset the app in Settings to start fresh.`, 9000);
   else if (upgraded) toast(`Updated to v${VERSION}. Your data was kept.`, 5000);
@@ -3964,7 +3968,8 @@ document.addEventListener('click', async e => {
         else if (typed) toast('Not reset: type RESET in capitals.');
         return;
       }
-      case 'apply-update': applyUpdate(); return;
+      case 'update-ask': await askUpdate(); return;
+      case 'apply-update': await applyUpdate(); return;
     }
   } catch (err) {
     if (err.shown) return;
@@ -4057,21 +4062,67 @@ document.addEventListener('pointermove', e => { const t = e.target.closest?.('[d
 document.addEventListener('pointerdown', e => { const t = e.target.closest?.('[data-tip]'); if (t) showTip(e.clientX, e.clientY, t.dataset.tip); else tip.style.opacity = 0; });
 
 // ---------------------------------------------------------------- service worker / updates
-let waitingWorker = null;
-let updateRequested = false;
-function applyUpdate() { updateRequested = true; if (waitingWorker) waitingWorker.postMessage('skipWaiting'); else location.reload(); }
-function offerUpdate(w) { waitingWorker = w; $('#update').classList.remove('hidden'); }
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker?.register('sw.js').then(reg => {
-    if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
-    reg.addEventListener('updatefound', () => {
-      const w = reg.installing;
-      w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(w); });
-    });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
-  }).catch(err => console.warn('Service worker not registered', err));
-  let reloading = false;
-  navigator.serviceWorker?.addEventListener('controllerchange', () => { if (updateRequested && !reloading) { reloading = true; location.reload(); } });
+// What a new version would interrupt if it took over now, in words that say how to let it through. '' means nothing.
+// List what holds unsaved work here. Any screen not listed is safe.
+let picking = 0; // when a file picker was opened: choosing a file can take a while without touching the app
+document.addEventListener('click', e => { if (e.target.type === 'file') picking = Date.now(); }, true);
+for (const ev of ['change', 'cancel', 'pointerdown']) document.addEventListener(ev, () => { picking = 0; }, true);
+const TYPED = 'input:not([type]), input[type=text], input[type=password], input[type=number], input[type=date], textarea';
+function updateHeld() {
+  if (saving || document.querySelector('#toast:not(.hidden) .spinner, #view .spinner, #sheet .spinner')) return 'the app has finished what it is doing';
+  if (picking && Date.now() - picking < 5 * 60e3) return 'you have chosen a file';
+  if (NEW_PASS || $('#p-written') || (S && !DEMO && view === 'setup')) return 'you have finished or left setup';
+  if (DEMO) return 'you exit the demo';
+  if (document.querySelector('.sheet:not(.hidden)')) return 'you close the open window';
+  if ([...document.querySelectorAll(TYPED)].some(i => i.value !== i.defaultValue && i.checkVisibility?.() !== false)) return 'you have saved or cleared what you typed';
+  if (!S) return '';
+  if (pendingAi().length) return 'the statements waiting to be set up are done or skipped';
+  if (SEL.on || RSEL.size || TSEL.size || ALW.size) return 'you have finished with the items you ticked or edited';
+  if (budgetTarget != null && budgetTarget !== S.budget?.target) return 'you have saved the budget';
+  if (share) return 'you turn Share mode off';
+  if (!lockOff) return 'the app locks';
+  return '';
+}
+function showUpdate({ stage, version, held, stuck }) {
+  document.querySelectorAll('.ver').forEach(el => el.classList.toggle('new', stage === 'ready'));
+  const html = stuck ? '<span>A new version can’t get through. Close the app fully (swipe it away) and open it again. Your data stays.</span>'
+    : stage === 'ready' && held ? `<span>Version ${esc(version || 'update')} is ready. It switches over once ${held}.</span> <button class="primary sm" data-act="update-ask">Update now</button>` : '';
+  const bar = $('#update');
+  if (bar.dataset.html !== html) { bar.dataset.html = html; bar.innerHTML = html; }
+  bar.classList.toggle('hidden', !html);
+}
+// So the app comes back on the same tab after switching.
+const PLACE = 'muz-spend:place', TABS = ['overview', 'review', 'tx', 'budget', 'trips', 'recurring', 'statements', 'settings', 'help'];
+function rememberPlace() { if (S && !DEMO) sessionStorage.setItem(PLACE, JSON.stringify([view, scrollY])); }
+function returnToPlace() {
+  const saved = sessionStorage.getItem(PLACE);
+  sessionStorage.removeItem(PLACE);
+  if (!saved || view !== 'overview') return;
+  const [v, y] = JSON.parse(saved);
+  if (TABS.includes(v)) { go(v); scrollTo(0, y); }
+}
+let updates = null;
+async function askUpdate() {
+  if (updates.state().stage !== 'ready') {
+    toast('<span class="spinner"></span>Checking for a new version…', 0);
+    const r = await updates.check(true);
+    if (r === 'failed') return toast('Could not check for a new version. Are you online?', 5000);
+    if (r === 'newest') return toast(`You have the newest version, v${VERSION}.`, 4000);
+    if (updates.state().stage !== 'ready') return toast('A new version is downloading. The app switches to it by itself.', 5000);
+    hideToast();
+  }
+  const held = updateHeld();
+  openSheet(`<h3>Version ${esc(updates.state().version || '')} is ready</h3>
+    <p>The app closes and opens again on the new version. Your saved data stays.</p>
+    ${held && held !== 'the app locks' ? '<p><b>Anything you haven’t saved is lost,</b> such as typing, ticks or statements still waiting to be set up.</p>' : ''}
+    ${S && !DEMO && !lockOff ? '<p>You’ll need to unlock the app again.</p>' : ''}
+    ${backupDue() ? '<p>You have changes that aren’t backed up. A backup first is a good idea.</p>' : ''}
+    <div class="btns"><button class="iconbtn" data-act="close-sheet">Later</button>${backupDue() ? '<button class="iconbtn" data-act="backup">Back up first</button>' : ''}<button class="primary" data-act="apply-update">Update now</button></div>`);
+}
+async function applyUpdate() {
+  if (saving) return toast('Still saving. Try again in a moment.');
+  toast('<span class="spinner"></span>Updating…', 0);
+  updates.switchNow();
 }
 
 // Show unexpected errors on screen (there is no console on an iPad).
@@ -4081,7 +4132,11 @@ addEventListener('unhandledrejection', e => e.reason?.shown || toast('Unexpected
 // ---------------------------------------------------------------- boot
 document.querySelectorAll('.ver').forEach(el => (el.textContent = 'v' + VERSION));
 document.querySelectorAll('[data-icon]').forEach(el => (el.innerHTML = icon(el.dataset.icon)));
-showGate();
+switchBeforeStart().then(leaving => {
+  if (leaving) return;
+  updates = startUpdates({ version: VERSION, holding: updateHeld, show: showUpdate, leaving: rememberPlace });
+  return showGate();
+});
 
 // Redraw the tracking chart when the screen turns (it uses a narrower layout on phones).
 let rsz = 0, wasNarrow = window.innerWidth < 600;

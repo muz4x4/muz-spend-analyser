@@ -59,7 +59,7 @@ CSV with the columns `date, account, amount, description, category_id, trip_id`.
 ## Privacy and security model
 
 - All processing happens on your device. There is no server or account. No data is uploaded anywhere; the only network use is the app loading and updating its own code from GitHub Pages. A Content Security Policy (`connect-src 'self'`) blocks requests to any other site.
-- Works offline once installed (service worker cache).
+- Works offline once installed (service worker cache). New versions download by themselves, and the app switches to them at a quiet moment, never while something is saving, typed or unfinished.
 - PDFs and CSV files are read and then discarded. Only the extracted transactions are kept.
 - Stored data is encrypted with AES-256-GCM (Web Crypto). The key is protected by your passphrase (PBKDF2, 600,000 iterations), and optionally by Face ID or Touch ID. Backup files are encrypted too. Data is gzip-compressed (native `CompressionStream`) before it is encrypted; nothing an outsider controls is mixed in, so compression doesn't leak information here.
 - By default the app opens without the passphrase on the device it was set up on ("lock off"). The data key is then also wrapped by a non-extractable device key kept in the browser's storage, so the device lock screen is the protection. Anyone who can use the unlocked device can open the app. Turn the passphrase lock back on in Settings → Security (with optional auto-lock).

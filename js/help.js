@@ -449,14 +449,17 @@ export const HELP = [
 
   ['update', 'Updating the app', `
 <ol>
-<li>New versions load by themselves. To get one straight away, close the app fully (swipe it away) and open it again, twice.</li>
-<li>The version is shown next to <b>Muz Spend</b> at the top (on larger screens) and at the bottom of this Help page and of Settings.</li>
+<li><b>New versions arrive by themselves</b> when you're online. The app switches when you open it, come back to it, or haven't touched it for 10 seconds.</li>
+<li>It <b>waits</b> while something is saving, typed, ticked, open or not finished. A bar at the top then says what it's waiting for, with <b>Update now</b>.</li>
+<li>If the app asks for your passphrase, it switches while it's locked, so you never have to unlock twice.</li>
+<li>To check straight away, tap the <b>version number</b> at the top. It changes colour when a new version is ready.</li>
+<li><b>Stuck on an old version?</b> Close the app fully (swipe it away) and open it again. Never remove the app from your Home Screen to update it: that deletes your data.</li>
 </ol>`],
 
   ['trouble', 'Troubleshooting', `
 <ul>
 <li><b>"The numbers don't add up" for a statement:</b> the PDF couldn't be read reliably. Try downloading it again; if it still fails, send a screenshot.</li>
-<li><b>A feature described here is missing:</b> the app hasn't updated yet. Close and reopen it twice.</li>
+<li><b>A feature described here is missing:</b> the app hasn't updated yet. Tap the version number at the top, or close the app fully and open it again.</li>
 <li><b>Spreadsheet doesn't open:</b> after <b>Download Excel file</b>, tap <b>Open</b> in the panel that appears.</li>
 <li><b>A regular payment shows as stopped:</b> load the latest interim statement.</li>
 <li><b>Totals look low:</b> check the Statements tab for gaps and load the missing statements.</li>

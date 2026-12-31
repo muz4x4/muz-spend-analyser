@@ -67,6 +67,8 @@ a { color: var(--accent); }
 header.top { position: sticky; top: 0; z-index: 9; display: flex; align-items: center; gap: 8px; padding: 12px 0 10px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; background: color-mix(in srgb, var(--page) 82%, transparent); -webkit-backdrop-filter: saturate(1.6) blur(16px); backdrop-filter: saturate(1.6) blur(16px); }
 .brand { display: flex; align-items: center; gap: 9px; }
 .brand .mark { width: 32px; height: 32px; border-radius: 10px; background: var(--hero); color: #fff; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; }
+button.ver { background: none; border: 0; padding: 14px 6px; margin: -14px 0; font: inherit; font-size: 11px; font-weight: 500; cursor: pointer; flex: none; }
+.ver.new { color: var(--accent); font-weight: 700; }
 .brand .name { font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
 header.top .sp { flex: 1; }
 #gear { display: none; }
@@ -91,7 +93,7 @@ nav.tabs .sm, nav.tabs .narrow { display: none; }
   nav.tabs .sm { display: inline; }
   #gear { display: inline-flex; }
   .brand .name { font-size: 17px; }
-  .brand .ver { display: none; }
+  .brand .ver { font-size: 11px; }
 }
 @media (orientation: landscape) and (max-height: 520px) {
   .app { padding-bottom: 24px; }
