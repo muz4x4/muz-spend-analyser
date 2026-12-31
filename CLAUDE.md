@@ -15,13 +15,14 @@ Reads bank statements (PDF or CSV) and analyses spending, entirely in the browse
 4. Work on a `release-vX.Y.Z` branch and open a pull request. Muz merges it once the Tests check is green.
 
 ## Privacy rules
-- Nothing leaves the device. Never loosen the Content Security Policy in `index.html`, and never add analytics, remote fonts, a CDN or an API call. Libraries go in `vendor/`.
+- Nothing leaves the device, with one exception that Muz approved on 31 December 2026: encrypted files in the user's own Google Drive (`js/google.js`, `js/drive.js`), off until they connect it. The Content Security Policy in `index.html` allows only `https://www.googleapis.com` for this. Never loosen it further, and never add analytics, remote fonts, a CDN or an API call. Libraries go in `vendor/`.
 - The only ways out are ones the user starts: Search the web, copying a request for their own AI chat, and files they export. Ask Muz before adding another.
 - AI requests must never include real names, account numbers, balances or payments to people. If you touch the masking in `js/formats.js`, test it with made-up names, addresses, card numbers and amounts.
 - Treat pasted AI replies and imported files as untrusted data: validate every field, escape it on screen, never run it.
 - This repo is public. Never commit statements, transactions, backups or a personal categories file. Use obviously fake data in demos, tests and screenshots. No real person's name goes in the app, code, help, commits or pull requests.
 
 ## Data rules
+- Google Drive: permission `drive.file` only. The `drive` record (sign-in and backup key) is encrypted with the data key, belongs to the device, and never goes in a backup. An old backup is binned only after the new one is confirmed.
 - Losing the passphrase means losing the data, so be very careful in `js/store.js`. Existing vaults and old backups must still open after any change.
 - If saved data can't be read, stop and say so (`cantOpen` in `js/app.js`). Never treat it as a new, empty app, and never save over it.
 - Changing the shape of saved data means raising `SCHEMA` and extending `migrate()` in `js/app.js`.

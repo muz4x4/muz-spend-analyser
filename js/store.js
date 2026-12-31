@@ -256,6 +256,28 @@ export async function exportBackup(state, pass) {
   const box = await seal(key, enc.encode(JSON.stringify(state)), true);
   return JSON.stringify({ app: 'muz-spend-analyser', kind: 'encrypted-backup', v: 1, created: new Date().toISOString(), salt: b64(salt), iter: ITER, ...box });
 }
+// ---------- Backups made without typing the passphrase (Google Drive) ----------
+/** The key a backup made with this passphrase uses, so later ones can be made by themselves. Keep it only through saveDrive. */
+export async function backupKey(pass) {
+  const salt = rand(16), base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveBits']);
+  const key = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: ITER, hash: 'SHA-256' }, base, 256);
+  return { salt: b64(salt), iter: ITER, key: b64(key) };
+}
+/** The same file as exportBackup makes, opened with the passphrase that the key came from. */
+export async function sealBackup(state, { salt, iter, key }) {
+  const box = await seal(await importData(unb64(key)), enc.encode(JSON.stringify(state)), true);
+  return JSON.stringify({ app: 'muz-spend-analyser', kind: 'encrypted-backup', v: 1, created: new Date().toISOString(), salt, iter, ...box });
+}
+/** This device's Google Drive record, encrypted like the rest. It can always be made again by connecting, so null if unreadable. */
+export async function loadDrive() {
+  const box = await get('drive');
+  if (!box) return null;
+  try { return JSON.parse(dec.decode(await open(dataKey, box))); } catch { return null; }
+}
+export async function saveDrive(d) { await put('drive', await seal(dataKey, enc.encode(JSON.stringify(d)))); }
+/** False if another window has saved since this one last read or saved. */
+export async function isCurrent() { const box = await get('data'); return !!box && mine.has(box.iv); }
+
 export async function importBackup(text, pass) {
   const f = JSON.parse(text);
   if (f.app !== 'muz-spend-analyser' || f.kind !== 'encrypted-backup') throw new Error('This is not a Muz Spend Analyser backup file.');

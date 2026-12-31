@@ -14,9 +14,9 @@ export const HELP = [
 <li><b>You stay in control.</b> Your data stays on your device, under your control. If you use an AI, you talk directly with <b>your own AI account</b> (for example free Google Gemini), separately from this app. The app copies a list of payees for you to paste in, and you decide whether to send it. Only the AI's answer comes back into the app: which category each payee belongs to. You check it before it's applied. See <b>Using your own AI chat</b>.</li>
 <li><b>Money moved between your own accounts</b> is a transfer, not spending, so it isn't counted twice. That includes paying off a credit card, and moving money between your accounts at different banks (the same amount out of one and into the other within 3 days, both described as a transfer). You can change any of these in Review.</li>
 <li><b>You see the results:</b> Overview (spending by category and month), History (every transaction, searchable), Budget, and Trips if you turn them on.</li>
-<li><b>You keep a backup.</b> The data lives only on this device, so make an encrypted backup file now and then (the app reminds you).</li>
+<li><b>You keep a backup.</b> The data lives on this device, so connect <b>Google Drive</b> for encrypted backups by themselves, or save an encrypted backup file now and then (the app reminds you).</li>
 </ol>
-<p><b>Is it safe?</b> Your data is encrypted on the device with your passphrase and is never sent anywhere: there's no server and no account. See <b>Is my data safe?</b> below.</p>
+<p><b>Is it safe?</b> Your data is encrypted on the device with your passphrase. There's no server of ours and no account, and it leaves the device only if you choose to back it up. See <b>Is my data safe?</b> below.</p>
 <p><b>Which banks?</b> Any bank or credit card, using either kind of file:</p>
 <ul>
 <li><b>PDF statements</b> (best). They're the official record, and the app checks every balance so nothing is missed. ING statements are read straight away. For any other bank or card, the first statement is set up once with <b>your own AI chat</b>: it sees only a masked sample, never your details. Every later statement like it then loads straight away. See <b>Other banks and new layouts</b>.</li>
@@ -54,9 +54,10 @@ export const HELP = [
   ['security', 'Is my data safe?', `
 <p><b>Short answer:</b> your bank data stays on this device, encrypted, and the app never sends it anywhere.</p>
 <ul>
-<li><b>Stays on this device.</b> Statements are read inside the app on your iPhone or iPad. There is no server, account or cloud copy; the developer can't see your data.</li>
+<li><b>Stays on this device.</b> Statements are read inside the app on your iPhone or iPad. There is no server or account of ours, and the developer can't see your data. The only cloud copy is an encrypted backup in your own Google Drive, if you turn that on.</li>
 <li><b>PDFs aren't kept.</b> Only the transactions are saved. You can delete the PDFs after loading them.</li>
-<li><b>Nothing is sent over the internet.</b> The only internet use is the app downloading its own updates. Your data is never part of that, and the app's security settings block it from contacting any other website.</li>
+<li><b>What uses the internet:</b> the app downloading its own updates, and Google Drive backup if you connect it. The app's security settings block it from sending anything to any other website.</li>
+<li><b>Google Drive backup is off until you connect it.</b> Backups are encrypted on this device first. Google can't read them, but it can see that they exist, their size and when they were made. The app can't see anything else in your Drive.</li>
 <li><b>Works offline.</b> Once installed, it runs in flight mode; updates arrive next time you're online.</li>
 <li><b>Encrypted on the device.</b> AES-256, the standard banks use, built into Safari. The key is protected by your passphrase. Data is compressed before it's encrypted, so years of transactions take little space.</li>
 <li><b>Backups are encrypted</b> with the passphrase you choose. Without it a backup file is unreadable, even to the developer. Lost passphrase = lost backup.</li>
@@ -420,7 +421,7 @@ export const HELP = [
 <p>Your phone or browser may offer to save the passphrase. That's optional and fine on your own device. It's saved under this app's web address, <b class="nolig">muz4x4.github.io</b>, with the name <b>Muz Spend Analyser</b>, so you can tell it apart from other apps at the same address. It can then fill in the passphrase when the app asks, and in the backup and restore boxes. Anyone who can unlock your device could look it up, so write it down as well.</p>`],
 
   ['backup', 'Backups', `
-<p><b>Why:</b> your data lives only on this device. There's no cloud copy and no account. If this phone or iPad is lost, replaced or reset, or Safari clears its storage, a backup is the only way to get your categories, choices, notes, trips and budget back. The app reminds you on Overview after a lot of work (loading statements, sorting with AI, about 25 review changes, saving a budget) or after a month with changes. <b>Later</b> waits a week, or until you've done more.</p>
+<p><b>Why:</b> your data lives on this device. Unless you connect Google Drive, there's no cloud copy. If this phone or iPad is lost, replaced or reset, or Safari clears its storage, a backup is the only way to get your categories, choices, notes, trips and budget back. The app reminds you on Overview after a lot of work (loading statements, sorting with AI, about 25 review changes, saving a budget) or after a month with changes. <b>Later</b> waits a week, or until you've done more.</p>
 <h4>Making a backup</h4>
 <ol>
 <li><b>Settings → Data → Export encrypted backup</b> (or <b>Back up now</b> on the reminder).</li>
@@ -428,7 +429,7 @@ export const HELP = [
 <li>Tap <b>Save</b>, then <b>Download</b>. The file goes to the Files app → <b>Downloads</b> in iCloud Drive, which keeps it safe if this device is lost.</li>
 </ol>
 <p>The backup holds everything: transactions, categories file, payee choices and rules, notes, trips, budget, saved CSV layouts, spreadsheet and settings. It's encrypted (AES-256) and compressed, so even years of data make a small file.</p>
-<p><b>Nothing leaves your device</b> unless you move the file yourself. The app never uploads it.</p>
+<p>A backup file leaves your device only if you move it yourself. For backups that make themselves, see <b>Google Drive backup</b> below.</p>
 <h4>Restoring</h4>
 <ol>
 <li><b>Settings → Data → Restore from backup</b>, pick the file and enter the passphrase it was made with: usually your app passphrase, or the one you chose for that backup (even if this device now uses a different one). Your device may offer to fill it in.</li>
@@ -444,7 +445,25 @@ export const HELP = [
 <li><b>A restore replaces everything</b> on that device with the backup. It's a copy, not a sync or a merge: changes made on one device don't reach the other.</li>
 <li>If you use two devices, pick one to work on. To switch, back up on the one you've been using and restore on the other. Working on both means changes on one are lost at the next restore.</li>
 <li>Backups made with this version need this version or newer to open, so update the app on both devices first (it updates itself when online).</li>
-<li>Nothing is sent over the internet by the app. The file moves only the way you choose (iCloud Drive, AirDrop, a cable).</li>
+<li>The file moves only the way you choose (iCloud Drive, AirDrop, a cable). Or connect Google Drive on both devices, then restore the first one's backup on the second.</li>
+</ul>`],
+
+  ['drive', 'Google Drive backup', `
+<p>The app can keep encrypted backups in <b>your own</b> Google Drive, by itself. It's off until you turn it on.</p>
+<h4>Turning it on</h4>
+<ol>
+<li><b>Ask first.</b> Google lets in only people on this app's list, so ask the person who gave you the app to add your Google account.</li>
+<li><b>Settings → Data → Google Drive backup → Connect</b>, type your app passphrase, then sign in to Google and allow the app to keep its own files.</li>
+</ol>
+<h4>How it works</h4>
+<ul>
+<li>It backs up about 20 seconds after you stop making changes, while the app is open and online. <b>Back up now</b> does it straight away.</li>
+<li>It keeps the <b>newest 7 from each device</b>, in the folder <b>Muz Spend Analyser</b>. A day's later automatic backup replaces its earlier one. Old ones go to the Drive bin.</li>
+<li><b>Restore</b> lists the backups from all your devices. It asks for the passphrase, shows what's inside, then replaces everything on this device.</li>
+<li><b>It isn't syncing.</b> Changes on one device don't appear on another.</li>
+<li>Google's sign-in lasts about an hour. The app renews it by going to Google and straight back when you're not using it. If it can't, Overview asks you to sign in.</li>
+<li>After you <b>change your passphrase</b>, new backups use the new one. Older backups still need the old one.</li>
+<li><b>Disconnect</b> stops the backups. Those already in your Drive stay until you delete them there.</li>
 </ul>`],
 
   ['update', 'Updating the app', `
