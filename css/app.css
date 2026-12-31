@@ -28,6 +28,12 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 var(--font); -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+/* iOS 26 and later blurs the top edge of an app opened from the Home Screen, unless something with a solid colour is
+   fixed there: at least 90% of the width, over 10px tall, and in front. This is only that. It paints nothing and takes no taps. */
+.top-edge { display: none; }
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  .top-edge { display: block; position: fixed; inset: 0 0 auto; height: 12px; z-index: 2147483647; pointer-events: none; background-color: var(--page); -webkit-background-clip: text; background-clip: text; }
+}
 button { font: inherit; color: inherit; }
 .hidden { display: none !important; }
 .muted { color: var(--ink2); }
