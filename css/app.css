@@ -701,3 +701,12 @@ body.demo .brand .mark { background: #e8590c; }
 /* v0.18.0: backups in Google Drive */
 .dlist { display: grid; gap: 8px; max-height: 45vh; overflow: auto; margin: 10px 0; }
 .dlist button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; height: auto; padding: 10px 14px; text-align: left; }
+
+/* Syncing: a small sign beside the version */
+.syncsign { background: none; border: 0; padding: 14px 8px; margin: -14px 0 -14px -6px; color: var(--ink3); cursor: pointer; flex: none; display: inline-flex; align-items: center; }
+.syncsign.hidden, body.demo .syncsign { display: none; }
+.syncsign .ic { width: 15px; height: 15px; }
+.syncsign.on .ic { animation: spin 1.2s linear infinite; }
+.syncsign.wait { color: var(--accent); }
+.syncsign.bad { color: var(--bad); }
+@media (prefers-reduced-motion: reduce) { .syncsign.on .ic { animation: none; } }

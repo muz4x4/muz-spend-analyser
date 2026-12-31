@@ -18,8 +18,9 @@ import { suggestPassphrase } from './words.js';
 import { device } from './device.js';
 import { startUpdates, switchBeforeStart } from './update.js';
 import * as drive from './drive.js';
+import * as sync from './sync.js';
 
-export const VERSION = '0.18.0';
+export const VERSION = '0.19.0';
 const SCHEMA = 2;
 
 let S = null;          // decrypted app state (only while unlocked)
@@ -142,10 +143,12 @@ function migrate(s) {
   s.schema = SCHEMA;
   return s;
 }
-let saving = 0;
+let saving = 0, joining = null; // joining: while data from another device is being saved
 async function persist(changed = true) {
   if (DEMO || !S) return; // the demo is never saved
   if (changed) S.settings.changed = new Date().toISOString();
+  while (joining) await joining;
+  if (DEMO || !S) return;
   saving++;
   try { await store.save(strip(S)); } catch (e) { saveFailed(e); throw e; } finally { saving--; }
 }
@@ -161,7 +164,7 @@ function saveFailed(e) {
 // A made-up household for showing the app to friends. Your own data stays encrypted on the device and
 // untouched in memory; nothing done in the demo is saved, and anything that would change or export data is off.
 let DEMO = false, REAL = null;
-const DEMO_BLOCK = new Set(['backup', 'restore', 'pick', 'import-config', 'export-config', 'import-labels', 'del-labels', 'erase', 'change-pass', 'bio-on', 'bio-off', 'lock-toggle', 'basic-config', 'su-file', 'drive-connect', 'drive-backup', 'drive-restore', 'drive-signin', 'drive-off']);
+const DEMO_BLOCK = new Set(['backup', 'restore', 'pick', 'import-config', 'export-config', 'import-labels', 'del-labels', 'erase', 'change-pass', 'bio-on', 'bio-off', 'lock-toggle', 'basic-config', 'su-file', 'drive-connect', 'drive-backup', 'drive-restore', 'drive-signin', 'drive-off', 'sync-on', 'sync-off', 'sync-pass']);
 function demoUI(on) {
   document.body.classList.toggle('demo', on);
   $('#demobar').classList.toggle('hidden', !on);
@@ -207,6 +210,7 @@ const backupAct = () => (drive.isOn() ? 'drive-backup' : 'backup');
 function backupCard() {
   if (!DEMO && S?.txns.length && drive.needsUser() && !drive.status().snoozed) return `<div class="card bkcard"><div class="bkhead">${icon('lock')}<div><b>Sign in to Google to keep backing up</b><div class="small">${esc(drive.status().problem || 'Google’s sign-in has run out.')} Your latest changes are saved on this device, but not in Google Drive yet.</div></div></div>
     <div class="sbtns"><button class="primary sm" data-act="drive-signin">Sign in to Google</button><button class="iconbtn" data-act="drive-later">Later</button></div></div>`;
+  if (!DEMO && S?.txns.length) { const c = syncCard(); if (c) return c; }
   if (!backupDue()) return '';
   const last = drive.isOn() ? drive.status().at : S.settings.lastBackup;
   return `<div class="card bkcard"><div class="bkhead">${icon('lock')}<div><b>Time for a backup</b><div class="small">You've done a lot since ${last ? `your last backup (${localDate(last)})` : 'you started, and there\'s no backup yet'}. A backup is your safety copy if this device is lost, replaced or reset.</div></div></div>
@@ -218,7 +222,7 @@ function backupWhy() {
     <p><b>How it works.</b> A backup is one file, encrypted with a passphrase: your app passphrase (recommended, so there's only one to remember) or a different one just for that backup. Save it to the Files app: iCloud Drive keeps it safe if the device is lost. Without the passphrase nobody can open it, including the developer.</p>
     <p><b>Backing up by itself.</b> Connect Google Drive in Settings → Data, and the app keeps encrypted backups in your own Drive. If you don't, nothing leaves your device unless you move the file yourself.</p>
     <p><b>Restoring.</b> Settings → Data → <b>Restore from backup</b>, pick the file, enter its passphrase. Everything comes back. Two settings belong to the device, so you switch them on again: Face ID unlock, and opening without the passphrase.</p>
-    <p><b>Moving to another device</b> (phone to iPad, or a new phone): back up on one, open the app on the other, then restore the file there (via iCloud Drive or AirDrop). A restore <b>replaces</b> what's on that device: it's a copy, not a sync.</p>
+    <p><b>Moving to another device</b> (phone to iPad, or a new phone): back up on one, open the app on the other, then restore the file there (via iCloud Drive or AirDrop). A restore <b>replaces</b> what's on that device: it's a copy, not a sync. To keep devices the same, connect Google Drive on each and turn on <b>Sync this device</b>.</p>
     <div class="btns"><button class="iconbtn" data-act="help-open" data-h="backup">More help</button><button class="primary" data-act="${backupAct()}">Back up now</button></div>`;
 }
 function exitDemo() {
@@ -511,10 +515,25 @@ async function openDrive() {
   if (drive.status().problem) toast(esc(drive.status().problem), 7000);
   else if (!next && drive.status().unfinished) toast('The last Google Drive backup was interrupted. The app makes it again by itself.', 6000);
   if (drive.needsUser() && view === 'overview') render();
+  await sync.start({
+    state: () => (DEMO || !S ? null : S), held: syncHeld, check: next => prepareConfig(next.config), changed: showSync,
+    take: async (next, save) => {
+      S = next;
+      saving++;
+      joining = save(strip(S)).finally(() => { saving--; joining = null; });
+      const done = joining.catch(e => { saveFailed(e); throw e; });
+      joining = joining.catch(() => {});
+      DBL = null; loadConfig();
+      if (view === 'setup' && SU().done) view = 'overview';
+      refresh();
+      await done;
+    },
+  });
+  if (next === 'sync') return syncOn();
   if (next === 'connected') {
-    let found;
-    try { found = await drive.backups(); } catch (e) { return toast(esc(e.message), 8000); }
-    if (found.length) return driveList(found, true);
+    let found, synced;
+    try { found = await drive.backups(); synced = await sync.find(); } catch (e) { return toast(esc(e.message), 8000); }
+    if (found.length || synced) return driveList(found, true, !!synced);
   }
   if (next === 'connected' || next === 'backup') return driveBackup();
   if (next === 'restore') return driveRestore();
@@ -539,12 +558,83 @@ async function driveRestore() {
   const found = await driveJob('Looking in Google Drive', drive.backups, 'restore');
   if (found) driveList(found);
 }
-function driveList(found, isNew = false) {
+function driveList(found, isNew = false, synced = false) {
   DLIST = found;
   openSheet(`<h3>${isNew ? 'Connected. Your Drive already has backups' : 'Backups in Google Drive'}</h3>
+    ${synced ? `<p>Your other devices sync. Turn it on here to bring their data to this device and keep them all the same.</p><div class="btns"><button class="primary" data-act="sync-on">Sync this device</button></div><p class="small">Or, without syncing:</p>` : ''}
     <p class="small">${found.length ? `${isNew ? 'To bring your data to this device, pick one. Otherwise, back up this device: the others stay.' : 'Pick one to restore. You see its date and size of data before anything is replaced.'}` : 'There are none yet.'}</p>
     <div class="dlist">${found.map((f, i) => `<button class="iconbtn" data-act="drive-pick" data-i="${i}"><b>${moment(f.at)}</b><span class="small muted">${esc(f.label || 'Unknown device')}${f.here ? ' · this device' : ''} · ${Math.max(1, Math.round(f.size / 1024)).toLocaleString('en-AU')} KB</span></button>`).join('')}</div>
-    <div class="btns"><button class="iconbtn" data-act="close-sheet">Close</button>${isNew && S.txns.length ? '<button class="primary" data-act="drive-backup">Back up this device</button>' : ''}</div>`);
+    <div class="btns"><button class="iconbtn" data-act="close-sheet">Close</button>${isNew && S.txns.length ? `<button class="${synced ? 'iconbtn' : 'primary'}" data-act="drive-backup">Back up this device</button>` : ''}</div>`);
+}
+// ---------------------------------------------------------------- syncing (v0.19.0)
+/** What joining another device's changes would interrupt. */
+let syncAsked = false; // the user tapped Sync now, so their tap isn't a reason to wait
+const syncHeld = () => workHeld() || (!syncAsked && Date.now() - lastActive < 1500 ? 'you pause' : '');
+const SYNC_WORDS = {
+  synced: 'Synced.', syncing: 'Syncing…', waiting: 'Changes are waiting to sync.', offline: 'Offline. Changes sync once you’re online.', 'sign-in': 'Sign in to Google to keep syncing.',
+  update: 'Another device has a newer version of the app. Update this one to keep syncing.', passphrase: 'The passphrase was changed on another device. Type the new one to keep syncing.',
+};
+const syncWords = s => (s.is === 'problem' ? s.problem : SYNC_WORDS[s.is]);
+function showSync() {
+  const s = sync.status(), el = $('#syncsign');
+  el.classList.toggle('hidden', s.is === 'off');
+  el.classList.toggle('on', s.is === 'syncing');
+  el.classList.toggle('wait', s.is === 'waiting');
+  el.classList.toggle('bad', ['offline', 'sign-in', 'update', 'passphrase', 'problem'].includes(s.is));
+  if (s.is !== 'off') { el.innerHTML ||= icon('synced'); el.title = syncWords(s); el.setAttribute('aria-label', syncWords(s)); }
+  if (!S || DEMO) return;
+  const row = $('#syncrow'), card = $('#synccard');
+  if (row) row.outerHTML = syncRow();
+  if (view === 'overview' && !!card !== !!syncCard() && !workHeld()) render();
+}
+const syncFix = s => ({ 'sign-in': '<button class="primary sm" data-act="drive-signin" data-then="synced">Sign in to Google</button>', update: '<button class="primary sm" data-act="update-ask">Update now</button>', passphrase: '<button class="primary sm" data-act="sync-pass">Type the passphrase</button>' })[s.is] || '';
+function syncCard() {
+  const s = sync.status();
+  if (!['sign-in', 'update', 'passphrase'].includes(s.is) || (s.is === 'sign-in' && drive.status().snoozed)) return '';
+  return `<div class="card bkcard" id="synccard"><div class="bkhead">${icon('synced')}<div><b>Syncing is paused</b><div class="small">${esc(syncWords(s))} Your changes are saved on this device.</div></div></div>
+    <div class="sbtns">${syncFix(s)}${s.is === 'sign-in' ? '<button class="iconbtn" data-act="drive-later">Later</button>' : ''}</div></div>`;
+}
+function syncRow() {
+  const s = sync.status(), how = '<button class="linkbtn small" data-act="help-open" data-h="sync">How it works</button>';
+  if (s.is === 'off') return `<div class="setrow" id="syncrow"><div>Sync this device<div class="d">${s.problem ? `<b>${esc(s.problem)}</b>` : `Off. Keeps your own devices the same, through your Google Drive.${drive.isOn() ? '' : ' Connect Google Drive first.'}`} ${how}</div></div>${drive.isOn() ? '<button class="iconbtn" data-act="sync-on">Turn on</button>' : ''}</div>`;
+  const good = ['synced', 'syncing', 'waiting'].includes(s.is);
+  return `<div class="setrow" id="syncrow"><div>Sync this device<div class="d">${good ? esc(syncWords(s)) : `<b>${esc(syncWords(s))}</b>`} ${s.last ? `Last synced ${moment(s.last)}.` : ''} ${how}</div></div>
+    <div class="sbtns">${syncFix(s) || '<button class="primary sm" data-act="sync-now">Sync now</button>'}<button class="iconbtn" data-act="sync-off">Turn off</button></div></div>`;
+}
+async function syncOn() {
+  const found = await driveJob('Looking for your other devices', sync.find, 'sync');
+  if (!found) return;
+  if (found.isNewer) return openSheet(`<h3>Update first</h3><p>${SYNC_WORDS.update}</p><div class="btns"><button class="iconbtn" data-act="close-sheet">Later</button><button class="primary" data-act="update-ask">Update now</button></div>`);
+  if (found === true) {
+    if (!S.txns.length) return toast('Turn syncing on first on the device that has your data, then here.', 7000);
+    if (!(await confirmBox('Sync your devices?', `This is the first device to sync, so its data goes to your Google Drive, encrypted with your app passphrase. Then turn syncing on for your other devices too.</p>
+      <p class="small">Changes, deletions and restores then reach every synced device. If two devices change the same thing while apart, the later change wins.</p><p class="small"><b>Syncing isn’t a backup.</b> The backups in your Drive carry on as well.`, 'Turn on'))) return;
+    if (await driveJob('Sending your data', () => sync.begin('new'), 'sync')) { render(); toast('Syncing is on. Now turn it on for your other devices.', 6000); }
+    return;
+  }
+  const from = `${esc(found.label || 'another device')}, ${moment(found.at)}`;
+  const how = S.txns.length ? await new Promise(res => {
+    openSheet(`<h3>Your Drive already has synced data</h3><p class="small">Last sent by ${from}. This device has ${plural(S.txns.length, 'transaction')} too. It’s backed up to your Drive first, whichever you pick.</p>
+      <div class="dlist"><button class="iconbtn" id="sy-theirs"><b>Use the synced data</b><span class="small muted">Replaces what’s on this device. Best if this one holds a copy, or nothing you need.</span></button>
+      <button class="iconbtn" id="sy-both"><b>Combine both</b><span class="small muted">Keeps statements, choices and notes from both. Where they differ, the synced data wins.</span></button></div>
+      <div class="btns"><button class="iconbtn" id="sy-no">Cancel</button></div>`);
+    for (const [id, v] of [['theirs', 'theirs'], ['both', 'both'], ['no', '']]) $('#sy-' + id).onclick = () => { closeSheet(); res(v); };
+  }) : 'theirs';
+  if (!how) return;
+  const good = await syncAsk(`Last sent by ${from}. Type the app passphrase from the device where you first turned syncing on.`, async pass => {
+    if (S.txns.length && !drive.isBackedUp() && !(await driveJob('Backing up this device first', say => drive.backUp(false, say), 'sync'))) return null;
+    return driveJob('Getting your data', () => sync.begin(how, pass).then(r => (r ? true : 'wrong')), 'sync');
+  });
+  if (good) { if (view === 'setup') go('overview'); else render(); toast(`Syncing is on. This device has ${plural(S.txns.length, 'transaction')}.`, 6000); }
+}
+/** Asks for a passphrase until it works, or the user stops. */
+async function syncAsk(note, work) {
+  for (let wrong = false; ; wrong = true) {
+    const pass = await ask({ title: 'Passphrase for syncing', label: 'Passphrase', ac: 'current-password', user: true, note: (wrong ? '<b>That passphrase doesn’t open the synced data.</b> Nothing has changed. ' : '') + note });
+    if (!pass) return false;
+    const r = await work(pass);
+    if (r !== 'wrong') return !!r;
+  }
 }
 async function driveConnect() {
   const pass = await provePassphrase({ title: 'Back up to Google Drive', ok: 'Continue to Google', wrong: 'Nothing has been connected.', text: `The app will keep encrypted backups in <b>your own</b> Google Drive, by itself after you make changes: the newest 7 from this device.</p>
@@ -558,11 +648,18 @@ async function driveConnect() {
 function driveRow() {
   const d = drive.status();
   if (!d.on) return `<div class="setrow" id="driverow"><div>Google Drive backup<div class="d">Off. Turn it on and the app keeps encrypted backups in your own Google Drive, by itself. <button class="linkbtn small" data-act="help-open" data-h="drive">How it works</button></div></div><button class="iconbtn" data-act="drive-connect">Connect</button></div>`;
-  const now = drive.isBusy() ? 'Backing up…' : d.problem ? `<b>${esc(d.problem)}</b>` : d.saved ? 'Everything is backed up.' : d.needsSignIn && drive.needsUser() ? '<b>Sign in to Google to back up your latest changes.</b>' : 'Your latest changes will be backed up shortly.';
+  const now = drive.isBackingUp() ? 'Backing up…' : d.problem ? `<b>${esc(d.problem)}</b>` : d.saved ? 'Everything is backed up.' : d.needsSignIn && drive.needsUser() ? '<b>Sign in to Google to back up your latest changes.</b>' : 'Your latest changes will be backed up shortly.';
   return `<div class="setrow" id="driverow"><div>Google Drive backup<div class="d">${now} ${d.at ? `Last backup ${moment(d.at)}.` : 'No backup yet.'}${d.email && !share ? ` ${esc(d.email)}.` : ''} <button class="linkbtn small" data-act="help-open" data-h="drive">How it works</button></div>
     <div class="sbtns">${d.needsSignIn ? '<button class="primary sm" data-act="drive-signin">Sign in to Google</button>' : '<button class="primary sm" data-act="drive-backup">Back up now</button>'}<button class="iconbtn" data-act="drive-restore">Restore</button><button class="iconbtn" data-act="drive-off">Disconnect</button></div></div></div>`;
 }
-setInterval(() => { if (S && !DEMO) drive.tick(Date.now() - lastActive); }, 5000);
+let ticking = false;
+setInterval(async () => {
+  if (!S || DEMO || ticking) return;
+  ticking = true;
+  try { await sync.tick(Date.now() - lastActive); if (S && !DEMO) await drive.tick(Date.now() - lastActive); } catch (e) { console.warn('Google Drive', e); } finally { ticking = false; }
+}, 3000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sync.look(); });
+addEventListener('online', () => sync.look());
 
 function updateLockUI() {
   $('#lockbtn').classList.toggle('hidden', lockOff);
@@ -572,7 +669,7 @@ function lockNow() {
   if (DEMO) { DEMO = false; demoUI(false); if (REAL) S = REAL.S; REAL = null; }
   showGate.manual = true;
   S = null; A = null; CFG = null;
-  store.lock(); drive.stop();
+  store.lock(); drive.stop(); sync.stop(); showSync();
   $('#view').innerHTML = '';
   setShare(false);
   showGate();
@@ -3000,6 +3097,7 @@ function vSettings() {
     ${FEAT('accountant') ? '<div class="setrow"><div>Spreadsheet for your accountant<div class="d">Excel file for one account and financial year: every transaction with its category, and totals by category.</div></div><button class="iconbtn" data-act="xp-open">Create</button></div>' : ''}
     <div class="setrow"><div>Export encrypted backup<div class="d">${S.settings.lastBackup ? `Last backup ${localDate(S.settings.lastBackup)}` : 'No backup yet'}. Includes everything: transactions, categories, choices, notes, budget. A file you save yourself, encrypted with a passphrase. <button class="linkbtn small" data-act="bk-why">Why back up?</button> · <button class="linkbtn small" data-act="help-open" data-h="backup">More help</button></div></div><button class="iconbtn" data-act="backup">Export</button></div>
     ${driveRow()}
+    ${syncRow()}
     <div class="setrow"><div>Restore from backup<div class="d">Replaces all data on this device with the backup (a copy, not a merge). Also how you move your data to another phone or iPad. Afterwards, switch Face ID and “open without passphrase” on again if you use them.</div></div><button class="iconbtn" data-act="restore">Import</button></div>
     <div class="setrow"><div>Storage<div class="d" id="storage">${plural(S.txns.length, 'transaction')} · ${plural(S.statements.length, 'statement')} · ${plural(Object.keys(S.overrides).length, 'payee choice')}</div></div></div>
     <div class="setrow"><div>Reset app<div class="d">Erases everything on this device (statements, categories, spreadsheet, choices, keys) so you can start again.</div></div><button class="iconbtn danger" data-act="erase">Reset</button></div>
@@ -4004,7 +4102,7 @@ document.addEventListener('click', async e => {
       case 'bio-off': await store.disableBio(); toast('Face ID / Touch ID unlock is off.'); render(); return;
       case 'change-pass': {
         const p = await ask({ title: 'New app passphrase', label: 'New passphrase (8+ characters)', confirm: true, ac: 'new-password', user: true, note: 'Write it down. Your <b>older backups still need the passphrase they were made with</b>, so make a fresh backup with the new one afterwards.' });
-        if (p) { await store.changePassphrase(p); await drive.passphraseChanged(p); toast(`Passphrase changed. ${drive.isOn() ? 'Google Drive backups use the new one from now on.' : 'Make a fresh backup now, so a backup opens with the new one.'}`, 8000); if (drive.isOn()) await persist(); }
+        if (p) { await store.changePassphrase(p); await drive.passphraseChanged(p); await sync.passphraseChanged(); toast(`Passphrase changed. ${sync.isOn() ? 'Your other synced devices will ask for the new one. ' : ''}${drive.isOn() ? 'Google Drive backups use the new one from now on.' : 'Make a fresh backup now, so a backup opens with the new one.'}`, 8000); if (drive.isOn()) await persist(); }
         return;
       }
       case 'xp-open': openSheet(xpSheet()); return;
@@ -4045,12 +4143,17 @@ document.addEventListener('click', async e => {
         return;
       }
       case 'drive-signin': closeSheet(); await driveSignIn(el.dataset.then || 'backup'); return;
+      case 'sync-show': go('settings'); $('#syncrow')?.scrollIntoView({ block: 'center' }); return;
+      case 'sync-on': closeSheet(); await syncOn(); return;
+      case 'sync-now': toast('Syncing…', 0); syncAsked = true; try { await sync.now(); } finally { syncAsked = false; } { const s = sync.status(); toast(s.is === 'synced' ? 'Synced.' : esc(syncWords(s) || ''), 4000); } return;
+      case 'sync-off': if (await confirmBox('Stop syncing this device?', 'Changes here no longer reach your other devices, or theirs this one. Your data on this device stays, and so do the synced files in your Drive.', 'Turn off')) { await sync.turnOff(); render(); toast('Syncing is off on this device.', 4000); } return;
+      case 'sync-pass': if (await syncAsk('The app passphrase was changed on another device. Type the new one. This device’s own passphrase stays as it is.', pass => driveJob('Checking', () => sync.newPassphrase(pass).then(r => (r ? true : 'wrong')), 'synced'))) toast('Syncing again.', 4000); return;
       case 'drive-later': await drive.later(); render(); return;
-      case 'drive-off': if (await confirmBox('Disconnect Google Drive?', 'The app stops backing up to Google Drive from this device. Backups already there stay, in the folder “Muz Spend Analyser”. Your data on this device stays too.', 'Disconnect')) { await drive.disconnect(); render(); toast('Disconnected. The backups are still in your Drive.', 5000); } return;
+      case 'drive-off': if (await confirmBox('Disconnect Google Drive?', 'The app stops backing up to Google Drive from this device. Backups already there stay, in the folder “Muz Spend Analyser”. Your data on this device stays too.' + (sync.isOn() ? ' <b>Syncing stops on this device as well.</b>' : ''), 'Disconnect')) { await sync.turnOff(); await drive.disconnect(); render(); toast('Disconnected. The backups are still in your Drive.', 5000); } return;
       case 'bk-later': { const b = BK(); b.until = new Date(Date.now() + 7 * 864e5).toISOString(); b.sn = b.n; b.sb = b.big; await persist(); render(); toast('OK, a reminder again in a week, or after more changes.'); return; }
       case 'bk-why': openSheet(backupWhy()); return;
       case 'erase': {
-        const typed = await ask({ title: 'Reset app', label: 'Type RESET to confirm', type: 'text', note: 'This permanently deletes all statements, categories, spreadsheet, choices and keys from this device. Export a backup first if you might want them back.' });
+        const typed = await ask({ title: 'Reset app', label: 'Type RESET to confirm', type: 'text', note: 'This permanently deletes all statements, categories, spreadsheet, choices and keys from this device. Export a backup first if you might want them back.' + (sync.isOn() ? ' Your other synced devices, and the files in your Drive, are not touched.' : '') });
         if (typed === 'RESET') { await store.erase(); location.reload(); }
         else if (typed) toast('Not reset: type RESET in capitals.');
         return;
@@ -4108,9 +4211,11 @@ async function restoreBackup(text) {
       const { created, data } = await store.importBackup(text, p);
       const next = migrate(data); delete next._migrated; next.appVersion = VERSION;
       const changed = S.txns.length && S.settings.changed > created ? `<b>This device has newer changes, made ${moment(S.settings.changed)}. They will be lost.</b> Cancel and back up first if you want to keep them.</p><p>` : '';
-      if (!(await confirmBox('Replace data?', `${changed}This backup was made ${moment(created)}. It has ${data.txns?.length || 0} transactions and ${data.statements?.length || 0} statements. This replaces everything currently on this device (it doesn't merge). Afterwards, switch Face ID and “open without passphrase” on again in Settings if you use them.`, 'Replace'))) return;
-      try { await store.save(strip(next)); } catch (e) { if (e.elsewhere) return saveFailed(e); console.error(e); throw new Error('The backup could not be saved on this device. Your current data has not been changed.'); }
-      S = next; loadConfig(); refresh(); toast('Backup restored.');
+      if (!(await confirmBox('Replace data?', `${changed}This backup was made ${moment(created)}. It has ${data.txns?.length || 0} transactions and ${data.statements?.length || 0} statements. This replaces everything currently on this device (it doesn't merge). Afterwards, switch Face ID and “open without passphrase” on again in Settings if you use them.${sync.isOn() ? '</p><p><b>This device syncs, so your other devices change to match.</b> Turn syncing off first if you don’t want that.' : ''}`, 'Replace'))) return;
+      if (sync.isOn()) next.settings.changed = new Date().toISOString();
+      saving++;
+      try { await store.save(strip(next)); } catch (e) { if (e.elsewhere) return saveFailed(e); console.error(e); throw new Error('The backup could not be saved on this device. Your current data has not been changed.'); } finally { saving--; }
+      S = next; loadConfig(); refresh(); if (view === 'setup' && SU().done) go('overview'); toast('Backup restored.');
     } catch (err) { toast(esc(err.message), 5000); }
 }
 let searchTimer = null, aiTimer = null;
@@ -4161,7 +4266,11 @@ for (const ev of ['change', 'cancel', 'pointerdown']) document.addEventListener(
 const TYPED = 'input:not([type]), input[type=text], input[type=password], input[type=number], input[type=date], textarea';
 const typing = () => [...document.querySelectorAll(TYPED)].some(i => i.value !== i.defaultValue && i.checkVisibility?.() !== false);
 function updateHeld() {
-  if (drive.isBusy()) return 'the backup has finished';
+  if (drive.isBusy()) return 'Google Drive has finished';
+  return workHeld() || (!S ? '' : share ? 'you turn Share mode off' : !lockOff ? 'the app locks' : '');
+}
+/** Work on screen that isn't saved yet. */
+function workHeld() {
   if (saving || document.querySelector('#toast:not(.hidden) .spinner, #view .spinner, #sheet .spinner')) return 'the app has finished what it is doing';
   if (picking && Date.now() - picking < 5 * 60e3) return 'you have chosen a file';
   if (NEW_PASS || $('#p-written') || (S && !DEMO && view === 'setup')) return 'you have finished or left setup';
@@ -4172,8 +4281,6 @@ function updateHeld() {
   if (pendingAi().length) return 'the statements waiting to be set up are done or skipped';
   if (SEL.on || RSEL.size || TSEL.size || ALW.size) return 'you have finished with the items you ticked or edited';
   if (budgetTarget != null && budgetTarget !== S.budget?.target) return 'you have saved the budget';
-  if (share) return 'you turn Share mode off';
-  if (!lockOff) return 'the app locks';
   return '';
 }
 function showUpdate({ stage, version, held, stuck }) {

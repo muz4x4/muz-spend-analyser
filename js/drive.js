@@ -12,11 +12,12 @@ const RENEW_GAP = 10 * 60e3;  // so a sign-in that doesn't work can't go round a
 let D = null;                 // this device's record, only while unlocked
 let answer = takeAnswer();    // read straight away, so the pass never stays in the address
 let checked = '';             // the pass already known to be for the right account
-let busy = false, problem = '', app = null;
+let busy = '', problem = '', app = null;
 
 export const cameFromGoogle = !!answer;
 export const isOn = () => !!D?.key;
-export const isBusy = () => busy;
+export const isBusy = () => !!busy;
+export const isBackingUp = () => busy === 'user';
 const token = () => (D?.token && Date.now() < D.expiresAt - MARGIN ? D.token : '');
 const change = () => app.state()?.settings.changed || 'start';
 export const isBackedUp = () => isOn() && !D.unfinished && D.saved === change();
@@ -59,20 +60,24 @@ async function rightAccount() {
   checked = D.token;
 }
 /** One job at a time, also across windows. Nothing happens in the others. */
-async function job(work) {
+async function job(work, isSync = false) {
+  // Syncing looks at Drive every minute or so, which the user can't see. So wait for that rather than refuse.
+  for (let n = 0; busy === 'sync' && !isSync && n < 200; n++) await new Promise(r => setTimeout(r, 100));
   if (busy) throw new Error('Google Drive is already busy. Wait a moment.');
-  busy = true;
+  busy = isSync ? 'sync' : 'user';
   try {
     const run = async lock => { if (!lock) throw new Error('Google Drive is busy in another window.'); return work(); };
     const r = await (navigator.locks ? navigator.locks.request('muz-spend-drive', { ifAvailable: true }, run) : run(true));
-    problem = '';
+    if (!isSync) problem = '';
     return r;
   } catch (e) {
     if (D && e.reason === 'signed-out') await keep({ token: '' });
-    problem = e.message;
+    if (!isSync || e.reason === 'account') problem = e.message;
     throw e;
-  } finally { busy = false; app.changed(); }
+  } finally { busy = ''; if (!isSync) app.changed(); }
 }
+/** For sync.js: this device's record, the pass, and a turn at Drive after checking the account. */
+export const forSync = { record: () => D, keep, token: () => D.token, hasPass: () => !!token(), job: work => job(async () => { await rightAccount(); return work(); }, true) };
 
 export const backUp = (auto = false, step = () => {}) => job(async () => {
   await rightAccount();
@@ -104,10 +109,15 @@ export async function tick(idle) {
   if (token()) {
     if (tick.failed && Date.now() - tick.failed < 5 * 60e3) return;
     try { await backUp(true); tick.failed = 0; } catch (e) { tick.failed = Date.now(); console.warn('Automatic backup', e); }
-  } else if (D.email && !D.mustAsk && idle > 10e3 && !app.held() && Date.now() - (D.renewed || 0) > RENEW_GAP) {
-    await keep({ renewed: Date.now() });
-    if (!app.held()) { app.leaving(); await leaveForGoogle({ email: D.email, silent: true }).catch(() => {}); }
-  }
+  } else await renew(idle);
+}
+/** Gets a new pass without asking, if that interrupts nothing. */
+export async function renew(idle) {
+  if (!D.email || D.mustAsk || idle < 10e3 || app.held() || Date.now() - (D.renewed || 0) < RENEW_GAP) return;
+  await keep({ renewed: Date.now() });
+  if (!app.held()) { app.leaving(); await leaveForGoogle({ email: D.email, silent: true }).catch(() => {}); }
 }
 /** Only the user can sign in now. */
-export const needsUser = () => isOn() && !busy && !token() && !isBackedUp() && (D.mustAsk || !D.email || Date.now() - (D.renewed || 0) < RENEW_GAP || app.locks());
+const cantRenew = () => isOn() && !busy && !token() && (D.mustAsk || !D.email || Date.now() - (D.renewed || 0) < RENEW_GAP || app.locks());
+export const needsUser = () => cantRenew() && !isBackedUp();
+export const needsUserToSync = () => cantRenew();

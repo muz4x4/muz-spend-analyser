@@ -6,7 +6,7 @@
 const CLIENT = '143859906877-jutrdhuapac5icq971h96i8s9rpmcoi8.apps.googleusercontent.com';
 const SCOPE = 'https://www.googleapis.com/auth/drive.file', API = 'https://www.googleapis.com', APP = 'muz-spend-analyser';
 const PENDING = 'muz-spend:google';
-const FIELDS = 'id,name,size,createdTime,appProperties';
+const FIELDS = 'id,name,size,createdTime,modifiedTime,md5Checksum,appProperties';
 const WORDS = {
   'signed-out': 'Google wants you to sign in again.',
   offline: 'Google Drive can’t be reached. Check that you’re online.',
@@ -64,7 +64,8 @@ async function call(token, path, options = {}, size = 0) {
   throw new GoogleError(r.status === 429 || r.status >= 500 || /[rR]ateLimitExceeded/.test(why) ? 'busy' : 'refused');
 }
 const json = (method, body) => ({ method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
-const tidy = f => ({ id: String(f.id), name: String(f.name), size: +f.size || 0, at: Date.parse(f.createdTime) || 0, role: f.appProperties?.role, device: f.appProperties?.device, label: f.appProperties?.label || '', auto: f.appProperties?.auto === 'yes' });
+const tidy = f => ({ id: String(f.id), name: String(f.name), size: +f.size || 0, at: Date.parse(f.createdTime) || 0, role: f.appProperties?.role, device: f.appProperties?.device, label: f.appProperties?.label || '', auto: f.appProperties?.auto === 'yes',
+  sum: f.md5Checksum || f.modifiedTime || '', changed: Date.parse(f.modifiedTime) || 0, props: f.appProperties || {} });
 
 /** The app's files, newest first. */
 export async function listFiles(token) {
@@ -78,9 +79,13 @@ export const binFile = (token, id) => call(token, `/drive/v3/files/${encodeURICo
 export async function makeFolder(token) {
   return tidy(await call(token, '/drive/v3/files?fields=' + FIELDS, json('POST', { name: 'Muz Spend Analyser', mimeType: 'application/vnd.google-apps.folder', appProperties: { app: APP, role: 'folder' } })));
 }
-export async function addFile(token, folder, name, text, props) {
-  const edge = 'part-' + crypto.randomUUID(), type = 'application/octet-stream';
-  const body = [`--${edge}`, 'Content-Type: application/json; charset=UTF-8', '', JSON.stringify({ name, parents: [folder], mimeType: type, appProperties: { app: APP, ...props } }),
-    `--${edge}`, 'Content-Type: ' + type, '', text, `--${edge}--`].join('\r\n');
-  return tidy(await call(token, '/upload/drive/v3/files?uploadType=multipart&fields=' + FIELDS, { method: 'POST', body, headers: { 'Content-Type': 'multipart/related; boundary=' + edge } }, body.length));
+export const addFile = (token, folder, name, text, props) => sendFile(token, 'POST', '', { name, parents: [folder], mimeType: BYTES }, text, props);
+/** Puts new contents in a file the app made earlier. */
+export const replaceFile = (token, id, text, props) => sendFile(token, 'PATCH', '/' + encodeURIComponent(id), {}, text, props);
+const BYTES = 'application/octet-stream';
+async function sendFile(token, method, path, meta, text, props) {
+  const edge = 'part-' + crypto.randomUUID();
+  const body = [`--${edge}`, 'Content-Type: application/json; charset=UTF-8', '', JSON.stringify({ ...meta, appProperties: { app: APP, ...props } }),
+    `--${edge}`, 'Content-Type: ' + BYTES, '', text, `--${edge}--`].join('\r\n');
+  return tidy(await call(token, `/upload/drive/v3/files${path}?uploadType=multipart&fields=` + FIELDS, { method, body, headers: { 'Content-Type': 'multipart/related; boundary=' + edge } }, body.length));
 }
