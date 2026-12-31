@@ -7,7 +7,9 @@ async function google(page, g = { files: [], email: EMAIL, refuse: '', n: 0, log
     const q = new URL(r.request().url()).searchParams;
     g.log.push(q.get('prompt') === 'none' ? 'silent' : 'asked'); g.scope = q.get('scope');
     const back = g.refuse ? { error: g.refuse } : { access_token: 'pass' + ++g.n, expires_in: '3600', scope: g.scope };
-    return r.fulfill({ status: 302, headers: { location: q.get('redirect_uri') + '#' + new URLSearchParams({ state: q.get('state'), ...back }) } });
+    // Playwright can't stand in for a redirect in Safari's engine, so this page sends the browser back instead.
+    const to = q.get('redirect_uri') + '#' + new URLSearchParams({ state: q.get('state'), ...back });
+    return r.fulfill({ contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(to)})</script>` });
   });
   await page.route('https://www.googleapis.com/**', async r => {
     const q = r.request(), u = new URL(q.url()), id = /files\/([^/]+)$/.exec(u.pathname)?.[1];
