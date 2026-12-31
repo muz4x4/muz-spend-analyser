@@ -30,6 +30,7 @@ Reads bank statements (PDF or CSV) and analyses spending, entirely in the browse
 
 ## Gotchas
 - Never rename this repo. It changes the app's web address, and data in installed copies does not move with it.
+- The app updates itself. Any new screen or feature that holds unsaved work must be added to `updateHeld` in `js/app.js`, or a new version could take over and lose it.
 - All of Muz's apps share the `muz4x4.github.io` browser storage, so code in another app can reach this app's stored files. Treat the passphrase lock as the real protection.
 - Keep the `muz-spend` prefix on databases and caches, and never clear storage you did not create.
 
