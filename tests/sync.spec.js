@@ -162,6 +162,37 @@ test('offline or a full Drive never shows as synced', async ({ page }) => {
   expect(await status(page)).toBe('offline');
 });
 
+// Just after a reconnect, the device says it is online before its connection works.
+test('a first try that fails after reconnecting is made again within seconds', async ({ page, two }) => {
+  const g = await first(page); await second(two, g); await meet(two); await meet(page);
+  await run(two, `S => { S.txns[0].note = 'theirs'; }`); await meet(two);
+  for (const mine of [true, false]) { // with a change of its own to send, and with nothing but the other's to fetch
+    let left = 1;
+    await page.route('https://www.googleapis.com/**', r => (left-- > 0 ? r.abort() : r.fallback()));
+    if (mine) await run(page, `S => { S.txns[1].note = 'mine'; }`);
+    else { await run(two, `S => { S.txns[2].note = 'later'; }`); await meet(two); }
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await expect.poll(() => status(page), { timeout: 10_000, intervals: [50] }).toBe('offline');
+    await expect.poll(() => status(page), { timeout: 20_000 }).toBe('synced');
+    expect(await see(page, 'S => S.txns.map(t => t.note || "")')).toEqual(['theirs', 'mine', mine ? '' : 'later']);
+  }
+});
+
+test('a device that wrongly says it is offline still syncs, and then says so', async ({ page }) => {
+  const g = await first(page); await meet(page);
+  await page.evaluate(() => { Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false }); dispatchEvent(new Event('offline')); });
+  let gone = true; const sent = g.sends;
+  await page.route('https://www.googleapis.com/**', r => (gone ? r.abort() : r.fallback()));
+  await run(page, `S => { S.txns[0].note = 'x'; }`);
+  await expect(page.locator('#syncrow')).toContainText('Offline');
+  await page.waitForTimeout(8000);
+  expect(await status(page)).toBe('offline'); // really offline: it never says anything else
+  gone = false;
+  await expect.poll(() => status(page), { timeout: 40_000 }).toBe('synced');
+  expect(g.sends).toBeGreaterThan(sent);
+  await expect(page.locator('#syncsign')).not.toHaveClass(/bad/);
+});
+
 test('files deleted in Drive are made again, with everything in them', async ({ page, two }) => {
   const g = await first(page); await second(two, g);
   await run(two, `S => { S.txns[0].note = 'kept'; }`); await meet(two); await meet(page);
